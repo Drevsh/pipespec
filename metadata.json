@@ -1,0 +1,6 @@
+{
+  "name": "PipeSpec — AI Pipeline Generator",
+  "description": "Visual markdown-driven AI workflow editor. Upload stations, skills, and agent definitions, drag-and-drop connect your pipeline, generate WORKFLOW.md, and export an agent-ready bundle.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,502 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Pencil,
+  Plus,
+  Search,
+  Tag,
+  Trash2,
+  Upload,
+  XCircle,
+} from 'lucide-react';
+import type { DefinitionKind, MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
+import { getExportFolder } from '../utils/markdownParser';
+import {
+  getWorkflowHarnessLabel,
+  isDefinitionCompatibleWithHarness,
+  validateDefinitionFrontmatter,
+} from '../utils/frontmatterValidator';
+import { getTagColors } from '../utils/tagColors';
+
+interface LibraryManagerViewProps {
+  definitions: MarkdownDefinition[];
+  activeWorkflowHarness: WorkflowHarness;
+  onUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => void;
+  onCreateNew: (kind: DefinitionKind) => void;
+  onEditDefinition: (def: MarkdownDefinition) => void;
+  onDeleteDefinition: (defId: string) => void;
+}
+
+const KIND_DISPLAY: Record<DefinitionKind, string> = {
+  station: 'Station',
+  agent: 'AI Agent',
+  skill: 'Skill',
+  workflow: 'Workflow Policy',
+};
+
+export function LibraryManagerView({
+  definitions,
+  activeWorkflowHarness,
+  onUploadFiles,
+  onCreateNew,
+  onEditDefinition,
+  onDeleteDefinition,
+}: LibraryManagerViewProps) {
+  const [filter, setFilter] = useState<'all' | DefinitionKind>('all');
+  const [harnessFilter, setHarnessFilter] = useState<'all' | WorkflowHarness>('all');
+  const [query, setQuery] = useState('');
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [dragActive, setDragActive] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const isSubTab = filter !== 'all';
+
+  const availableTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const d of definitions) {
+      if (filter !== 'all' && d.kind !== filter) continue;
+      for (const tag of d.tags || []) {
+        counts.set(tag, (counts.get(tag) || 0) + 1);
+      }
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([tag]) => tag);
+  }, [definitions, filter]);
+
+  const filtered = useMemo(() => {
+    const rawQ = query.trim().toLowerCase();
+    const cleanTagQ = rawQ.replace(/^#+/, '');
+    return definitions.filter((d) => {
+      if (filter !== 'all' && d.kind !== filter) return false;
+      if (harnessFilter !== 'all' && !isDefinitionCompatibleWithHarness(d, harnessFilter)) {
+        return false;
+      }
+      if (selectedTag && !(d.tags || []).includes(selectedTag)) return false;
+      if (!rawQ) return true;
+      const matchesTag = (d.tags || []).some((t) => t.toLowerCase().includes(cleanTagQ));
+      if (rawQ.startsWith('#')) return matchesTag;
+      return (
+        d.name.toLowerCase().includes(rawQ) ||
+        d.filename.toLowerCase().includes(rawQ) ||
+        d.description.toLowerCase().includes(rawQ) ||
+        matchesTag
+      );
+    });
+  }, [definitions, filter, harnessFilter, query, selectedTag]);
+
+  const validationById = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof validateDefinitionFrontmatter>>();
+    for (const def of definitions) {
+      if (def.kind === 'skill' || def.kind === 'agent') {
+        map.set(def.id, validateDefinitionFrontmatter(def.kind, def.content));
+      }
+    }
+    return map;
+  }, [definitions]);
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    setDragActive(false);
+    if (filter !== 'all' && e.dataTransfer.files?.length) {
+      onUploadFiles(e.dataTransfer.files, filter);
+    }
+  };
+
+  const renderValidationSummary = (def: MarkdownDefinition) => {
+    const report = validationById.get(def.id);
+    if (!report) {
+      return <span className="text-[11px] text-slate-400 dark:text-slate-500">—</span>;
+    }
+
+    const renderSpecChip = (
+      shortLabel: string,
+      valid: boolean,
+      errCount: number,
+      warnCount: number,
+    ) => (
+      <span
+        className={`inline-flex items-center gap-1 font-mono text-[11px] ${
+          !valid
+            ? 'text-red-700 dark:text-red-400'
+            : warnCount > 0
+              ? 'text-amber-700 dark:text-amber-400'
+              : 'text-emerald-700 dark:text-emerald-400'
+        }`}
+      >
+        {!valid ? (
+          <XCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
+        ) : warnCount > 0 ? (
+          <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+        ) : (
+          <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+        )}
+        {shortLabel}
+        {errCount > 0 ? ` (${errCount} err)` : warnCount > 0 ? ` (${warnCount}w)` : ''}
+      </span>
+    );
+
+    return (
+      <div className="flex flex-wrap items-center gap-2.5">
+        {renderSpecChip(
+          'OpenCode',
+          report.opencode.valid,
+          report.opencode.errors.length,
+          report.opencode.warnings.length,
+        )}
+        {renderSpecChip(
+          'GH/Claude',
+          report.githubClaude.valid,
+          report.githubClaude.errors.length,
+          report.githubClaude.warnings.length,
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+              Markdown Library
+            </h1>
+            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
+              Organize stations, AI agents, skills, and workflow policies with color-coded tags and OpenCode / GitHub-Claude validation.
+            </p>
+          </div>
+          {isSubTab && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+              >
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                Upload {KIND_DISPLAY[filter]} .md
+              </button>
+              <button
+                type="button"
+                onClick={() => onCreateNew(filter)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                New {KIND_DISPLAY[filter]}
+              </button>
+            </div>
+          )}
+          <input
+            ref={inputRef}
+            type="file"
+            accept=".md,.markdown,.txt"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.length && filter !== 'all') {
+                onUploadFiles(e.target.files, filter);
+                e.target.value = '';
+              }
+            }}
+          />
+        </div>
+
+        {/* Sub-tab Filter + Search toolbar */}
+        <div className="space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div
+              role="tablist"
+              aria-label="Library category sub-tabs"
+              className="inline-flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-md overflow-x-auto max-w-full"
+            >
+              {(['all', 'station', 'agent', 'skill', 'workflow'] as const).map((tab) => (
+                <button
+                  key={tab}
+                  role="tab"
+                  aria-selected={filter === tab}
+                  type="button"
+                  onClick={() => {
+                    setFilter(tab);
+                    setSelectedTag(null);
+                  }}
+                  className={`px-3 py-1.5 text-xs font-medium rounded capitalize transition-colors whitespace-nowrap shrink-0 ${
+                    filter === tab
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {tab === 'all' ? 'All Files' : `${tab}s`}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
+              <select
+                aria-label="Filter library by harness compatibility"
+                value={harnessFilter}
+                onChange={(e) => setHarnessFilter(e.target.value as 'all' | WorkflowHarness)}
+                className="px-2.5 py-2 sm:py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600"
+              >
+                <option value="all">All Harnesses</option>
+                <option value="opencode">
+                  OpenCode{activeWorkflowHarness === 'opencode' ? ' (Active)' : ''}
+                </option>
+                <option value="github-claude">
+                  GitHub / Claude{activeWorkflowHarness === 'github-claude' ? ' (Active)' : ''}
+                </option>
+              </select>
+
+              <div className="relative w-full sm:w-64">
+                <Search
+                  className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search files or #tags..."
+                  aria-label="Search library files or tags"
+                  className="w-full pl-8 pr-3 py-2 sm:py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Colored Interactive Tag Filter Row */}
+          {availableTags.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 mr-1">
+                <Tag className="w-3 h-3" aria-hidden="true" />
+                Tags:
+              </span>
+              {availableTags.map((tag) => {
+                const active = selectedTag === tag;
+                const palette = getTagColors(tag);
+                return (
+                  <button
+                    key={tag}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setSelectedTag(active ? null : tag)}
+                    className={`px-2 py-0.5 text-[11px] font-mono rounded border transition-colors ${
+                      active ? palette.chipActive : palette.chip
+                    }`}
+                  >
+                    #{tag}
+                  </button>
+                );
+              })}
+              {selectedTag && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedTag(null)}
+                  className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline ml-1"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Sub-tab-scoped Upload Dropzone (only shown inside specific sub-tabs) */}
+        {isSubTab ? (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={handleDrop}
+            className={`p-5 rounded-lg border border-dashed text-center transition-colors ${
+              dragActive
+                ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
+                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
+            }`}
+          >
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              Drop <code className="font-mono">.md</code> files here to import as{' '}
+              <strong className="text-slate-900 dark:text-slate-100">{KIND_DISPLAY[filter]}s</strong> (type inferred automatically)
+            </p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+              {filter === 'skill' || filter === 'agent'
+                ? 'Frontmatter is validated automatically against OpenCode and GitHub Copilot / Claude Code standards.'
+                : 'YAML frontmatter tags, inputs, outputs, and markdown headings are parsed automatically.'}
+            </p>
+          </div>
+        ) : (
+          <div className="px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between gap-3 flex-wrap">
+            <span>
+              Active workflow targets{' '}
+              <strong className="font-medium text-slate-900 dark:text-slate-100">
+                {getWorkflowHarnessLabel(activeWorkflowHarness)}
+              </strong>
+              . Choose the{' '}
+              <strong className="font-medium text-slate-900 dark:text-slate-100">Stations</strong>,{' '}
+              <strong className="font-medium text-slate-900 dark:text-slate-100">Agents</strong>,{' '}
+              <strong className="font-medium text-slate-900 dark:text-slate-100">Skills</strong>, or{' '}
+              <strong className="font-medium text-slate-900 dark:text-slate-100">Workflows</strong> sub-tab to add or upload new markdown files.
+            </span>
+          </div>
+        )}
+
+        {/* Mobile Stacked List (< md) */}
+        <div className="md:hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+          {filtered.length === 0 ? (
+            <div className="py-10 px-4 text-center text-xs text-slate-400 dark:text-slate-500">
+              No definitions match your current filter.
+            </div>
+          ) : (
+            filtered.map((def) => (
+              <div key={def.id} className="p-4 space-y-2.5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{def.name}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 line-clamp-2">
+                      {def.description}
+                    </div>
+                  </div>
+                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 shrink-0">
+                    {KIND_DISPLAY[def.kind]}
+                  </span>
+                </div>
+
+                <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                  {getExportFolder(def.kind)}/{def.filename}
+                </div>
+
+                {def.tags && def.tags.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {def.tags.map((tag) => {
+                      const palette = getTagColors(tag);
+                      const active = selectedTag === tag;
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setSelectedTag((c) => (c === tag ? null : tag))}
+                          className={`px-1.5 py-0.5 font-mono text-[10.5px] rounded border transition-colors ${
+                            active ? palette.inlineActive : palette.inline
+                          }`}
+                        >
+                          #{tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {(def.kind === 'skill' || def.kind === 'agent') && (
+                  <div className="pt-0.5">{renderValidationSummary(def)}</div>
+                )}
+
+                <div className="flex items-center justify-end gap-1.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onEditDefinition(def)}
+                    className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition-colors"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteDefinition(def.id)}
+                    aria-label={`Delete ${def.name}`}
+                    className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 rounded-md transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* High-density table (md+) */}
+        <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                <th className="py-2.5 px-4">Name, Description & Tags</th>
+                <th className="py-2.5 px-4">Type</th>
+                <th className="py-2.5 px-4">Frontmatter Spec</th>
+                <th className="py-2.5 px-4">Export Path</th>
+                <th className="py-2.5 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-10 text-center text-slate-400 dark:text-slate-500">
+                    No definitions match your current filter.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((def) => (
+                  <tr key={def.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                    <td className="py-3 px-4 max-w-md">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100">{def.name}</div>
+                      <div className="text-slate-500 dark:text-slate-400 truncate mt-0.5">{def.description}</div>
+                      {def.tags && def.tags.length > 0 && (
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          {def.tags.map((tag) => {
+                            const palette = getTagColors(tag);
+                            const active = selectedTag === tag;
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                onClick={() => setSelectedTag((c) => (c === tag ? null : tag))}
+                                className={`px-1.5 py-px font-mono text-[10.5px] rounded border transition-colors ${
+                                  active ? palette.inlineActive : palette.inline
+                                }`}
+                              >
+                                #{tag}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300 font-medium">
+                      {KIND_DISPLAY[def.kind]}
+                    </td>
+                    <td className="py-3 px-4 whitespace-nowrap">
+                      {renderValidationSummary(def)}
+                    </td>
+                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                      {getExportFolder(def.kind)}/{def.filename}
+                    </td>
+                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onEditDefinition(def)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
+                        >
+                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteDefinition(def.id)}
+                          aria-label={`Delete ${def.name}`}
+                          className="inline-flex items-center p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  );
+}

@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createInitialPipelineState } from '../data/starterLibrary';
+import { lintPipeline } from './pipelineLinter';
+
+test('lintPipeline reports zero errors on starter pipeline', () => {
+  const state = createInitialPipelineState();
+  const report = lintPipeline(state);
+
+  assert.equal(report.errorCount, 0);
+  assert.equal(report.warningCount, 0);
+  assert.equal(report.diagnostics.length, 0);
+});
+
+test('lintPipeline detects cyclic edges, isolated stations, and blank edge labels', () => {
+  const state = createInitialPipelineState();
+  const first = state.stations[0];
+  const last = state.stations[state.stations.length - 1];
+
+  // Add a cycle back-edge with blank label AND an isolated station with duplicate title
+  const mutated = {
+    ...state,
+    stations: [
+      ...state.stations,
+      {
+        id: 'st-isolated',
+        definitionId: first.definitionId,
+        label: first.label,
+        x: 900,
+        y: 400,
+        agentIds: [],
+        skillIds: [],
+      },
+    ],
+    edges: [
+      ...state.edges,
+      {
+        id: 'edge-back',
+        sourceId: last.id,
+        targetId: first.id,
+        label: '',
+      },
+    ],
+  };
+
+  const report = lintPipeline(mutated);
+  assert.equal(report.errorCount > 0, true);
+  assert.equal(
+    report.diagnostics.some((d) => d.code === 'cycle' && d.severity === 'error'),
+    true,
+  );
+  assert.equal(
+    report.diagnostics.some(
+      (d) => d.code === 'isolated-station' && d.target.kind === 'station' && d.target.stationId === 'st-isolated',
+    ),
+    true,
+  );
+  assert.equal(
+    report.diagnostics.some(
+      (d) => d.code === 'duplicate-station-title' && d.target.kind === 'station' && d.target.stationId === 'st-isolated',
+    ),
+    true,
+  );
+  assert.equal(
+    report.diagnostics.some(
+      (d) => d.code === 'empty-edge-label' && d.target.kind === 'edge' && d.target.edgeId === 'edge-back',
+    ),
+    true,
+  );
+  assert.equal(report.stationSeverity[first.id], 'error');
+  assert.equal(report.edgeSeverity['edge-back'], 'warning');
+});
+
+test('lintPipeline flags missing definitions, invalid assigned frontmatter, and unassigned agents/skills', () => {
+  const state = createInitialPipelineState();
+  const brokenSkillId = 'sk-broken-test';
+
+  const mutated = {
+    ...state,
+    workflow: {
+      ...state.workflow,
+      globalAgentIds: [],
+      globalSkillIds: [],
+    },
+    definitions: [
+      ...state.definitions,
+      {
+        id: brokenSkillId,
+        kind: 'skill' as const,
+        name: 'Broken Skill',
+        filename: 'broken-skill.md',
+        description: 'No frontmatter',
+        tags: [],
+        content: '# Broken skill missing YAML frontmatter',
+      },
+    ],
+    stations: [
+      {
+        id: 'st-unassigned',
+        definitionId: 'does-not-exist',
+        label: 'Orphan Step',
+        x: 100,
+        y: 100,
+        agentIds: [],
+        skillIds: [brokenSkillId],
+      },
+    ],
+    edges: [],
+  };
+
+  const report = lintPipeline(mutated);
+  assert.equal(report.diagnostics.some((d) => d.code === 'missing-definition'), true);
+  assert.equal(
+    report.diagnostics.some(
+      (d) => d.code === 'frontmatter-error' && d.target.kind === 'definition' && d.target.definitionId === brokenSkillId,
+    ),
+    true,
+  );
+  assert.equal(report.diagnostics.some((d) => d.code === 'unassigned-agent'), true);
+});
+
+test('lintPipeline passes cleanly for both OpenCode and GitHub/Claude presets and flags harness-mismatch', () => {
+  const ocState = createInitialPipelineState('opencode');
+  const ghState = createInitialPipelineState('github-claude');
+
+  assert.equal(lintPipeline(ocState).errorCount, 0);
+  assert.equal(lintPipeline(ocState).warningCount, 0);
+  assert.equal(lintPipeline(ghState).errorCount, 0);
+  assert.equal(lintPipeline(ghState).warningCount, 0);
+
+  // Assign a GitHub/Claude-only agent onto an OpenCode workflow
+  const mismatched = {
+    ...ocState,
+    stations: ocState.stations.map((s, idx) =>
+      idx === 0 ? { ...s, agentIds: [...s.agentIds, 'agent-senior-engineer'] } : s,
+    ),
+  };
+  const report = lintPipeline(mismatched);
+  assert.equal(
+    report.diagnostics.some(
+      (d) =>
+        d.code === 'harness-mismatch' &&
+        d.severity === 'error' &&
+        d.target.kind === 'definition' &&
+        d.target.definitionId === 'agent-senior-engineer',
+    ),
+    true,
+  );
+});
+
+test('lintPipeline reports stations with no assigned skills as info rather than warning', () => {
+  const ocState = createInitialPipelineState('opencode');
+  const noSkillsState = {
+    ...ocState,
+    workflow: {
+      ...ocState.workflow,
+      globalSkillIds: [],
+    },
+    stations: ocState.stations.map((s) => ({ ...s, skillIds: [] })),
+  };
+
+  const report = lintPipeline(noSkillsState);
+  assert.equal(report.errorCount, 0);
+  assert.equal(report.warningCount, 0);
+  assert.equal(report.infoCount, noSkillsState.stations.length);
+  const firstSkillInfo = report.diagnostics.find((d) => d.code === 'unassigned-skill');
+  assert.ok(firstSkillInfo);
+  assert.equal(firstSkillInfo.severity, 'info');
+  assert.match(firstSkillInfo.detail, /global skills from the OpenCode harness or no special skills/i);
+  assert.equal(report.stationSeverity[noSkillsState.stations[0].id], 'info');
+});
+
+

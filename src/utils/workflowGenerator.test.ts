@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  autoLayoutStations,
+  buildExportManifest,
+  computeTopologicalStages,
+  generateWorkflowMarkdown,
+} from './workflowGenerator';
+import { createInitialPipelineState, PIPELINE_PRESETS } from '../data/starterLibrary';
+import type { CanvasStation, PipelineEdge } from '../types/pipeline';
+
+test('computeTopologicalStages orders linear and parallel diamond pipelines accurately', () => {
+  const preset = PIPELINE_PRESETS[1].build();
+  const topo = computeTopologicalStages(preset.stations, preset.edges);
+
+  assert.equal(topo.hasCycle, false);
+  assert.equal(topo.disconnectedIds.length, 0);
+  assert.equal(topo.stages.length, 4);
+  assert.equal(topo.stages[0].length, 2); // Source Discovery & Requirements Intake in parallel
+  assert.equal(topo.stages[1][0].label, 'Architecture Design');
+  assert.equal(topo.stages[2][0].label, 'Implementation');
+  assert.equal(topo.stages[3][0].label, 'Release Packaging');
+});
+
+test('computeTopologicalStages detects cycles and disconnected stations', () => {
+  const stations: CanvasStation[] = [
+    { id: 'a', definitionId: 'd1', label: 'A', x: 0, y: 0, agentIds: [], skillIds: [] },
+    { id: 'b', definitionId: 'd2', label: 'B', x: 100, y: 0, agentIds: [], skillIds: [] },
+    { id: 'c', definitionId: 'd3', label: 'Isolated', x: 200, y: 0, agentIds: [], skillIds: [] },
+  ];
+  const edges: PipelineEdge[] = [
+    { id: 'e1', sourceId: 'a', targetId: 'b' },
+    { id: 'e2', sourceId: 'b', targetId: 'a' },
+  ];
+
+  const topo = computeTopologicalStages(stations, edges);
+  assert.equal(topo.hasCycle, true);
+  assert.deepEqual(topo.cycleStationIds.sort(), ['a', 'b']);
+  assert.deepEqual(topo.disconnectedIds, ['c']);
+});
+
+test('generateWorkflowMarkdown emits frontmatter, mermaid topology, global assignments, and station references', () => {
+  const state = createInitialPipelineState();
+  const md = generateWorkflowMarkdown(state);
+
+  assert.ok(md.includes('name: "Feature Delivery Pipeline"'));
+  assert.ok(md.includes('global_agents:\n  - agents/pipeline-orchestrator.md'));
+  assert.ok(md.includes('global_skills:\n  - skills/git-diff-hygiene.md'));
+  assert.ok(md.includes('```mermaid\nflowchart LR'));
+  assert.ok(md.includes('st_intake -->|"spec.md approved"| st_arch'));
+  assert.ok(md.includes('`stations/requirements-intake.md`'));
+  assert.ok(md.includes('`skills/unit-test-verification.md`'));
+  assert.ok(md.includes('## Agent Execution Protocol'));
+
+  const ghState = createInitialPipelineState('github-claude');
+  const ghMd = generateWorkflowMarkdown(ghState);
+  assert.ok(ghMd.includes('`skills/security-checklist.md`'));
+  assert.ok(ghMd.includes('global_agents:\n  - agents/claude-orchestrator.md'));
+});
+
+test('generateWorkflowMarkdown supports inlineDefinitions mode', () => {
+  const state = createInitialPipelineState();
+  state.workflow.inlineDefinitions = true;
+  const md = generateWorkflowMarkdown(state);
+
+  assert.ok(md.includes('<summary>Inline Station Definition (stations/requirements-intake.md)</summary>'));
+  assert.ok(md.includes('## Inlined Agent, Skill & Workflow Definitions'));
+});
+
+test('buildExportManifest includes WORKFLOW.md, referenced markdowns, and pipeline.json without unused files by default', () => {
+  const state = createInitialPipelineState();
+  const manifest = buildExportManifest(state, {
+    includeUnusedLibrary: false,
+    includePipelineJson: true,
+  });
+
+  const paths = manifest.map((entry) => entry.path);
+  assert.ok(paths.includes('WORKFLOW.md'));
+  assert.ok(paths.includes('pipeline.json'));
+  assert.ok(paths.includes('stations/requirements-intake.md'));
+  assert.ok(paths.includes('agents/pipeline-orchestrator.md'));
+  assert.ok(paths.includes('skills/git-diff-hygiene.md'));
+  assert.ok(!paths.includes('stations/release-packaging.md')); // unused in preset 0
+
+  const fullManifest = buildExportManifest(state, {
+    includeUnusedLibrary: true,
+    includePipelineJson: false,
+  });
+  const fullPaths = fullManifest.map((entry) => entry.path);
+  assert.ok(fullPaths.includes('stations/release-packaging.md'));
+  assert.ok(!fullPaths.includes('pipeline.json'));
+});
+
+test('autoLayoutStations arranges stages strictly left to right without overlap', () => {
+  const preset = PIPELINE_PRESETS[0].build();
+  const scrambled = preset.stations.map((s) => ({ ...s, x: 10, y: 10 }));
+  const laidOut = autoLayoutStations(scrambled, preset.edges);
+  const byId = new Map(laidOut.map((s) => [s.id, s]));
+
+  assert.ok(byId.get('st-intake')!.x < byId.get('st-arch')!.x);
+  assert.ok(byId.get('st-arch')!.x < byId.get('st-impl')!.x);
+  assert.ok(byId.get('st-impl')!.x < byId.get('st-qa')!.x);
+});

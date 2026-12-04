@@ -1,0 +1,319 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowRight, Check, Layers, PlusSquare, Terminal, X } from 'lucide-react';
+import { PIPELINE_PRESETS } from '../data/starterLibrary';
+import type { MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
+import { isDefinitionCompatibleWithHarness } from '../utils/frontmatterValidator';
+
+export interface CreateWorkflowInput {
+  title: string;
+  description: string;
+  targetHarness: WorkflowHarness;
+  presetId: string | 'blank';
+}
+
+interface NewWorkflowModalProps {
+  definitions: MarkdownDefinition[];
+  initialHarness: WorkflowHarness;
+  initialPresetId?: string | 'blank';
+  onCreate: (input: CreateWorkflowInput) => void;
+  onClose: () => void;
+}
+
+const HARNESS_OPTIONS: {
+  id: WorkflowHarness;
+  title: string;
+  subtitle: string;
+  paths: string;
+}[] = [
+  {
+    id: 'opencode',
+    title: 'OpenCode',
+    subtitle: 'Agents with mode, provider/model, and boolean tool maps; OpenCode-compatible SKILL.md.',
+    paths: '.opencode/agents/*.md · .opencode/skills/<name>/SKILL.md',
+  },
+  {
+    id: 'github-claude',
+    title: 'GitHub / Claude',
+    subtitle: 'Subagents with tool allowlists and permissionMode; Claude Code / Copilot SKILL.md.',
+    paths: '.claude/agents/*.md · .github/skills/<name>/SKILL.md',
+  },
+];
+
+export function NewWorkflowModal({
+  definitions,
+  initialHarness,
+  initialPresetId = 'blank',
+  onCreate,
+  onClose,
+}: NewWorkflowModalProps) {
+  const [targetHarness, setTargetHarness] = useState<WorkflowHarness>(initialHarness);
+  const [presetId, setPresetId] = useState<string | 'blank'>(initialPresetId);
+  const [title, setTitle] = useState(() => {
+    if (initialPresetId === 'blank') return 'Untitled AI Pipeline';
+    return PIPELINE_PRESETS.find((p) => p.id === initialPresetId)?.name || 'Untitled AI Pipeline';
+  });
+  const [titleTouched, setTitleTouched] = useState(false);
+  const [description, setDescription] = useState('');
+
+  const harnessStats = useMemo(() => {
+    const countFor = (harness: WorkflowHarness) => ({
+      agents: definitions.filter(
+        (d) => d.kind === 'agent' && isDefinitionCompatibleWithHarness(d, harness),
+      ).length,
+      skills: definitions.filter(
+        (d) => d.kind === 'skill' && isDefinitionCompatibleWithHarness(d, harness),
+      ).length,
+    });
+    return {
+      opencode: countFor('opencode'),
+      'github-claude': countFor('github-claude'),
+    };
+  }, [definitions]);
+
+  const handleSelectPreset = (nextPresetId: string | 'blank') => {
+    setPresetId(nextPresetId);
+    if (!titleTouched) {
+      if (nextPresetId === 'blank') {
+        setTitle('Untitled AI Pipeline');
+      } else {
+        const found = PIPELINE_PRESETS.find((p) => p.id === nextPresetId);
+        if (found) setTitle(found.name);
+      }
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    onCreate({
+      title: title.trim() || 'Untitled AI Pipeline',
+      description: description.trim(),
+      targetHarness,
+      presetId,
+    });
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="new-workflow-modal-title"
+      className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-6"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-lg shadow-xl flex flex-col max-h-[92dvh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
+          <div className="min-w-0">
+            <h2
+              id="new-workflow-modal-title"
+              className="font-display text-base font-semibold text-slate-900 dark:text-slate-100"
+            >
+              Create New Workflow
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              Choose the target AI harness. Only conforming agents and skills will be shown and assignable.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close new workflow modal"
+            className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <X className="w-4 h-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-5">
+          {/* Step 1: Target Harness Selection */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              Target AI Harness
+            </legend>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {HARNESS_OPTIONS.map((option) => {
+                const selected = targetHarness === option.id;
+                const stats = harnessStats[option.id];
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    data-testid={`new-workflow-harness-${option.id}`}
+                    onClick={() => setTargetHarness(option.id)}
+                    className={`text-left p-3.5 rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                      selected
+                        ? 'border-blue-600 dark:border-blue-500 bg-blue-50/60 dark:bg-blue-950/35 ring-1 ring-blue-600/20 dark:ring-blue-500/30'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 hover:border-slate-300 dark:hover:border-slate-600'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                        <Terminal
+                          className={`w-3.5 h-3.5 ${
+                            selected
+                              ? 'text-blue-700 dark:text-blue-400'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        {option.title}
+                      </span>
+                      {selected && (
+                        <span className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-blue-600 text-white shrink-0">
+                          <Check className="w-2.5 h-2.5" aria-hidden="true" />
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
+                      {option.subtitle}
+                    </p>
+                    <div className="mt-2 font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                      {option.paths}
+                    </div>
+                    <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 font-mono tabular-nums text-[11px] font-medium text-slate-700 dark:text-slate-300">
+                      {stats.agents} compatible agents · {stats.skills} compatible skills
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {/* Step 2: Workflow Details */}
+          <div className="space-y-3">
+            <div>
+              <label
+                htmlFor="new-workflow-title"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Workflow Name
+              </label>
+              <input
+                id="new-workflow-title"
+                type="text"
+                value={title}
+                onChange={(e) => {
+                  setTitle(e.target.value);
+                  setTitleTouched(true);
+                }}
+                placeholder="e.g. PR Review & Release Pipeline"
+                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="new-workflow-desc"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Description (optional)
+              </label>
+              <input
+                id="new-workflow-desc"
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Summarize what this workflow automates..."
+                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
+              />
+            </div>
+          </div>
+
+          {/* Step 3: Starting Structure */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+              Starting Canvas
+            </legend>
+            <div className="space-y-2">
+              <button
+                type="button"
+                role="radio"
+                aria-checked={presetId === 'blank'}
+                data-testid="new-workflow-start-blank"
+                onClick={() => handleSelectPreset('blank')}
+                className={`w-full text-left px-3.5 py-2.5 rounded-md border flex items-center justify-between gap-3 transition-colors ${
+                  presetId === 'blank'
+                    ? 'border-blue-600 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30'
+                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800'
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <PlusSquare className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      Blank Canvas
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Start fresh with an empty graph while keeping your markdown library.
+                    </div>
+                  </div>
+                </div>
+                {presetId === 'blank' && (
+                  <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+
+              {PIPELINE_PRESETS.map((preset) => {
+                const selected = presetId === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    data-testid={`new-workflow-start-${preset.id}`}
+                    onClick={() => handleSelectPreset(preset.id)}
+                    className={`w-full text-left px-3.5 py-2.5 rounded-md border flex items-center justify-between gap-3 transition-colors ${
+                      selected
+                        ? 'border-blue-600 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30'
+                        : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Layers className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          {preset.name}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          Pre-wired with {targetHarness === 'opencode' ? 'OpenCode' : 'GitHub / Claude'}-conforming agents &amp; skills.
+                        </div>
+                      </div>
+                    </div>
+                    {selected && (
+                      <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {/* Footer actions */}
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              data-testid="create-workflow-submit"
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors"
+            >
+              Create Workflow
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

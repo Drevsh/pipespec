@@ -1,0 +1,554 @@
+import type {
+  CanvasStation,
+  ExportFileEntry,
+  ExportHarnessPreset,
+  MarkdownDefinition,
+  PipelineEdge,
+  PipelineState,
+} from '../types/pipeline';
+import {
+  deduplicateExportPath,
+  getHarnessPresetMeta,
+  resolveDefinitionExportPath,
+} from './harnessPresets';
+import { slugify } from './markdownParser';
+
+export interface TopologyResult {
+  stages: CanvasStation[][];
+  ordered: CanvasStation[];
+  hasCycle: boolean;
+  cycleStationIds: string[];
+  disconnectedIds: string[];
+}
+
+export function computeTopologicalStages(
+  stations: CanvasStation[],
+  edges: PipelineEdge[],
+): TopologyResult {
+  const stationMap = new Map<string, CanvasStation>(stations.map((s) => [s.id, s]));
+  const inDegree = new Map<string, number>();
+  const adjacency = new Map<string, string[]>();
+  const outDegree = new Map<string, number>();
+
+  for (const s of stations) {
+    inDegree.set(s.id, 0);
+    outDegree.set(s.id, 0);
+    adjacency.set(s.id, []);
+  }
+
+  for (const edge of edges) {
+    if (!stationMap.has(edge.sourceId) || !stationMap.has(edge.targetId)) {
+      continue;
+    }
+    if (edge.sourceId === edge.targetId) {
+      continue;
+    }
+    const targets = adjacency.get(edge.sourceId)!;
+    if (!targets.includes(edge.targetId)) {
+      targets.push(edge.targetId);
+      inDegree.set(edge.targetId, (inDegree.get(edge.targetId) || 0) + 1);
+      outDegree.set(edge.sourceId, (outDegree.get(edge.sourceId) || 0) + 1);
+    }
+  }
+
+  const disconnectedIds =
+    stations.length > 1
+      ? stations
+          .filter((s) => (inDegree.get(s.id) || 0) === 0 && (outDegree.get(s.id) || 0) === 0)
+          .map((s) => s.id)
+      : [];
+
+  // Deterministic tie-breaking by canvas x then y then label
+  const compareStations = (a: CanvasStation, b: CanvasStation) =>
+    a.x - b.x || a.y - b.y || a.label.localeCompare(b.label);
+
+  const stages: CanvasStation[][] = [];
+  const ordered: CanvasStation[] = [];
+  const remaining = new Map(inDegree);
+
+  let frontier = stations
+    .filter((s) => (remaining.get(s.id) || 0) === 0)
+    .sort(compareStations);
+
+  const visited = new Set<string>();
+
+  while (frontier.length > 0) {
+    stages.push(frontier);
+    const nextFrontier: CanvasStation[] = [];
+
+    for (const node of frontier) {
+      visited.add(node.id);
+      ordered.push(node);
+      for (const neighborId of adjacency.get(node.id) || []) {
+        const nextDeg = (remaining.get(neighborId) || 0) - 1;
+        remaining.set(neighborId, nextDeg);
+        if (nextDeg === 0 && !visited.has(neighborId)) {
+          nextFrontier.push(stationMap.get(neighborId)!);
+        }
+      }
+    }
+
+    frontier = nextFrontier.sort(compareStations);
+  }
+
+  const cycleStations = stations
+    .filter((s) => !visited.has(s.id))
+    .sort(compareStations);
+
+  if (cycleStations.length > 0) {
+    stages.push(cycleStations);
+    ordered.push(...cycleStations);
+  }
+
+  return {
+    stages,
+    ordered,
+    hasCycle: cycleStations.length > 0,
+    cycleStationIds: cycleStations.map((s) => s.id),
+    disconnectedIds,
+  };
+}
+
+export function autoLayoutStations(
+  stations: CanvasStation[],
+  edges: PipelineEdge[],
+): CanvasStation[] {
+  if (stations.length === 0) {
+    return [];
+  }
+
+  const { stages } = computeTopologicalStages(stations, edges);
+  const colSpacing = 384;
+  const rowSpacing = 235;
+  const startX = 60;
+  const startY = 72;
+
+  const maxRows = Math.max(...stages.map((stage) => stage.length), 1);
+  const totalHeight = (maxRows - 1) * rowSpacing;
+
+  const updatedPositions = new Map<string, { x: number; y: number }>();
+
+  stages.forEach((stage, colIdx) => {
+    const stageHeight = (stage.length - 1) * rowSpacing;
+    const verticalOffset = Math.round((totalHeight - stageHeight) / 2);
+    stage.forEach((station, rowIdx) => {
+      updatedPositions.set(station.id, {
+        x: startX + colIdx * colSpacing,
+        y: startY + verticalOffset + rowIdx * rowSpacing,
+      });
+    });
+  });
+
+  return stations.map((station) => {
+    const pos = updatedPositions.get(station.id);
+    return pos ? { ...station, x: pos.x, y: pos.y } : station;
+  });
+}
+
+function mermaidSafeId(id: string): string {
+  const cleaned = id.replace(/[^a-zA-Z0-9_]/g, '_');
+  return /^[a-zA-Z]/.test(cleaned) ? cleaned : `n_${cleaned}`;
+}
+
+function escapeMermaidLabel(label: string): string {
+  return label.replace(/"/g, "'").replace(/\n/g, ' ');
+}
+
+export interface WorkflowMarkdownOptions {
+  harness?: ExportHarnessPreset;
+}
+
+function relativeDefinitionPath(
+  def: MarkdownDefinition,
+  harness: ExportHarnessPreset = 'generic',
+): string {
+  return resolveDefinitionExportPath(def, harness);
+}
+
+export function generateWorkflowMarkdown(
+  state: PipelineState,
+  options: WorkflowMarkdownOptions = {},
+): string {
+  const harness: ExportHarnessPreset = options.harness || 'generic';
+  const harnessMeta = getHarnessPresetMeta(harness);
+
+  const defMap = new Map<string, MarkdownDefinition>(
+    state.definitions.map((d) => [d.id, d]),
+  );
+  const stationMap = new Map<string, CanvasStation>(
+    state.stations.map((s) => [s.id, s]),
+  );
+  const topology = computeTopologicalStages(state.stations, state.edges);
+
+  const globalAgents = state.workflow.globalAgentIds
+    .map((id) => defMap.get(id))
+    .filter((d): d is MarkdownDefinition => Boolean(d));
+  const globalSkills = state.workflow.globalSkillIds
+    .map((id) => defMap.get(id))
+    .filter((d): d is MarkdownDefinition => Boolean(d));
+  const baseWorkflowTemplate = state.workflow.workflowTemplateId
+    ? defMap.get(state.workflow.workflowTemplateId)
+    : undefined;
+
+  const title = state.workflow.title.trim() || 'Untitled AI Pipeline';
+  const slug = slugify(state.workflow.slug || title);
+
+  const lines: string[] = [];
+
+  // YAML Frontmatter
+  lines.push('---');
+  lines.push(`name: "${title.replace(/"/g, '\\"')}"`);
+  lines.push(`slug: "${slug}"`);
+  lines.push(`type: workflow`);
+  if (harness !== 'generic') {
+    lines.push(`target_harness: ${harness}`);
+  }
+  lines.push(`station_count: ${state.stations.length}`);
+  lines.push(`edge_count: ${state.edges.length}`);
+  if (globalAgents.length > 0) {
+    lines.push('global_agents:');
+    for (const agent of globalAgents) {
+      lines.push(`  - ${relativeDefinitionPath(agent, harness)}`);
+    }
+  }
+  if (globalSkills.length > 0) {
+    lines.push('global_skills:');
+    for (const skill of globalSkills) {
+      lines.push(`  - ${relativeDefinitionPath(skill, harness)}`);
+    }
+  }
+  lines.push('---');
+  lines.push('');
+
+  // Title & Overview
+  lines.push(`# ${title}`);
+  lines.push('');
+  if (state.workflow.description.trim()) {
+    lines.push(state.workflow.description.trim());
+    lines.push('');
+  }
+
+  if (baseWorkflowTemplate) {
+    lines.push(`> Base workflow guidance attached from \`${relativeDefinitionPath(baseWorkflowTemplate, harness)}\` (${baseWorkflowTemplate.name}).`);
+    lines.push('');
+  }
+
+  // Global Workflow Scope
+  lines.push('## Workflow-Wide Assignments');
+  lines.push('');
+  if (globalAgents.length === 0 && globalSkills.length === 0) {
+    lines.push('No global agents or skills are assigned to the entire workflow. Execution follows each station’s local assignments.');
+    lines.push('');
+  } else {
+    if (globalAgents.length > 0) {
+      lines.push('### Global AI Agents');
+      lines.push('');
+      for (const agent of globalAgents) {
+        lines.push(`- **${agent.name}** (\`${relativeDefinitionPath(agent, harness)}\`) — ${agent.description}`);
+      }
+      lines.push('');
+    }
+
+    if (globalSkills.length > 0) {
+      lines.push('### Global Skills');
+      lines.push('');
+      for (const skill of globalSkills) {
+        lines.push(`- **${skill.name}** (\`${relativeDefinitionPath(skill, harness)}\`) — ${skill.description}`);
+      }
+      lines.push('');
+    }
+  }
+
+  // Topology & Execution Graph
+  lines.push('## Pipeline Topology');
+  lines.push('');
+
+  if (state.stations.length === 0) {
+    lines.push('_No stations have been added to the canvas yet. Add stations and connect edges to generate execution steps._');
+    lines.push('');
+  } else {
+    if (topology.hasCycle) {
+      const cycleNames = topology.cycleStationIds
+        .map((id) => stationMap.get(id)?.label || id)
+        .join(', ');
+      lines.push(`> **Note on cyclic transitions:** Feedback loop detected involving: ${cycleNames}. Agents must define a clear termination criterion before looping.`);
+      lines.push('');
+    }
+
+    if (topology.disconnectedIds.length > 0) {
+      const isolatedNames = topology.disconnectedIds
+        .map((id) => stationMap.get(id)?.label || id)
+        .join(', ');
+      lines.push(`> **Unconnected stations:** ${isolatedNames}. Connect these stations or treat them as standalone entry points.`);
+      lines.push('');
+    }
+
+    lines.push('```mermaid');
+    lines.push('flowchart LR');
+    for (const station of topology.ordered) {
+      const nodeId = mermaidSafeId(station.id);
+      lines.push(`  ${nodeId}["${escapeMermaidLabel(station.label)}"]`);
+    }
+    for (const edge of state.edges) {
+      if (!stationMap.has(edge.sourceId) || !stationMap.has(edge.targetId)) {
+        continue;
+      }
+      const src = mermaidSafeId(edge.sourceId);
+      const tgt = mermaidSafeId(edge.targetId);
+      const edgeLabel = edge.label?.trim();
+      if (edgeLabel) {
+        lines.push(`  ${src} -->|"${escapeMermaidLabel(edgeLabel)}"| ${tgt}`);
+      } else {
+        lines.push(`  ${src} --> ${tgt}`);
+      }
+    }
+    lines.push('```');
+    lines.push('');
+
+    // Stage summary
+    lines.push('### Execution Stages');
+    lines.push('');
+    topology.stages.forEach((stage, idx) => {
+      const parallelNote = stage.length > 1 ? ' *(parallelizable)*' : '';
+      const names = stage.map((s) => `**${s.label}**`).join(', ');
+      lines.push(`${idx + 1}. Stage ${idx + 1}${parallelNote}: ${names}`);
+    });
+    lines.push('');
+
+    // Detailed Station Specifications
+    lines.push('## Station Specifications');
+    lines.push('');
+
+    topology.ordered.forEach((station, idx) => {
+      const stationDef = defMap.get(station.definitionId);
+      const incoming = state.edges.filter((e) => e.targetId === station.id);
+      const outgoing = state.edges.filter((e) => e.sourceId === station.id);
+      const assignedAgents = station.agentIds
+        .map((id) => defMap.get(id))
+        .filter((d): d is MarkdownDefinition => Boolean(d));
+      const assignedSkills = station.skillIds
+        .map((id) => defMap.get(id))
+        .filter((d): d is MarkdownDefinition => Boolean(d));
+
+      lines.push(`### ${idx + 1}. ${station.label}`);
+      lines.push('');
+      lines.push(`- **Station ID:** \`${station.id}\``);
+      if (stationDef) {
+        lines.push(`- **Station Definition:** \`${relativeDefinitionPath(stationDef, harness)}\``);
+      }
+
+      if (incoming.length > 0) {
+        const upstreams = incoming
+          .map((e) => {
+            const src = stationMap.get(e.sourceId);
+            const name = src ? src.label : e.sourceId;
+            return e.label?.trim() ? `${name} (*${e.label.trim()}*)` : name;
+          })
+          .join(', ');
+        lines.push(`- **Upstream Inputs From:** ${upstreams}`);
+      } else {
+        lines.push(`- **Upstream Inputs From:** Pipeline Entry`);
+      }
+
+      if (outgoing.length > 0) {
+        const downstreams = outgoing
+          .map((e) => {
+            const tgt = stationMap.get(e.targetId);
+            const name = tgt ? tgt.label : e.targetId;
+            return e.label?.trim() ? `${name} (*${e.label.trim()}*)` : name;
+          })
+          .join(', ');
+        lines.push(`- **Hands Off To:** ${downstreams}`);
+      } else {
+        lines.push(`- **Hands Off To:** Pipeline Output (Terminal Station)`);
+      }
+
+      if (assignedAgents.length > 0) {
+        const agentRefs = assignedAgents
+          .map((a) => `**${a.name}** (\`${relativeDefinitionPath(a, harness)}\`)`)
+          .join(', ');
+        lines.push(`- **Assigned AI Agents:** ${agentRefs}`);
+      } else if (globalAgents.length > 0) {
+        lines.push(`- **Assigned AI Agents:** Inherits global workflow agents`);
+      } else {
+        lines.push(`- **Assigned AI Agents:** Unassigned (default orchestrator)`);
+      }
+
+      if (assignedSkills.length > 0) {
+        const skillRefs = assignedSkills
+          .map((sk) => `**${sk.name}** (\`${relativeDefinitionPath(sk, harness)}\`)`)
+          .join(', ');
+        lines.push(`- **Assigned Skills:** ${skillRefs}`);
+      } else {
+        lines.push(`- **Assigned Skills:** None beyond global workflow skills`);
+      }
+
+      if (stationDef?.description) {
+        lines.push('');
+        lines.push(stationDef.description);
+      }
+
+      if (station.notes?.trim()) {
+        lines.push('');
+        lines.push(`**Station Run Notes:** ${station.notes.trim()}`);
+      }
+
+      if (state.workflow.inlineDefinitions && stationDef) {
+        lines.push('');
+        lines.push('<details>');
+        lines.push(`<summary>Inline Station Definition (${relativeDefinitionPath(stationDef, harness)})</summary>`);
+        lines.push('');
+        lines.push(stationDef.content.trim());
+        lines.push('');
+        lines.push('</details>');
+      }
+
+      lines.push('');
+    });
+  }
+
+  // Execution Protocol for AI Agents
+  lines.push('## Agent Execution Protocol');
+  lines.push('');
+  if (harness !== 'generic') {
+    lines.push(`> **Target Harness:** ${harnessMeta.label} (\`${harnessMeta.layoutHint}\`)`);
+    lines.push('');
+  }
+  lines.push('1. Load all global agent and skill definitions listed under **Workflow-Wide Assignments** before starting Stage 1.');
+  lines.push('2. Execute stations in stage order. Stations sharing a stage with independent inputs may run in parallel.');
+  lines.push('3. For each station, read its station markdown file along with every assigned agent and skill markdown file referenced above.');
+  lines.push('4. Validate handoff conditions on outgoing edges before advancing artifacts to downstream stations.');
+  if (state.workflow.executionNotes.trim()) {
+    lines.push('');
+    lines.push('### Additional Execution Instructions');
+    lines.push('');
+    lines.push(state.workflow.executionNotes.trim());
+  }
+
+  if (state.workflow.inlineDefinitions) {
+    const referencedExtras = collectReferencedDefinitions(state).filter(
+      (def) => def.kind !== 'station',
+    );
+    if (referencedExtras.length > 0) {
+      lines.push('');
+      lines.push('## Inlined Agent, Skill & Workflow Definitions');
+      lines.push('');
+      for (const def of referencedExtras) {
+        lines.push(`### ${def.name} (\`${relativeDefinitionPath(def, harness)}\`)`);
+        lines.push('');
+        lines.push(def.content.trim());
+        lines.push('');
+      }
+    }
+  }
+
+  return `${lines.join('\n').trimEnd()}\n`;
+}
+
+export function collectReferencedDefinitions(state: PipelineState): MarkdownDefinition[] {
+  const usedIds = new Set<string>();
+
+  for (const id of state.workflow.globalAgentIds) {
+    usedIds.add(id);
+  }
+  for (const id of state.workflow.globalSkillIds) {
+    usedIds.add(id);
+  }
+  if (state.workflow.workflowTemplateId) {
+    usedIds.add(state.workflow.workflowTemplateId);
+  }
+
+  for (const station of state.stations) {
+    usedIds.add(station.definitionId);
+    for (const id of station.agentIds) {
+      usedIds.add(id);
+    }
+    for (const id of station.skillIds) {
+      usedIds.add(id);
+    }
+  }
+
+  return state.definitions.filter((def) => usedIds.has(def.id));
+}
+
+export interface ExportBundleOptions {
+  includeUnusedLibrary?: boolean;
+  includePipelineJson?: boolean;
+  harness?: ExportHarnessPreset;
+}
+
+export function buildExportManifest(
+  state: PipelineState,
+  options: ExportBundleOptions = {},
+): ExportFileEntry[] {
+  const {
+    includeUnusedLibrary = false,
+    includePipelineJson = true,
+    harness = 'generic',
+  } = options;
+  const entries: ExportFileEntry[] = [];
+  const usedPaths = new Set<string>();
+
+  const workflowMd = generateWorkflowMarkdown(state, { harness });
+  entries.push({
+    path: 'WORKFLOW.md',
+    content: workflowMd,
+    category: 'workflow',
+    sizeBytes: new TextEncoder().encode(workflowMd).length,
+  });
+  usedPaths.add('WORKFLOW.md');
+
+  const defsToExport = includeUnusedLibrary
+    ? state.definitions
+    : collectReferencedDefinitions(state);
+
+  const sortedDefs = [...defsToExport].sort((a, b) =>
+    relativeDefinitionPath(a, harness).localeCompare(relativeDefinitionPath(b, harness)),
+  );
+
+  const resolvedPathByDefId = new Map<string, string>();
+
+  for (const def of sortedDefs) {
+    const candidatePath = relativeDefinitionPath(def, harness);
+    const targetPath = deduplicateExportPath(candidatePath, usedPaths);
+    usedPaths.add(targetPath);
+    resolvedPathByDefId.set(def.id, targetPath);
+
+    entries.push({
+      path: targetPath,
+      content: def.content,
+      category: def.kind === 'workflow' ? 'workflow' : def.kind,
+      sizeBytes: new TextEncoder().encode(def.content).length,
+    });
+  }
+
+  if (includePipelineJson) {
+    const snapshot = JSON.stringify(
+      {
+        schemaVersion: 1,
+        targetHarness: harness,
+        workflow: state.workflow,
+        stations: state.stations,
+        edges: state.edges,
+        definitions: sortedDefs.map((d) => ({
+          id: d.id,
+          kind: d.kind,
+          name: d.name,
+          filename: d.filename,
+          path: resolvedPathByDefId.get(d.id) || relativeDefinitionPath(d, harness),
+        })),
+      },
+      null,
+      2,
+    ) + '\n';
+
+    entries.push({
+      path: 'pipeline.json',
+      content: snapshot,
+      category: 'config',
+      sizeBytes: new TextEncoder().encode(snapshot).length,
+    });
+  }
+
+  return entries;
+}
