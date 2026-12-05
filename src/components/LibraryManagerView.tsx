@@ -8,6 +8,7 @@ import {
   Tag,
   Trash2,
   Upload,
+  X,
   XCircle,
 } from 'lucide-react';
 import type { DefinitionKind, MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
@@ -51,19 +52,6 @@ export function LibraryManagerView({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isSubTab = filter !== 'all';
-
-  const availableTags = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const d of definitions) {
-      if (filter !== 'all' && d.kind !== filter) continue;
-      for (const tag of d.tags || []) {
-        counts.set(tag, (counts.get(tag) || 0) + 1);
-      }
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([tag]) => tag);
-  }, [definitions, filter]);
 
   const filtered = useMemo(() => {
     const rawQ = query.trim().toLowerCase();
@@ -264,39 +252,29 @@ export function LibraryManagerView({
             </div>
           </div>
 
-          {/* Colored Interactive Tag Filter Row */}
-          {availableTags.length > 0 && (
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 mr-1">
+          {/* Active Tag Filter Indicator (shown only after clicking an entry's #tag) */}
+          {selectedTag && (
+            <div
+              data-testid="library-active-tag-filter"
+              className="flex items-center gap-2 flex-wrap"
+            >
+              <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
                 <Tag className="w-3 h-3" aria-hidden="true" />
-                Tags:
+                Filtered by tag:
               </span>
-              {availableTags.map((tag) => {
-                const active = selectedTag === tag;
-                const palette = getTagColors(tag);
-                return (
-                  <button
-                    key={tag}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setSelectedTag(active ? null : tag)}
-                    className={`px-2 py-0.5 text-[11px] font-mono rounded border transition-colors ${
-                      active ? palette.chipActive : palette.chip
-                    }`}
-                  >
-                    #{tag}
-                  </button>
-                );
-              })}
-              {selectedTag && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedTag(null)}
-                  className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline ml-1"
-                >
-                  Clear
-                </button>
-              )}
+              <span
+                className={`px-2 py-0.5 text-[11px] font-mono rounded border ${getTagColors(selectedTag).chipActive}`}
+              >
+                #{selectedTag}
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedTag(null)}
+                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+              >
+                <X className="w-3 h-3" aria-hidden="true" />
+                Clear filter
+              </button>
             </div>
           )}
         </div>

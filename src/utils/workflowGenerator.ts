@@ -12,6 +12,7 @@ import {
   resolveDefinitionExportPath,
 } from './harnessPresets';
 import { slugify } from './markdownParser';
+import { substituteVariables } from './workflowVariables';
 
 export interface TopologyResult {
   stages: CanvasStation[][];
@@ -21,6 +22,12 @@ export interface TopologyResult {
   disconnectedIds: string[];
 }
 
+export const CANVAS_GRID_SIZE = 24;
+
+export function snapToGrid(value: number, gridSize: number = CANVAS_GRID_SIZE): number {
+  return Math.round(value / gridSize) * gridSize;
+}
+
 export function computeTopologicalStages(
   stations: CanvasStation[],
   edges: PipelineEdge[],
@@ -28,11 +35,10 @@ export function computeTopologicalStages(
   const stationMap = new Map<string, CanvasStation>(stations.map((s) => [s.id, s]));
   const inDegree = new Map<string, number>();
   const adjacency = new Map<string, string[]>();
-  const outDegree = new Map<string, number>();
+  const connectedIds = new Set<string>();
 
   for (const s of stations) {
     inDegree.set(s.id, 0);
-    outDegree.set(s.id, 0);
     adjacency.set(s.id, []);
   }
 
@@ -43,19 +49,24 @@ export function computeTopologicalStages(
     if (edge.sourceId === edge.targetId) {
       continue;
     }
+    connectedIds.add(edge.sourceId);
+    connectedIds.add(edge.targetId);
+
+    // Explicit retry back-edges are bounded feedback loops, excluded from forward DAG ordering
+    if (edge.conditionType === 'retry') {
+      continue;
+    }
+
     const targets = adjacency.get(edge.sourceId)!;
     if (!targets.includes(edge.targetId)) {
       targets.push(edge.targetId);
       inDegree.set(edge.targetId, (inDegree.get(edge.targetId) || 0) + 1);
-      outDegree.set(edge.sourceId, (outDegree.get(edge.sourceId) || 0) + 1);
     }
   }
 
   const disconnectedIds =
     stations.length > 1
-      ? stations
-          .filter((s) => (inDegree.get(s.id) || 0) === 0 && (outDegree.get(s.id) || 0) === 0)
-          .map((s) => s.id)
+      ? stations.filter((s) => !connectedIds.has(s.id)).map((s) => s.id)
       : [];
 
   // Deterministic tie-breaking by canvas x then y then label
@@ -118,10 +129,10 @@ export function autoLayoutStations(
   }
 
   const { stages } = computeTopologicalStages(stations, edges);
-  const colSpacing = 384;
-  const rowSpacing = 235;
-  const startX = 60;
-  const startY = 72;
+  const colSpacing = 432; // 18 * 24
+  const rowSpacing = 240; // 10 * 24
+  const startX = 48; // 2 * 24
+  const startY = 72; // 3 * 24
 
   const maxRows = Math.max(...stages.map((stage) => stage.length), 1);
   const totalHeight = (maxRows - 1) * rowSpacing;
@@ -130,11 +141,11 @@ export function autoLayoutStations(
 
   stages.forEach((stage, colIdx) => {
     const stageHeight = (stage.length - 1) * rowSpacing;
-    const verticalOffset = Math.round((totalHeight - stageHeight) / 2);
+    const verticalOffset = snapToGrid((totalHeight - stageHeight) / 2);
     stage.forEach((station, rowIdx) => {
       updatedPositions.set(station.id, {
-        x: startX + colIdx * colSpacing,
-        y: startY + verticalOffset + rowIdx * rowSpacing,
+        x: snapToGrid(startX + colIdx * colSpacing),
+        y: snapToGrid(startY + verticalOffset + rowIdx * rowSpacing),
       });
     });
   });
@@ -154,8 +165,37 @@ function escapeMermaidLabel(label: string): string {
   return label.replace(/"/g, "'").replace(/\n/g, ' ');
 }
 
+export function formatEdgeConditionLabel(edge: PipelineEdge): string | null {
+  switch (edge.conditionType) {
+    case 'on-pass':
+      return 'On pass';
+    case 'on-fail':
+      return 'On fail';
+    case 'retry': {
+      const cap = edge.maxRetries && edge.maxRetries > 0 ? `max ${edge.maxRetries}x` : 'unbounded';
+      return `Retry (${cap})`;
+    }
+    default:
+      return null;
+  }
+}
+
+export function formatEdgeSummary(
+  edge: PipelineEdge,
+  resolveText: (text: string) => string = (t) => t,
+): string {
+  const parts: string[] = [];
+  const condLabel = formatEdgeConditionLabel(edge);
+  if (condLabel) parts.push(condLabel);
+  if (edge.requiresApproval) parts.push('Approval gate');
+  const rawLabel = edge.label?.trim();
+  if (rawLabel) parts.push(resolveText(rawLabel));
+  return parts.join(' · ');
+}
+
 export interface WorkflowMarkdownOptions {
   harness?: ExportHarnessPreset;
+  resolveVariables?: boolean;
 }
 
 function relativeDefinitionPath(
@@ -171,6 +211,9 @@ export function generateWorkflowMarkdown(
 ): string {
   const harness: ExportHarnessPreset = options.harness || 'generic';
   const harnessMeta = getHarnessPresetMeta(harness);
+  const variables = (state.workflow.variables || []).filter((v) => v.key.trim().length > 0);
+  const resolveText = (text: string): string =>
+    options.resolveVariables ? substituteVariables(text, variables) : text;
 
   const defMap = new Map<string, MarkdownDefinition>(
     state.definitions.map((d) => [d.id, d]),
@@ -205,6 +248,12 @@ export function generateWorkflowMarkdown(
   }
   lines.push(`station_count: ${state.stations.length}`);
   lines.push(`edge_count: ${state.edges.length}`);
+  if (variables.length > 0) {
+    lines.push('variables:');
+    for (const v of variables) {
+      lines.push(`  ${v.key.trim()}: "${v.defaultValue.replace(/"/g, '\\"')}"`);
+    }
+  }
   if (globalAgents.length > 0) {
     lines.push('global_agents:');
     for (const agent of globalAgents) {
@@ -224,12 +273,27 @@ export function generateWorkflowMarkdown(
   lines.push(`# ${title}`);
   lines.push('');
   if (state.workflow.description.trim()) {
-    lines.push(state.workflow.description.trim());
+    lines.push(resolveText(state.workflow.description.trim()));
     lines.push('');
   }
 
   if (baseWorkflowTemplate) {
     lines.push(`> Base workflow guidance attached from \`${relativeDefinitionPath(baseWorkflowTemplate, harness)}\` (${baseWorkflowTemplate.name}).`);
+    lines.push('');
+  }
+
+  // Workflow Variables Table
+  if (variables.length > 0) {
+    lines.push('## Workflow Variables');
+    lines.push('');
+    lines.push('| Variable | Default Value | Description |');
+    lines.push('| --- | --- | --- |');
+    for (const v of variables) {
+      const key = `\`{{${v.key.trim()}}}\``;
+      const val = v.defaultValue ? `\`${v.defaultValue.replace(/\|/g, '\\|')}\`` : '_empty_';
+      const desc = (v.description || '—').replace(/\|/g, '\\|');
+      lines.push(`| ${key} | ${val} | ${desc} |`);
+    }
     lines.push('');
   }
 
@@ -295,11 +359,12 @@ export function generateWorkflowMarkdown(
       }
       const src = mermaidSafeId(edge.sourceId);
       const tgt = mermaidSafeId(edge.targetId);
-      const edgeLabel = edge.label?.trim();
-      if (edgeLabel) {
-        lines.push(`  ${src} -->|"${escapeMermaidLabel(edgeLabel)}"| ${tgt}`);
+      const arrow = edge.conditionType === 'retry' ? '-.->' : '-->';
+      const summary = formatEdgeSummary(edge, resolveText);
+      if (summary) {
+        lines.push(`  ${src} ${arrow}|"${escapeMermaidLabel(summary)}"| ${tgt}`);
       } else {
-        lines.push(`  ${src} --> ${tgt}`);
+        lines.push(`  ${src} ${arrow} ${tgt}`);
       }
     }
     lines.push('```');
@@ -337,12 +402,20 @@ export function generateWorkflowMarkdown(
         lines.push(`- **Station Definition:** \`${relativeDefinitionPath(stationDef, harness)}\``);
       }
 
+      if (stationDef?.inputs && stationDef.inputs.length > 0) {
+        lines.push(`- **Expected Inputs:** ${stationDef.inputs.map((i) => `\`${i}\``).join(', ')}`);
+      }
+      if (stationDef?.outputs && stationDef.outputs.length > 0) {
+        lines.push(`- **Declared Outputs:** ${stationDef.outputs.map((o) => `\`${o}\``).join(', ')}`);
+      }
+
       if (incoming.length > 0) {
         const upstreams = incoming
           .map((e) => {
             const src = stationMap.get(e.sourceId);
             const name = src ? src.label : e.sourceId;
-            return e.label?.trim() ? `${name} (*${e.label.trim()}*)` : name;
+            const summary = formatEdgeSummary(e, resolveText);
+            return summary ? `${name} (*${summary}*)` : name;
           })
           .join(', ');
         lines.push(`- **Upstream Inputs From:** ${upstreams}`);
@@ -355,7 +428,8 @@ export function generateWorkflowMarkdown(
           .map((e) => {
             const tgt = stationMap.get(e.targetId);
             const name = tgt ? tgt.label : e.targetId;
-            return e.label?.trim() ? `${name} (*${e.label.trim()}*)` : name;
+            const summary = formatEdgeSummary(e, resolveText);
+            return summary ? `${name} (*${summary}*)` : name;
           })
           .join(', ');
         lines.push(`- **Hands Off To:** ${downstreams}`);
@@ -390,7 +464,7 @@ export function generateWorkflowMarkdown(
 
       if (station.notes?.trim()) {
         lines.push('');
-        lines.push(`**Station Run Notes:** ${station.notes.trim()}`);
+        lines.push(`**Station Run Notes:** ${resolveText(station.notes.trim())}`);
       }
 
       if (state.workflow.inlineDefinitions && stationDef) {
@@ -418,11 +492,43 @@ export function generateWorkflowMarkdown(
   lines.push('2. Execute stations in stage order. Stations sharing a stage with independent inputs may run in parallel.');
   lines.push('3. For each station, read its station markdown file along with every assigned agent and skill markdown file referenced above.');
   lines.push('4. Validate handoff conditions on outgoing edges before advancing artifacts to downstream stations.');
+
+  // Approval Gates & Retry Policies
+  const gatedOrRetryEdges = state.edges.filter(
+    (e) =>
+      stationMap.has(e.sourceId) &&
+      stationMap.has(e.targetId) &&
+      (e.requiresApproval || e.conditionType === 'retry' || e.conditionType === 'on-fail'),
+  );
+  if (gatedOrRetryEdges.length > 0) {
+    lines.push('');
+    lines.push('### Approval Gates & Branch Policies');
+    lines.push('');
+    for (const edge of gatedOrRetryEdges) {
+      const srcName = stationMap.get(edge.sourceId)?.label || edge.sourceId;
+      const tgtName = stationMap.get(edge.targetId)?.label || edge.targetId;
+      const notes: string[] = [];
+      if (edge.conditionType === 'retry') {
+        const max = edge.maxRetries && edge.maxRetries > 0 ? edge.maxRetries : 2;
+        notes.push(`Retry loop back to **${tgtName}** (maximum ${max} attempt${max === 1 ? '' : 's'} before escalating to human)`);
+      } else if (edge.conditionType === 'on-fail') {
+        notes.push(`Failure branch to **${tgtName}**`);
+      }
+      if (edge.requiresApproval) {
+        const prompt = edge.approvalPrompt?.trim()
+          ? ` — "${resolveText(edge.approvalPrompt.trim())}"`
+          : '';
+        notes.push(`Requires explicit human approval before proceeding${prompt}`);
+      }
+      lines.push(`- **${srcName} → ${tgtName}:** ${notes.join('. ')}.`);
+    }
+  }
+
   if (state.workflow.executionNotes.trim()) {
     lines.push('');
     lines.push('### Additional Execution Instructions');
     lines.push('');
-    lines.push(state.workflow.executionNotes.trim());
+    lines.push(resolveText(state.workflow.executionNotes.trim()));
   }
 
   if (state.workflow.inlineDefinitions) {

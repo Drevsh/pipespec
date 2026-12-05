@@ -1,10 +1,22 @@
-import React, { useState } from 'react';
-import { Bot, FileCode2, FilePlus2, Plus, Sparkles, Terminal, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Bot,
+  ChevronDown,
+  FileCode2,
+  FilePlus2,
+  Plus,
+  Search,
+  Sparkles,
+  Terminal,
+  X,
+} from 'lucide-react';
 import type { DefinitionKind, MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
 import {
   getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
 } from '../utils/frontmatterValidator';
+import type { SavedWorkflowRecord } from '../utils/workspaceStore';
+import { WorkspaceSwitcherPopover } from './WorkspaceSwitcherPopover';
 
 interface GlobalScopeBarProps {
   workflowTitle: string;
@@ -13,6 +25,8 @@ interface GlobalScopeBarProps {
   globalAgentIds: string[];
   globalSkillIds: string[];
   workflowTemplateId: string | null;
+  workflows: SavedWorkflowRecord[];
+  activeWorkflowId: string;
   draggingDefinition?: MarkdownDefinition | null;
   isTouchDropTarget?: boolean;
   onDragEndDefinition?: () => void;
@@ -20,7 +34,15 @@ interface GlobalScopeBarProps {
   onRemoveGlobal: (defId: string, kind: DefinitionKind) => void;
   onSelectWorkflowSettings: () => void;
   onOpenNewWorkflow: () => void;
+  onOpenCommandPalette?: () => void;
+  onSwitchWorkflow: (id: string) => void;
+  onDuplicateWorkflow: (id: string) => void;
+  onDeleteWorkflow: (id: string) => void;
+  onExportWorkspaceBackup: () => void;
+  onImportWorkspaceBackup: (file: File) => void;
 }
+
+const MAX_INLINE_GLOBAL_ITEMS = 1;
 
 export function GlobalScopeBar({
   workflowTitle,
@@ -29,6 +51,8 @@ export function GlobalScopeBar({
   globalAgentIds,
   globalSkillIds,
   workflowTemplateId,
+  workflows,
+  activeWorkflowId,
   draggingDefinition = null,
   isTouchDropTarget = false,
   onDragEndDefinition,
@@ -36,9 +60,39 @@ export function GlobalScopeBar({
   onRemoveGlobal,
   onSelectWorkflowSettings,
   onOpenNewWorkflow,
+  onOpenCommandPalette,
+  onSwitchWorkflow,
+  onDuplicateWorkflow,
+  onDeleteWorkflow,
+  onExportWorkspaceBackup,
+  onImportWorkspaceBackup,
 }: GlobalScopeBarProps) {
   const [isDragOver, setIsDragOver] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [scopePopoverOpen, setScopePopoverOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+
+  const scopePopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!scopePopoverOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        scopePopoverRef.current &&
+        !scopePopoverRef.current.contains(e.target as Node | null)
+      ) {
+        setScopePopoverOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setScopePopoverOpen(false);
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [scopePopoverOpen]);
 
   const defMap = new Map(definitions.map((d) => [d.id, d]));
   const globalAgents = globalAgentIds
@@ -48,6 +102,15 @@ export function GlobalScopeBar({
     .map((id) => defMap.get(id))
     .filter((d): d is MarkdownDefinition => Boolean(d));
   const workflowTemplate = workflowTemplateId ? defMap.get(workflowTemplateId) : undefined;
+
+  const attachedGlobalItems: { def: MarkdownDefinition; kind: 'agent' | 'skill' | 'workflow' }[] = [
+    ...globalAgents.map((def) => ({ def, kind: 'agent' as const })),
+    ...globalSkills.map((def) => ({ def, kind: 'skill' as const })),
+    ...(workflowTemplate ? [{ def: workflowTemplate, kind: 'workflow' as const }] : []),
+  ];
+
+  const inlineItems = attachedGlobalItems.slice(0, MAX_INLINE_GLOBAL_ITEMS);
+  const overflowCount = Math.max(0, attachedGlobalItems.length - MAX_INLINE_GLOBAL_ITEMS);
 
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
@@ -61,15 +124,12 @@ export function GlobalScopeBar({
 
   const canAcceptDrag = (e: React.DragEvent) => {
     if (draggingDefinition) {
-      if (
+      return (
         (draggingDefinition.kind === 'agent' ||
           draggingDefinition.kind === 'skill' ||
           draggingDefinition.kind === 'workflow') &&
         isDefinitionCompatibleWithHarness(draggingDefinition, targetHarness)
-      ) {
-        return true;
-      }
-      return false;
+      );
     }
     const types = Array.from(e.dataTransfer.types || []);
     return types.includes('application/x-pipespec-def') || types.includes('text/plain');
@@ -132,8 +192,21 @@ export function GlobalScopeBar({
     }
   };
 
-  const hasAnyGlobal = globalAgents.length > 0 || globalSkills.length > 0 || Boolean(workflowTemplate);
+  const renderItemIcon = (kind: 'agent' | 'skill' | 'workflow') => {
+    if (kind === 'agent') {
+      return <Bot className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />;
+    }
+    if (kind === 'skill') {
+      return <Sparkles className="w-3 h-3 text-slate-600 dark:text-slate-400 shrink-0" aria-hidden="true" />;
+    }
+    return <FileCode2 className="w-3 h-3 text-slate-600 dark:text-slate-400 shrink-0" aria-hidden="true" />;
+  };
+
   const activeDropHighlight = isDragOver || isTouchDropTarget;
+  const modKey =
+    typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+      ? '⌘K'
+      : 'Ctrl+K';
 
   return (
     <div
@@ -142,174 +215,264 @@ export function GlobalScopeBar({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className={`shrink-0 border-b border-slate-200 dark:border-slate-800 px-4 py-2 transition-colors ${
+      className={`shrink-0 border-b border-slate-200 dark:border-slate-800 px-3 sm:px-4 py-1.5 transition-colors ${
         activeDropHighlight
           ? 'bg-blue-50 dark:bg-blue-950/40 ring-1 ring-inset ring-blue-600'
           : 'bg-white dark:bg-slate-900'
       }`}
     >
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2 min-w-0 overflow-x-auto touch-pan-x py-0.5">
-          {/* Workflow title button */}
-          <button
-            type="button"
-            onClick={onSelectWorkflowSettings}
-            className="text-left group shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-            title="Click to edit workflow metadata and target harness"
-          >
-            <span className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors whitespace-nowrap">
-              {workflowTitle || 'Untitled AI Pipeline'}
-            </span>
-          </button>
+      <div className="flex items-center justify-between gap-2">
+        {/* Left: Workspace Switcher + Harness + Managed Inline Global Scope */}
+        <div className="flex items-center gap-2 min-w-0 flex-1">
+          <div className="relative shrink-0">
+            <button
+              type="button"
+              data-testid="workspace-switcher-button"
+              aria-expanded={switcherOpen}
+              aria-haspopup="dialog"
+              onClick={() => {
+                setScopePopoverOpen(false);
+                setSwitcherOpen((prev) => !prev);
+              }}
+              className="inline-flex items-center gap-1.5 px-2 py-1 -ml-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-[160px] sm:max-w-[190px] 2xl:max-w-[230px]"
+              title="Switch, duplicate, or back up saved workflows"
+            >
+              <span className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {workflowTitle || 'Untitled AI Pipeline'}
+              </span>
+              {workflows.length > 1 && (
+                <span className="font-mono tabular-nums text-[10.5px] text-slate-500 dark:text-slate-400 shrink-0">
+                  ({workflows.length})
+                </span>
+              )}
+              <ChevronDown
+                className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
+                aria-hidden="true"
+              />
+            </button>
 
-          {/* Active harness indicator */}
+            {switcherOpen && (
+              <WorkspaceSwitcherPopover
+                workflows={workflows}
+                activeWorkflowId={activeWorkflowId}
+                onSelectWorkflow={onSwitchWorkflow}
+                onDuplicateWorkflow={onDuplicateWorkflow}
+                onDeleteWorkflow={onDeleteWorkflow}
+                onOpenNewWorkflow={onOpenNewWorkflow}
+                onExportBackup={onExportWorkspaceBackup}
+                onImportBackup={onImportWorkspaceBackup}
+                onClose={() => setSwitcherOpen(false)}
+              />
+            )}
+          </div>
+
           <button
             type="button"
             data-testid="active-workflow-harness-badge"
             onClick={onSelectWorkflowSettings}
-            title={`Target harness: ${harnessLabel}. Click to edit workflow settings.`}
-            className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-medium rounded border border-blue-200 dark:border-blue-800/80 bg-blue-50/80 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/80 transition-colors whitespace-nowrap shrink-0"
+            title={`Target harness: ${harnessLabel}. Click to edit workflow settings & variables.`}
+            className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-mono font-medium rounded border border-blue-200 dark:border-blue-800/80 bg-blue-50/80 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/80 transition-colors whitespace-nowrap shrink-0"
           >
             <Terminal className="w-3 h-3 shrink-0" aria-hidden="true" />
             {harnessLabel}
           </button>
 
-          <span className="text-slate-300 dark:text-slate-700 select-none shrink-0" aria-hidden="true">
-            /
-          </span>
-
-          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
-            Global Scope:
-          </span>
-
-          {!hasAnyGlobal && !activeDropHighlight && (
-            <span className="text-xs text-slate-400 dark:text-slate-500">
-              Drop skills or agents here to apply across every station
+          {/* Desktop/Tablet inline global scope items (capped cleanly to prevent clipping) */}
+          <div className="hidden lg:flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+            <span className="text-slate-300 dark:text-slate-700 select-none shrink-0" aria-hidden="true">
+              /
             </span>
-          )}
-
-          {activeDropHighlight && (
-            <span className="text-xs font-medium text-blue-700 dark:text-blue-400">
-              Release to assign to entire workflow
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
+              Global:
             </span>
-          )}
 
-          {/* Assigned global agents */}
-          {globalAgents.map((agent) => (
-            <div
-              key={agent.id}
-              data-testid={`global-agent-${agent.id}`}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 shrink-0"
-            >
-              <Bot className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
-              <span className="font-medium whitespace-nowrap">{agent.name}</span>
-              <button
-                type="button"
-                onClick={() => onRemoveGlobal(agent.id, 'agent')}
-                aria-label={`Remove global agent ${agent.name}`}
-                className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors focus-visible:outline-none"
-              >
-                <X className="w-3 h-3" aria-hidden="true" />
-              </button>
-            </div>
-          ))}
+            {activeDropHighlight ? (
+              <span className="text-xs font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">
+                Release to assign globally
+              </span>
+            ) : attachedGlobalItems.length === 0 ? (
+              <span className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
+                None assigned
+              </span>
+            ) : (
+              <>
+                {inlineItems.map(({ def, kind }) => (
+                  <div
+                    key={`${kind}-${def.id}`}
+                    data-testid={`global-${kind}-${def.id}`}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 max-w-[164px] min-w-0 shrink"
+                  >
+                    {renderItemIcon(kind)}
+                    <span className="font-medium truncate">{def.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveGlobal(def.id, kind)}
+                      aria-label={
+                        kind === 'workflow'
+                          ? `Detach workflow policy ${def.name}`
+                          : `Remove global ${kind} ${def.name}`
+                      }
+                      className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors shrink-0 focus-visible:outline-none"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </div>
+                ))}
 
-          {/* Assigned global skills */}
-          {globalSkills.map((skill) => (
-            <div
-              key={skill.id}
-              data-testid={`global-skill-${skill.id}`}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 shrink-0"
-            >
-              <Sparkles className="w-3 h-3 text-slate-600 dark:text-slate-400 shrink-0" aria-hidden="true" />
-              <span className="font-medium whitespace-nowrap">{skill.name}</span>
-              <button
-                type="button"
-                onClick={() => onRemoveGlobal(skill.id, 'skill')}
-                aria-label={`Remove global skill ${skill.name}`}
-                className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors focus-visible:outline-none"
-              >
-                <X className="w-3 h-3" aria-hidden="true" />
-              </button>
-            </div>
-          ))}
-
-          {/* Attached workflow policy */}
-          {workflowTemplate && (
-            <div
-              data-testid={`global-workflow-${workflowTemplate.id}`}
-              className="inline-flex items-center gap-1.5 px-2 py-0.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 shrink-0"
-            >
-              <FileCode2 className="w-3 h-3 text-slate-600 dark:text-slate-400 shrink-0" aria-hidden="true" />
-              <span className="font-medium whitespace-nowrap">{workflowTemplate.name}</span>
-              <button
-                type="button"
-                onClick={() => onRemoveGlobal(workflowTemplate.id, 'workflow')}
-                aria-label={`Detach workflow policy ${workflowTemplate.name}`}
-                className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors focus-visible:outline-none"
-              >
-                <X className="w-3 h-3" aria-hidden="true" />
-              </button>
-            </div>
-          )}
+                {overflowCount > 0 && (
+                  <button
+                    type="button"
+                    data-testid="global-scope-overflow-button"
+                    onClick={() => {
+                      setSwitcherOpen(false);
+                      setScopePopoverOpen((prev) => !prev);
+                    }}
+                    className="inline-flex items-center px-2 py-0.5 font-mono tabular-nums text-[11px] font-medium text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/50 border border-blue-200/80 dark:border-blue-800/70 hover:bg-blue-100/70 dark:hover:bg-blue-950 rounded transition-colors whitespace-nowrap shrink-0"
+                  >
+                    +{overflowCount} more
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
-        {/* Right actions: New Workflow + Assign Global */}
+        {/* Right actions: Quick Command Palette (⌘K) + New Workflow + Global Scope Overflow/Picker */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {onOpenCommandPalette && (
+            <button
+              type="button"
+              data-testid="command-palette-trigger"
+              onClick={onOpenCommandPalette}
+              aria-label={`Open command palette (${modKey})`}
+              title={`Command Palette (${modKey})`}
+              className="inline-flex items-center gap-1.5 min-h-[32px] px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            >
+              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500" aria-hidden="true" />
+              <kbd className="hidden sm:inline font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+                {modKey}
+              </kbd>
+            </button>
+          )}
+
           <button
             type="button"
             data-testid="new-workflow-button"
             onClick={onOpenNewWorkflow}
-            className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            title="Create new workflow"
+            className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
           >
             <FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">New Workflow</span>
-            <span className="sm:hidden">New</span>
+            <span className="hidden 2xl:inline">New Workflow</span>
+            <span className="2xl:hidden">New</span>
           </button>
 
-          <div className="relative">
+          <div className="relative" ref={scopePopoverRef}>
             <button
               type="button"
               data-testid="assign-global-button"
-              onClick={() => setPickerOpen((prev) => !prev)}
-              aria-expanded={pickerOpen}
-              className="inline-flex items-center gap-1 min-h-[34px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              onClick={() => {
+                setSwitcherOpen(false);
+                setScopePopoverOpen((prev) => !prev);
+              }}
+              aria-expanded={scopePopoverOpen}
+              aria-haspopup="dialog"
+              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <Plus className="w-3 h-3" aria-hidden="true" />
-              <span className="hidden sm:inline">Assign Global</span>
-              <span className="sm:hidden">Global</span>
+              <span>Global</span>
+              {attachedGlobalItems.length > 0 && (
+                <span className="font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500">
+                  ({attachedGlobalItems.length})
+                </span>
+              )}
             </button>
 
-            {pickerOpen && (
-              <div className="absolute right-0 mt-1.5 w-64 max-w-[calc(100vw-2rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-30 py-1.5">
-                <div className="px-3 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
-                  Assign {harnessLabel} items globally
-                </div>
-                {availableToAdd.length === 0 ? (
-                  <div className="px-3 py-2 text-xs text-slate-400 dark:text-slate-500">
-                    All {harnessLabel}-compatible agents and skills are already assigned globally.
+            {scopePopoverOpen && (
+              <div
+                role="dialog"
+                aria-label="Global workflow scope manager"
+                data-testid="global-scope-popover"
+                className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl z-30 overflow-hidden"
+              >
+                {/* Section 1: Attached Global Scope Items */}
+                <div className="p-2.5 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
+                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
+                      Active Global Scope
+                    </span>
+                    <span className="font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500">
+                      {attachedGlobalItems.length} attached
+                    </span>
                   </div>
-                ) : (
-                <div className="max-h-56 overflow-y-auto py-1">
-                  {availableToAdd.map((def) => (
-                    <button
-                      key={def.id}
-                      type="button"
-                      onClick={() => {
-                        onAssignGlobal(def.id, def.kind);
-                        setPickerOpen(false);
-                      }}
-                      className="w-full px-3 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-between gap-2"
-                    >
-                      <span className="font-medium text-slate-800 dark:text-slate-200 truncate">{def.name}</span>
-                      <span className="text-[11px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
-                        {def.kind}
-                      </span>
-                    </button>
-                  ))}
+
+                  {attachedGlobalItems.length === 0 ? (
+                    <p className="px-1 py-1 text-[11px] text-slate-400 dark:text-slate-500">
+                      No global agents, skills, or policies attached.
+                    </p>
+                  ) : (
+                    <ul className="space-y-1 max-h-40 overflow-y-auto">
+                      {attachedGlobalItems.map(({ def, kind }) => (
+                        <li
+                          key={`pop-${kind}-${def.id}`}
+                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-50 dark:bg-slate-800/70 text-xs"
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            {renderItemIcon(kind)}
+                            <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                              {def.name}
+                            </span>
+                            <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
+                              {kind}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onRemoveGlobal(def.id, kind)}
+                            aria-label={`Remove global ${kind} ${def.name}`}
+                            className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-              )}
-            </div>
+
+                {/* Section 2: Add Compatible Global Items */}
+                <div className="p-2">
+                  <div className="px-1.5 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Add {harnessLabel} items globally
+                  </div>
+                  {availableToAdd.length === 0 ? (
+                    <div className="px-1.5 py-2 text-xs text-slate-400 dark:text-slate-500">
+                      All compatible items are already attached globally.
+                    </div>
+                  ) : (
+                    <div className="max-h-48 overflow-y-auto py-0.5">
+                      {availableToAdd.map((def) => (
+                        <button
+                          key={def.id}
+                          type="button"
+                          onClick={() => onAssignGlobal(def.id, def.kind)}
+                          className="w-full px-2 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 rounded flex items-center justify-between gap-2 transition-colors"
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            {renderItemIcon(def.kind as 'agent' | 'skill' | 'workflow')}
+                            <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                              {def.name}
+                            </span>
+                          </span>
+                          <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
+                            {def.kind}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </div>

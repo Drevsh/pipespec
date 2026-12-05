@@ -6,7 +6,9 @@ import { PipelineCanvas } from './components/PipelineCanvas';
 import { InspectorPanel } from './components/InspectorPanel';
 import { DefinitionModal } from './components/DefinitionModal';
 import { ExportModal } from './components/ExportModal';
+import { ImportModal, type ImportCommitMode } from './components/ImportModal';
 import { NewWorkflowModal, type CreateWorkflowInput } from './components/NewWorkflowModal';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { LibraryManagerView } from './components/LibraryManagerView';
 import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
 import { TemplatesView } from './components/TemplatesView';
@@ -57,12 +59,53 @@ import {
 import { lintPipeline, type LintDiagnostic } from './utils/pipelineLinter';
 import {
   autoLayoutStations,
+  CANVAS_GRID_SIZE,
   generateWorkflowMarkdown,
+  snapToGrid,
 } from './utils/workflowGenerator';
+import {
+  buildPipelineStateFromImport,
+  mergeImportedDefinitions,
+  type ParsedImportBundle,
+} from './utils/bundleImporter';
+import {
+  addWorkflowToWorkspace,
+  createInitialWorkspace,
+  deleteWorkspaceWorkflow,
+  duplicateWorkspaceWorkflow,
+  getActiveWorkflowRecord,
+  parseWorkspaceBackup,
+  serializeWorkspaceBackup,
+  switchWorkspaceWorkflow,
+  upsertActiveWorkflowState,
+  type WorkspaceCollection,
+} from './utils/workspaceStore';
+import {
+  buildPaletteCommands,
+  type CommandAction,
+} from './utils/commandPalette';
 
-const STORAGE_KEY = 'pipespec_pipeline_state_v1';
+const LEGACY_STORAGE_KEY = 'pipespec_pipeline_state_v1';
+const WORKSPACE_STORAGE_KEY = 'pipespec_workspace_v2';
 const THEME_STORAGE_KEY = 'pipespec_theme';
 const HARNESS_STORAGE_KEY = 'pipespec_export_harness';
+const PANEL_LAYOUT_STORAGE_KEY = 'pipespec_panel_layout_v1';
+
+function loadInitialPanelLayout(): { left: boolean; right: boolean } {
+  try {
+    const raw = localStorage.getItem(PANEL_LAYOUT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<{ left: boolean; right: boolean }>;
+      return {
+        left: typeof parsed.left === 'boolean' ? parsed.left : true,
+        right: typeof parsed.right === 'boolean' ? parsed.right : true,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { left: true, right: true };
+}
 
 function loadInitialHarness(): ExportHarnessPreset {
   try {
@@ -91,87 +134,120 @@ function loadInitialTheme(): 'light' | 'dark' {
   return 'light';
 }
 
-function loadSavedState(): PipelineState {
+function normalizeLoadedState(parsed: PipelineState): PipelineState {
+  const starterMap = new Map(STARTER_DEFINITIONS.map((d) => [d.id, d]));
+  const definitions = parsed.definitions.map((def) => {
+    const starter = starterMap.get(def.id);
+
+    // Migrate legacy cached demo skills/agents to valid OpenCode / GitHub frontmatter
+    if (starter && (def.kind === 'skill' || def.kind === 'agent')) {
+      const report = validateDefinitionFrontmatter(def.kind, def.content || '');
+      const isLegacyStarter =
+        (!report.opencode.valid && !report.githubClaude.valid) ||
+        (def.content || '').includes('\ntype: agent\n') ||
+        (def.content || '').includes('\ntype: skill\n') ||
+        (def.kind === 'agent' &&
+          def.name === starter.name &&
+          !(def.content || '').includes('mode:') &&
+          !(def.content || '').includes('permissionMode:')) ||
+        (def.kind === 'skill' &&
+          def.name === starter.name &&
+          !(def.content || '').includes('license:') &&
+          !(def.content || '').includes('compatibility:'));
+      if (isLegacyStarter) {
+        return {
+          ...def,
+          content: starter.content,
+          description: starter.description,
+          tags: [...starter.tags],
+        };
+      }
+    }
+
+    if (Array.isArray(def.tags) && def.tags.length > 0) {
+      return { ...def, tags: normalizeTags(def.tags) };
+    }
+    const fromFm = extractTagsFromMeta(parseFrontmatter(def.content || '').meta);
+    if (fromFm.length > 0) {
+      return { ...def, tags: fromFm };
+    }
+    return { ...def, tags: starter ? [...starter.tags] : [] };
+  });
+
+  const targetHarness: WorkflowHarness =
+    parsed.workflow.targetHarness === 'github-claude' ? 'github-claude' : 'opencode';
+
+  return {
+    ...parsed,
+    workflow: {
+      ...parsed.workflow,
+      targetHarness,
+      variables: Array.isArray(parsed.workflow.variables) ? parsed.workflow.variables : [],
+    },
+    definitions,
+  };
+}
+
+function loadSavedWorkspace(): WorkspaceCollection {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialPipelineState();
-    const parsed = JSON.parse(raw) as PipelineState;
-    if (
-      parsed &&
-      parsed.workflow &&
-      Array.isArray(parsed.definitions) &&
-      Array.isArray(parsed.stations) &&
-      Array.isArray(parsed.edges)
-    ) {
-      const starterMap = new Map(STARTER_DEFINITIONS.map((d) => [d.id, d]));
-      const definitions = parsed.definitions.map((def) => {
-        const starter = starterMap.get(def.id);
+    const rawWorkspace = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+    if (rawWorkspace) {
+      const parsed = parseWorkspaceBackup(rawWorkspace);
+      if ('workspace' in parsed) {
+        return {
+          ...parsed.workspace,
+          workflows: parsed.workspace.workflows.map((rec) => ({
+            ...rec,
+            state: normalizeLoadedState(rec.state),
+          })),
+        };
+      }
+    }
 
-        // Migrate legacy cached demo skills/agents to valid OpenCode / GitHub frontmatter
-        if (starter && (def.kind === 'skill' || def.kind === 'agent')) {
-          const report = validateDefinitionFrontmatter(def.kind, def.content || '');
-          const isLegacyStarter =
-            (!report.opencode.valid && !report.githubClaude.valid) ||
-            (def.content || '').includes('\ntype: agent\n') ||
-            (def.content || '').includes('\ntype: skill\n') ||
-            (def.kind === 'agent' &&
-              def.name === starter.name &&
-              !(def.content || '').includes('mode:') &&
-              !(def.content || '').includes('permissionMode:')) ||
-            (def.kind === 'skill' &&
-              def.name === starter.name &&
-              !(def.content || '').includes('license:') &&
-              !(def.content || '').includes('compatibility:'));
-          if (isLegacyStarter) {
-            return {
-              ...def,
-              content: starter.content,
-              description: starter.description,
-              tags: [...starter.tags],
-            };
-          }
-        }
-
-        if (Array.isArray(def.tags) && def.tags.length > 0) {
-          return { ...def, tags: normalizeTags(def.tags) };
-        }
-        const fromFm = extractTagsFromMeta(parseFrontmatter(def.content || '').meta);
-        if (fromFm.length > 0) {
-          return { ...def, tags: fromFm };
-        }
-        return { ...def, tags: starter ? [...starter.tags] : [] };
-      });
-      const targetHarness: WorkflowHarness =
-        parsed.workflow.targetHarness === 'github-claude' ? 'github-claude' : 'opencode';
-      return {
-        ...parsed,
-        workflow: {
-          ...parsed.workflow,
-          targetHarness,
-        },
-        definitions,
-      };
+    // Seamless migration from legacy single-workflow localStorage key
+    const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacyRaw) {
+      const parsed = JSON.parse(legacyRaw) as PipelineState;
+      if (
+        parsed &&
+        parsed.workflow &&
+        Array.isArray(parsed.definitions) &&
+        Array.isArray(parsed.stations) &&
+        Array.isArray(parsed.edges)
+      ) {
+        return createInitialWorkspace(normalizeLoadedState(parsed));
+      }
     }
   } catch {
-    // fallback to starter state
+    // fallback to starter workspace
   }
-  return createInitialPipelineState();
+  return createInitialWorkspace(createInitialPipelineState());
 }
 
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
   const [exportHarness, setExportHarness] = useState<ExportHarnessPreset>(loadInitialHarness);
+  const [workspace, setWorkspace] = useState<WorkspaceCollection>(loadSavedWorkspace);
   const [history, setHistory] = useState<HistoryState<PipelineState>>(() =>
-    createHistoryState(loadSavedState()),
+    createHistoryState(getActiveWorkflowRecord(workspace).state),
   );
   const state = history.present;
+  const [snapToGridEnabled, setSnapToGridEnabled] = useState(true);
+  const [resolveVariables, setResolveVariables] = useState(false);
 
   const [activeView, setActiveView] = useState<WorkspaceView>('editor');
+  const [panelLayout, setPanelLayout] = useState<{ left: boolean; right: boolean }>(
+    loadInitialPanelLayout,
+  );
+  const leftSidebarOpen = panelLayout.left;
+  const rightSidebarOpen = panelLayout.right;
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [selectedStationId, setSelectedStationId] = useState<string | null>(
     () => state.stations[0]?.id ?? null,
   );
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [activeDrawer, setActiveDrawer] = useState<'library' | 'inspector' | null>(null);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
@@ -216,6 +292,14 @@ export default function App() {
     [state.stations, selectedStationId],
   );
 
+  const stationUsageCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const st of state.stations) {
+      counts[st.definitionId] = (counts[st.definitionId] || 0) + 1;
+    }
+    return counts;
+  }, [state.stations]);
+
   const lintReport = useMemo(() => lintPipeline(state), [state]);
 
   const historyCanUndo = canUndo(history);
@@ -252,11 +336,28 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(PANEL_LAYOUT_STORAGE_KEY, JSON.stringify(panelLayout));
     } catch {
       // ignore storage quota failures
     }
+  }, [panelLayout]);
+
+  // Keep active workflow record in sync with present history state
+  useEffect(() => {
+    setWorkspace((prev) => {
+      const active = getActiveWorkflowRecord(prev);
+      if (active.state === state) return prev;
+      return upsertActiveWorkflowState(prev, state);
+    });
   }, [state]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(workspace));
+    } catch {
+      // ignore storage quota failures
+    }
+  }, [workspace]);
 
   const showNotice = useCallback((message: string) => {
     setNotice(message);
@@ -407,7 +508,21 @@ export default function App() {
   // Scoped Editor & History keyboard shortcuts (ignored when typing or inside modals)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (exportOpen || modalState.open || newWorkflowModal.open) return;
+      if (exportOpen || importOpen || modalState.open || newWorkflowModal.open) return;
+
+      const isMod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+
+      // Quick Command Palette (Cmd+K / Ctrl+K) works globally
+      if (isMod && key === 'k') {
+        e.preventDefault();
+        setDiagnosticsOpen(false);
+        setShortcutsOpen(false);
+        setCommandPaletteOpen((prev) => !prev);
+        return;
+      }
+
+      if (commandPaletteOpen) return;
 
       const target = e.target as HTMLElement | null;
       if (
@@ -419,9 +534,6 @@ export default function App() {
       ) {
         return;
       }
-
-      const isMod = e.metaKey || e.ctrlKey;
-      const key = e.key.toLowerCase();
 
       // Undo / Redo across workspace
       if (isMod && key === 'z' && !e.shiftKey) {
@@ -469,15 +581,34 @@ export default function App() {
           e.key === 'ArrowRight')
       ) {
         e.preventDefault();
-        const step = e.shiftKey ? 24 : 8;
+        const step = snapToGridEnabled ? CANVAS_GRID_SIZE : e.shiftKey ? 24 : 8;
         const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
         const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
         handleNudgeStation(selectedStationId, dx, dy);
         return;
       }
 
-      // Viewport zoom / fit
+      // Viewport zoom / fit / snap / desktop sidebar toggles
       if (!isMod && !e.altKey) {
+        if (e.key === '[') {
+          e.preventDefault();
+          setPanelLayout((prev) => ({ ...prev, left: !prev.left }));
+          return;
+        }
+        if (e.key === ']') {
+          e.preventDefault();
+          setPanelLayout((prev) => ({ ...prev, right: !prev.right }));
+          return;
+        }
+        if (key === 'g') {
+          e.preventDefault();
+          setSnapToGridEnabled((prev) => {
+            const next = !prev;
+            showNotice(next ? 'Snap to 24px grid enabled' : 'Snap to grid disabled');
+            return next;
+          });
+          return;
+        }
         if (e.key === '=' || e.key === '+') {
           e.preventDefault();
           setZoomCommand({ kind: 'in', nonce: Date.now() });
@@ -516,7 +647,9 @@ export default function App() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     activeView,
+    commandPaletteOpen,
     exportOpen,
+    importOpen,
     modalState.open,
     newWorkflowModal.open,
     selectedEdgeId,
@@ -529,12 +662,17 @@ export default function App() {
     handleDeleteEdge,
     handleDeleteStation,
     handleNudgeStation,
+    snapToGridEnabled,
     showNotice,
   ]);
 
   const generatedMarkdown = useMemo(
-    () => generateWorkflowMarkdown(state, { harness: exportHarness }),
-    [state, exportHarness],
+    () =>
+      generateWorkflowMarkdown(state, {
+        harness: exportHarness,
+        resolveVariables,
+      }),
+    [state, exportHarness, resolveVariables],
   );
 
   // Handlers
@@ -709,8 +847,10 @@ export default function App() {
     commitState(
       (prev) => {
         const lastStation = prev.stations[prev.stations.length - 1];
-        const nextX = coords ? coords.x : lastStation ? lastStation.x + 320 : 64;
-        const nextY = coords ? coords.y : lastStation ? lastStation.y : 120;
+        const rawX = coords ? coords.x : lastStation ? lastStation.x + 336 : 48;
+        const rawY = coords ? coords.y : lastStation ? lastStation.y : 120;
+        const nextX = snapToGridEnabled ? snapToGrid(rawX) : Math.round(rawX);
+        const nextY = snapToGridEnabled ? snapToGrid(rawY) : Math.round(rawY);
         const node: CanvasStation = {
           id: newId,
           definitionId: def.id,
@@ -843,6 +983,21 @@ export default function App() {
       }),
       `Remove ${kind} from station`,
     );
+  };
+
+  const handleToggleSelectedStationDefinition = (def: MarkdownDefinition) => {
+    if (!selectedStation) return;
+    if (def.kind !== 'agent' && def.kind !== 'skill') return;
+    const isAssigned =
+      def.kind === 'agent'
+        ? selectedStation.agentIds.includes(def.id)
+        : selectedStation.skillIds.includes(def.id);
+    if (isAssigned) {
+      handleRemoveFromStation(selectedStation.id, def.id, def.kind);
+      showNotice(`Removed ${def.name} from ${selectedStation.label}`);
+    } else {
+      handleAssignToStation(selectedStation.id, def.id, def.kind);
+    }
   };
 
   const handleAssignGlobal = (defId: string, kind: DefinitionKind) => {
@@ -1049,72 +1204,149 @@ export default function App() {
 
   const handleCreateNewWorkflow = (input: CreateWorkflowInput) => {
     const label = getWorkflowHarnessLabel(input.targetHarness);
-    let nextFirstStationId: string | null = null;
+    let nextState: PipelineState;
 
     if (input.presetId === 'blank') {
-      commitState(
-        (prev) => {
-          const starterById = new Map(STARTER_DEFINITIONS.map((d) => [d.id, d]));
-          const existingIds = new Set(prev.definitions.map((d) => d.id));
-          const mergedDefinitions = [
-            ...prev.definitions,
-            ...STARTER_DEFINITIONS.filter((d) => !existingIds.has(d.id)).map((d) => ({
-              ...starterById.get(d.id)!,
-              tags: [...d.tags],
-            })),
-          ];
-          return {
-            workflow: {
-              title: input.title,
-              slug: slugify(input.title),
-              description:
-                input.description ||
-                `Modular ${label} multi-agent workflow built with PipeSpec.`,
-              executionNotes: '',
-              targetHarness: input.targetHarness,
-              globalAgentIds: [],
-              globalSkillIds: [],
-              workflowTemplateId: null,
-              inlineDefinitions: false,
-            },
-            definitions: mergedDefinitions,
-            stations: [],
-            edges: [],
-          };
+      const starterById = new Map(STARTER_DEFINITIONS.map((d) => [d.id, d]));
+      const existingIds = new Set(state.definitions.map((d) => d.id));
+      const mergedDefinitions = [
+        ...state.definitions,
+        ...STARTER_DEFINITIONS.filter((d) => !existingIds.has(d.id)).map((d) => ({
+          ...starterById.get(d.id)!,
+          tags: [...d.tags],
+        })),
+      ];
+      nextState = {
+        workflow: {
+          title: input.title,
+          slug: slugify(input.title),
+          description:
+            input.description ||
+            `Modular ${label} multi-agent workflow built with PipeSpec.`,
+          executionNotes: '',
+          targetHarness: input.targetHarness,
+          globalAgentIds: [],
+          globalSkillIds: [],
+          workflowTemplateId: null,
+          inlineDefinitions: false,
+          variables: [],
         },
-        `New ${label} workflow`,
-      );
+        definitions: mergedDefinitions,
+        stations: [],
+        edges: [],
+      };
     } else {
       const preset = PIPELINE_PRESETS.find((p) => p.id === input.presetId) || PIPELINE_PRESETS[0];
       const built = preset.build(input.targetHarness);
-      nextFirstStationId = built.stations[0]?.id ?? null;
-
-      commitState(
-        (prev) => {
-          const builtIds = new Set(built.definitions.map((d) => d.id));
-          const customDefs = prev.definitions.filter((d) => !builtIds.has(d.id));
-          return {
-            ...built,
-            workflow: {
-              ...built.workflow,
-              title: input.title,
-              slug: slugify(input.title),
-              description: input.description || built.workflow.description,
-              targetHarness: input.targetHarness,
-            },
-            definitions: [...customDefs, ...built.definitions],
-          };
+      const builtIds = new Set(built.definitions.map((d) => d.id));
+      const customDefs = state.definitions.filter((d) => !builtIds.has(d.id));
+      nextState = {
+        ...built,
+        workflow: {
+          ...built.workflow,
+          title: input.title,
+          slug: slugify(input.title),
+          description: input.description || built.workflow.description,
+          targetHarness: input.targetHarness,
         },
-        `New ${label} workflow`,
-      );
+        definitions: [...customDefs, ...built.definitions],
+      };
     }
 
+    setWorkspace((prev) => addWorkflowToWorkspace(prev, nextState).workspace);
+    setHistory(createHistoryState(nextState));
     setExportHarness(getDefaultExportHarness(input.targetHarness));
-    setSelectedStationId(nextFirstStationId);
+    setSelectedStationId(nextState.stations[0]?.id ?? null);
     setSelectedEdgeId(null);
     setNewWorkflowModal((prev) => ({ ...prev, open: false }));
     setActiveView('editor');
     showNotice(`Created ${label} workflow: ${input.title}`);
+  };
+
+  const handleSwitchWorkflow = (workflowId: string) => {
+    const targetRecord = workspace.workflows.find((w) => w.id === workflowId);
+    if (!targetRecord || workflowId === workspace.activeWorkflowId) return;
+    setWorkspace((prev) => switchWorkspaceWorkflow(prev, workflowId));
+    setHistory(createHistoryState(targetRecord.state));
+    setExportHarness(getDefaultExportHarness(targetRecord.state.workflow.targetHarness || 'opencode'));
+    setSelectedStationId(targetRecord.state.stations[0]?.id ?? null);
+    setSelectedEdgeId(null);
+    showNotice(`Switched to ${targetRecord.state.workflow.title || 'Untitled AI Pipeline'}`);
+  };
+
+  const handleDuplicateWorkflow = (workflowId: string) => {
+    const { workspace: nextWorkspace, record } = duplicateWorkspaceWorkflow(
+      workspace,
+      workflowId,
+    );
+    if (!record) return;
+    setWorkspace(nextWorkspace);
+    setHistory(createHistoryState(record.state));
+    setExportHarness(getDefaultExportHarness(record.state.workflow.targetHarness || 'opencode'));
+    setSelectedStationId(record.state.stations[0]?.id ?? null);
+    setSelectedEdgeId(null);
+    showNotice(`Duplicated workflow as ${record.state.workflow.title}`);
+  };
+
+  const handleDeleteWorkflow = (workflowId: string) => {
+    if (workspace.workflows.length <= 1) return;
+    const removed = workspace.workflows.find((w) => w.id === workflowId);
+    const nextWorkspace = deleteWorkspaceWorkflow(workspace, workflowId);
+    const nextActive = getActiveWorkflowRecord(nextWorkspace);
+    setWorkspace(nextWorkspace);
+    if (workspace.activeWorkflowId === workflowId && nextActive) {
+      setHistory(createHistoryState(nextActive.state));
+      setExportHarness(getDefaultExportHarness(nextActive.state.workflow.targetHarness || 'opencode'));
+      setSelectedStationId(nextActive.state.stations[0]?.id ?? null);
+      setSelectedEdgeId(null);
+    }
+    if (removed) {
+      showNotice(`Deleted workflow "${removed.state.workflow.title}"`);
+    }
+  };
+
+  const handleExportWorkspaceBackup = () => {
+    const json = serializeWorkspaceBackup(workspace);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'pipespec-workspace-backup.json';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showNotice(`Backed up ${workspace.workflows.length} workflow(s) to JSON`);
+  };
+
+  const handleImportWorkspaceBackup = async (file: File) => {
+    try {
+      const text = await file.text();
+      const parsedBackup = parseWorkspaceBackup(text);
+      if ('workspace' in parsedBackup) {
+        const normalized: WorkspaceCollection = {
+          ...parsedBackup.workspace,
+          workflows: parsedBackup.workspace.workflows.map((rec) => ({
+            ...rec,
+            state: normalizeLoadedState(rec.state),
+          })),
+        };
+        const active = getActiveWorkflowRecord(normalized);
+        setWorkspace(normalized);
+        setHistory(createHistoryState(active.state));
+        setExportHarness(getDefaultExportHarness(active.state.workflow.targetHarness || 'opencode'));
+        setSelectedStationId(active.state.stations[0]?.id ?? null);
+        setSelectedEdgeId(null);
+        setActiveView('editor');
+        showNotice(`Restored ${normalized.workflows.length} workflow(s) from ${file.name}`);
+        return;
+      }
+
+      // Fallback: try single pipeline.json format
+      await handleImportPipelineJson(file);
+    } catch {
+      showNotice('Could not read workspace backup file.');
+    }
   };
 
   const handleAutoLayout = () => {
@@ -1197,6 +1429,63 @@ export default function App() {
     }
   };
 
+  const handleCommitImport = (
+    bundle: ParsedImportBundle,
+    mode: ImportCommitMode,
+    targetHarness: WorkflowHarness,
+  ) => {
+    if (mode === 'restore-workspace' && bundle.workspaceBackup) {
+      const normalized: WorkspaceCollection = {
+        ...bundle.workspaceBackup,
+        workflows: bundle.workspaceBackup.workflows.map((rec) => ({
+          ...rec,
+          state: normalizeLoadedState(rec.state),
+        })),
+      };
+      const active = getActiveWorkflowRecord(normalized);
+      setWorkspace(normalized);
+      setHistory(createHistoryState(active.state));
+      setExportHarness(getDefaultExportHarness(active.state.workflow.targetHarness || 'opencode'));
+      setSelectedStationId(active.state.stations[0]?.id ?? null);
+      setSelectedEdgeId(null);
+      setActiveView('editor');
+      showNotice(`Restored ${normalized.workflows.length} workflow(s) from ${bundle.sourceLabel}`);
+      return;
+    }
+
+    if (mode === 'merge-library') {
+      commitState(
+        (prev) => ({
+          ...prev,
+          definitions: mergeImportedDefinitions(prev.definitions, bundle.definitions),
+        }),
+        `Import ${bundle.definitions.length} markdown file(s)`,
+      );
+      showNotice(
+        `Imported ${bundle.definitions.length} definition(s) into your library`,
+      );
+      return;
+    }
+
+    // Add as new workflow in local workspace (preserving existing workflows)
+    const builtState = normalizeLoadedState(
+      buildPipelineStateFromImport(bundle, state.definitions, targetHarness),
+    );
+    const { workspace: updatedWs } = addWorkflowToWorkspace(
+      upsertActiveWorkflowState(workspace, state),
+      builtState,
+    );
+    setWorkspace(updatedWs);
+    setHistory(createHistoryState(builtState));
+    setExportHarness(getDefaultExportHarness(targetHarness));
+    setSelectedStationId(builtState.stations[0]?.id ?? null);
+    setSelectedEdgeId(null);
+    setActiveView('editor');
+    showNotice(
+      `Imported "${builtState.workflow.title}" (${builtState.stations.length} stations, ${bundle.definitions.length} files)`,
+    );
+  };
+
   const handleFocusLintTarget = (diagnostic: LintDiagnostic) => {
     setDiagnosticsOpen(false);
     setShortcutsOpen(false);
@@ -1238,7 +1527,122 @@ export default function App() {
     setActiveView('editor');
     setSelectedStationId(null);
     setSelectedEdgeId(null);
-    setActiveDrawer('inspector');
+    if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+      setActiveDrawer('inspector');
+    }
+  };
+
+  const paletteCommands = useMemo(
+    () =>
+      buildPaletteCommands({
+        definitions: state.definitions,
+        targetHarness: activeWorkflowHarness,
+        selectedStation,
+        workflows: workspace.workflows,
+        activeWorkflowId: workspace.activeWorkflowId,
+        canUndo: historyCanUndo,
+        canRedo: historyCanRedo,
+        undoLabel,
+        redoLabel,
+        leftSidebarOpen,
+        rightSidebarOpen,
+        isDark: theme === 'dark',
+        snapToGridEnabled,
+      }),
+    [
+      state.definitions,
+      activeWorkflowHarness,
+      selectedStation,
+      workspace.workflows,
+      workspace.activeWorkflowId,
+      historyCanUndo,
+      historyCanRedo,
+      undoLabel,
+      redoLabel,
+      leftSidebarOpen,
+      rightSidebarOpen,
+      theme,
+      snapToGridEnabled,
+    ],
+  );
+
+  const handleExecuteCommand = (action: CommandAction) => {
+    switch (action.type) {
+      case 'place-station': {
+        const def = state.definitions.find((d) => d.id === action.definitionId);
+        if (def && def.kind === 'station') {
+          setActiveView('editor');
+          handleAddStationToCanvas(def);
+          showNotice(`Placed station: ${def.name}`);
+        }
+        break;
+      }
+      case 'toggle-station-def': {
+        if (action.assigned) {
+          handleRemoveFromStation(action.stationId, action.definitionId, action.kind);
+        } else {
+          handleAssignToStation(action.stationId, action.definitionId, action.kind);
+        }
+        setActiveView('editor');
+        break;
+      }
+      case 'switch-workflow':
+        handleSwitchWorkflow(action.workflowId);
+        setActiveView('editor');
+        break;
+      case 'new-workflow':
+        setNewWorkflowModal({
+          open: true,
+          initialHarness: activeWorkflowHarness,
+          initialPresetId: 'blank',
+        });
+        break;
+      case 'open-import':
+        setImportOpen(true);
+        break;
+      case 'open-export':
+        setExportOpen(true);
+        break;
+      case 'navigate':
+        setActiveView(action.view);
+        setActiveDrawer(null);
+        break;
+      case 'auto-layout':
+        setActiveView('editor');
+        handleAutoLayout();
+        break;
+      case 'fit-view':
+        setActiveView('editor');
+        setZoomCommand({ kind: 'fit', nonce: Date.now() });
+        break;
+      case 'undo':
+        handleUndo();
+        break;
+      case 'redo':
+        handleRedo();
+        break;
+      case 'toggle-left-sidebar':
+        setActiveView('editor');
+        setPanelLayout((prev) => ({ ...prev, left: !prev.left }));
+        break;
+      case 'toggle-right-sidebar':
+        setActiveView('editor');
+        setPanelLayout((prev) => ({ ...prev, right: !prev.right }));
+        break;
+      case 'toggle-theme':
+        setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+        break;
+      case 'toggle-snap':
+        setSnapToGridEnabled((prev) => {
+          const next = !prev;
+          showNotice(next ? 'Snap to 24px grid enabled' : 'Snap to grid disabled');
+          return next;
+        });
+        break;
+      case 'create-definition':
+        setModalState({ open: true, definition: null, defaultKind: action.kind });
+        break;
+    }
   };
 
   return (
@@ -1251,33 +1655,41 @@ export default function App() {
           setActiveView(view);
           setActiveDrawer(null);
         }}
+        onOpenImport={() => setImportOpen(true)}
         onOpenExport={() => setExportOpen(true)}
       />
 
       {activeView === 'editor' && (
         <div className="flex-1 min-h-0 flex overflow-hidden relative">
           {/* Desktop Library Sidebar (xl+) */}
-          <div className="hidden xl:flex h-full shrink-0">
-            <LibrarySidebar
-              definitions={state.definitions}
-              targetHarness={activeWorkflowHarness}
-              globalAgentIds={state.workflow.globalAgentIds}
-              globalSkillIds={state.workflow.globalSkillIds}
-              workflowTemplateId={state.workflow.workflowTemplateId}
-              onUploadFiles={handleUploadFiles}
-              onCreateNew={(inferredKind) =>
-                setModalState({ open: true, definition: null, defaultKind: inferredKind })
-              }
-              onEditDefinition={(definition) =>
-                setModalState({ open: true, definition, defaultKind: definition.kind })
-              }
-              onAddStationToCanvas={(def) => handleAddStationToCanvas(def)}
-              onToggleGlobalAssignment={handleToggleGlobalAssignment}
-              onDragStartDefinition={setDraggingDefinition}
-              onDragEndDefinition={() => setDraggingDefinition(null)}
-              onStartTouchDrag={handleStartTouchDrag}
-            />
-          </div>
+          {leftSidebarOpen && (
+            <div className="hidden xl:flex h-full shrink-0">
+              <LibrarySidebar
+                definitions={state.definitions}
+                targetHarness={activeWorkflowHarness}
+                globalAgentIds={state.workflow.globalAgentIds}
+                globalSkillIds={state.workflow.globalSkillIds}
+                workflowTemplateId={state.workflow.workflowTemplateId}
+                selectedStation={selectedStation}
+                stationUsageCounts={stationUsageCounts}
+                onToggleStationAssignment={handleToggleSelectedStationDefinition}
+                onClearSelectedStation={() => setSelectedStationId(null)}
+                onCollapseSidebar={() => setPanelLayout((prev) => ({ ...prev, left: false }))}
+                onUploadFiles={handleUploadFiles}
+                onCreateNew={(inferredKind) =>
+                  setModalState({ open: true, definition: null, defaultKind: inferredKind })
+                }
+                onEditDefinition={(definition) =>
+                  setModalState({ open: true, definition, defaultKind: definition.kind })
+                }
+                onAddStationToCanvas={(def) => handleAddStationToCanvas(def)}
+                onToggleGlobalAssignment={handleToggleGlobalAssignment}
+                onDragStartDefinition={setDraggingDefinition}
+                onDragEndDefinition={() => setDraggingDefinition(null)}
+                onStartTouchDrag={handleStartTouchDrag}
+              />
+            </div>
+          )}
 
           <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
             <GlobalScopeBar
@@ -1287,15 +1699,22 @@ export default function App() {
               globalAgentIds={state.workflow.globalAgentIds}
               globalSkillIds={state.workflow.globalSkillIds}
               workflowTemplateId={state.workflow.workflowTemplateId}
+              workflows={workspace.workflows}
+              activeWorkflowId={workspace.activeWorkflowId}
               draggingDefinition={draggingDefinition}
               isTouchDropTarget={Boolean(touchDrag?.hoverGlobal)}
               onDragEndDefinition={() => setDraggingDefinition(null)}
               onAssignGlobal={handleAssignGlobal}
               onRemoveGlobal={handleRemoveGlobal}
+              onOpenCommandPalette={() => setCommandPaletteOpen(true)}
               onSelectWorkflowSettings={() => {
                 setSelectedStationId(null);
                 setSelectedEdgeId(null);
-                setActiveDrawer('inspector');
+                if (typeof window !== 'undefined' && window.innerWidth < 1280) {
+                  setActiveDrawer('inspector');
+                } else {
+                  setPanelLayout((prev) => ({ ...prev, right: true }));
+                }
               }}
               onOpenNewWorkflow={() =>
                 setNewWorkflowModal({
@@ -1304,6 +1723,11 @@ export default function App() {
                   initialPresetId: 'blank',
                 })
               }
+              onSwitchWorkflow={handleSwitchWorkflow}
+              onDuplicateWorkflow={handleDuplicateWorkflow}
+              onDeleteWorkflow={handleDeleteWorkflow}
+              onExportWorkspaceBackup={handleExportWorkspaceBackup}
+              onImportWorkspaceBackup={handleImportWorkspaceBackup}
             />
 
             <PipelineCanvas
@@ -1354,32 +1778,54 @@ export default function App() {
                 setDiagnosticsOpen(false);
                 setShortcutsOpen((prev) => (typeof next === 'boolean' ? next : !prev));
               }}
+              snapToGridEnabled={snapToGridEnabled}
+              onToggleSnapToGrid={() => {
+                setSnapToGridEnabled((prev) => {
+                  const next = !prev;
+                  showNotice(next ? 'Snap to 24px grid enabled' : 'Snap to grid disabled');
+                  return next;
+                });
+              }}
+              leftSidebarCollapsed={!leftSidebarOpen}
+              rightSidebarCollapsed={!rightSidebarOpen}
+              onExpandLeftSidebar={() => setPanelLayout((prev) => ({ ...prev, left: true }))}
+              onExpandRightSidebar={() => setPanelLayout((prev) => ({ ...prev, right: true }))}
             />
           </main>
 
           {/* Desktop Inspector Panel (xl+) */}
-          <div className="hidden xl:flex h-full shrink-0">
-            <InspectorPanel
-              workflow={state.workflow}
-              stations={state.stations}
-              edges={state.edges}
-              definitions={state.definitions}
-              selectedStationId={selectedStationId}
-              selectedEdgeId={selectedEdgeId}
-              generatedMarkdown={generatedMarkdown}
-              onUpdateWorkflow={handleUpdateWorkflow}
-              onChangeWorkflowHarness={handleChangeWorkflowHarness}
-              onUpdateStation={handleUpdateStation}
-              onDuplicateStation={handleDuplicateStation}
-              onDeleteStation={handleDeleteStation}
-              onConnectStations={handleConnectStations}
-              onUpdateEdge={handleUpdateEdge}
-              onDeleteEdge={handleDeleteEdge}
-              onEditDefinition={(definition) =>
-                setModalState({ open: true, definition, defaultKind: definition.kind })
-              }
-            />
-          </div>
+          {rightSidebarOpen && (
+            <div className="hidden xl:flex h-full shrink-0">
+              <InspectorPanel
+                workflow={state.workflow}
+                stations={state.stations}
+                edges={state.edges}
+                definitions={state.definitions}
+                selectedStationId={selectedStationId}
+                selectedEdgeId={selectedEdgeId}
+                generatedMarkdown={generatedMarkdown}
+                resolveVariables={resolveVariables}
+                onToggleResolveVariables={setResolveVariables}
+                artifactContracts={lintReport.artifactContracts}
+                onUpdateWorkflow={handleUpdateWorkflow}
+                onChangeWorkflowHarness={handleChangeWorkflowHarness}
+                onUpdateStation={handleUpdateStation}
+                onDuplicateStation={handleDuplicateStation}
+                onDeleteStation={handleDeleteStation}
+                onConnectStations={handleConnectStations}
+                onSelectEdge={(edgeId) => {
+                  setSelectedEdgeId(edgeId);
+                  if (edgeId) setSelectedStationId(null);
+                }}
+                onUpdateEdge={handleUpdateEdge}
+                onDeleteEdge={handleDeleteEdge}
+                onEditDefinition={(definition) =>
+                  setModalState({ open: true, definition, defaultKind: definition.kind })
+                }
+                onCollapseSidebar={() => setPanelLayout((prev) => ({ ...prev, right: false }))}
+              />
+            </div>
+          )}
 
           {/* Mobile & Tablet Slide-Over Drawers (< xl) */}
           {activeDrawer && (
@@ -1398,12 +1844,10 @@ export default function App() {
                     globalAgentIds={state.workflow.globalAgentIds}
                     globalSkillIds={state.workflow.globalSkillIds}
                     workflowTemplateId={state.workflow.workflowTemplateId}
-                    selectedStationLabel={selectedStation?.label || null}
-                    onAssignToSelectedStation={(def) => {
-                      if (selectedStation && (def.kind === 'agent' || def.kind === 'skill')) {
-                        handleAssignToStation(selectedStation.id, def.id, def.kind);
-                      }
-                    }}
+                    selectedStation={selectedStation}
+                    stationUsageCounts={stationUsageCounts}
+                    onToggleStationAssignment={handleToggleSelectedStationDefinition}
+                    onClearSelectedStation={() => setSelectedStationId(null)}
                     onCloseDrawer={() => setActiveDrawer(null)}
                     onUploadFiles={handleUploadFiles}
                     onCreateNew={(inferredKind) => {
@@ -1439,6 +1883,9 @@ export default function App() {
                     selectedStationId={selectedStationId}
                     selectedEdgeId={selectedEdgeId}
                     generatedMarkdown={generatedMarkdown}
+                    resolveVariables={resolveVariables}
+                    onToggleResolveVariables={setResolveVariables}
+                    artifactContracts={lintReport.artifactContracts}
                     onUpdateWorkflow={handleUpdateWorkflow}
                     onChangeWorkflowHarness={handleChangeWorkflowHarness}
                     onUpdateStation={handleUpdateStation}
@@ -1451,6 +1898,10 @@ export default function App() {
                       setActiveDrawer(null);
                     }}
                     onConnectStations={handleConnectStations}
+                    onSelectEdge={(edgeId) => {
+                      setSelectedEdgeId(edgeId);
+                      if (edgeId) setSelectedStationId(null);
+                    }}
                     onUpdateEdge={handleUpdateEdge}
                     onDeleteEdge={(id) => {
                       handleDeleteEdge(id);
@@ -1475,6 +1926,8 @@ export default function App() {
           harness={exportHarness}
           onChangeHarness={setExportHarness}
           generatedMarkdown={generatedMarkdown}
+          resolveVariables={resolveVariables}
+          onToggleResolveVariables={setResolveVariables}
           stationCount={state.stations.length}
           edgeCount={state.edges.length}
           onUpdateWorkflow={handleUpdateWorkflow}
@@ -1508,7 +1961,7 @@ export default function App() {
               initialPresetId,
             })
           }
-          onImportPipelineJson={handleImportPipelineJson}
+          onOpenImport={() => setImportOpen(true)}
         />
       )}
 
@@ -1562,6 +2015,24 @@ export default function App() {
             }
           }}
           onClose={() => setExportOpen(false)}
+        />
+      )}
+
+      {/* Import Bundle / Folder / Markdown Modal */}
+      {importOpen && (
+        <ImportModal
+          activeHarness={activeWorkflowHarness}
+          onCommitImport={handleCommitImport}
+          onClose={() => setImportOpen(false)}
+        />
+      )}
+
+      {/* Quick Command Palette (Cmd+K / Ctrl+K) */}
+      {commandPaletteOpen && (
+        <CommandPaletteModal
+          commands={paletteCommands}
+          onExecute={handleExecuteCommand}
+          onClose={() => setCommandPaletteOpen(false)}
         />
       )}
 

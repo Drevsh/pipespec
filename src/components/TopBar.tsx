@@ -5,6 +5,7 @@ import {
   LayoutTemplate,
   Moon,
   Sun,
+  Upload,
   Workflow,
 } from 'lucide-react';
 
@@ -15,6 +16,7 @@ interface TopBarProps {
   isDark: boolean;
   onToggleTheme: () => void;
   onSelectView: (view: WorkspaceView) => void;
+  onOpenImport: () => void;
   onOpenExport: () => void;
 }
 
@@ -35,10 +37,11 @@ export function TopBar({
   isDark,
   onToggleTheme,
   onSelectView,
+  onOpenImport,
   onOpenExport,
 }: TopBarProps) {
   return (
-    <header className="h-12 md:h-14 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-4 md:px-6 flex items-center justify-between gap-4 md:gap-8">
+    <header className="h-12 md:h-14 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-3 md:gap-8">
       {/* Zone 1: Brand wordmark */}
       <button
         type="button"
@@ -76,8 +79,8 @@ export function TopBar({
         })}
       </nav>
 
-      {/* Zone 3: Theme toggle + Primary Export action */}
-      <div className="shrink-0 flex items-center gap-2">
+      {/* Zone 3: Theme toggle + Import + Primary Export action */}
+      <div className="shrink-0 flex items-center gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={onToggleTheme}
@@ -91,6 +94,17 @@ export function TopBar({
           ) : (
             <Moon className="w-4 h-4" aria-hidden="true" />
           )}
+        </button>
+
+        <button
+          type="button"
+          data-testid="topbar-import-button"
+          onClick={onOpenImport}
+          aria-label="Import workflow or bundle"
+          className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[36px] md:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+        >
+          <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Import</span>
         </button>
 
         <button

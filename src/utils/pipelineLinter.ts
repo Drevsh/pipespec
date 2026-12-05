@@ -1,10 +1,15 @@
 import type { MarkdownDefinition, PipelineState, WorkflowHarness } from '../types/pipeline';
 import {
+  analyzeArtifactContracts,
+  type StationArtifactContract,
+} from './artifactContracts';
+import {
   checkDefinitionHarnessConformance,
   getWorkflowHarnessLabel,
   validateDefinitionFrontmatter,
 } from './frontmatterValidator';
 import { collectReferencedDefinitions, computeTopologicalStages } from './workflowGenerator';
+import { findUndefinedVariables } from './workflowVariables';
 
 export type LintSeverity = 'error' | 'warning' | 'info';
 
@@ -18,7 +23,10 @@ export type LintRuleCode =
   | 'unassigned-skill'
   | 'empty-edge-label'
   | 'duplicate-station-title'
-  | 'empty-pipeline';
+  | 'empty-pipeline'
+  | 'missing-artifact-input'
+  | 'unbounded-retry'
+  | 'undefined-variable';
 
 export type LintTarget =
   | { kind: 'station'; stationId: string }
@@ -43,6 +51,7 @@ export interface PipelineLintReport {
   infoCount: number;
   stationSeverity: Record<string, LintSeverity>;
   edgeSeverity: Record<string, LintSeverity>;
+  artifactContracts: Record<string, StationArtifactContract>;
 }
 
 const SEVERITY_RANK: Record<LintSeverity, number> = {
@@ -74,6 +83,7 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
     state.definitions.map((d) => [d.id, d]),
   );
   const stationMap = new Map(state.stations.map((s) => [s.id, s]));
+  const artifactContracts = analyzeArtifactContracts(state);
 
   // 1. Empty canvas check
   if (state.stations.length === 0) {
@@ -100,7 +110,7 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
         severity: 'error',
         code: 'cycle',
         title: 'Circular dependency detected',
-        detail: `"${label}" is part of a cycle. Remove a back-edge or document an explicit loop exit condition.`,
+        detail: `"${label}" is part of a cycle. Mark the back-edge as a bounded Retry Loop or remove the circular link.`,
         subjectName: label,
         target: { kind: 'station', stationId: stId },
       });
@@ -123,7 +133,7 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
     escalateSeverity(stationSeverity, stId, 'warning');
   }
 
-  // 3. Per-station checks: missing definitions, duplicate labels, unassigned agent/skills
+  // 3. Per-station checks: missing definitions, duplicate labels, unassigned agent/skills, artifact contracts
   const hasGlobalAgent = state.workflow.globalAgentIds.some((id) => defMap.has(id));
   const hasGlobalSkill = state.workflow.globalSkillIds.some((id) => defMap.has(id));
   const seenTitles = new Map<string, string>();
@@ -220,15 +230,34 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
       });
       escalateSeverity(stationSeverity, station.id, 'info');
     }
+
+    // Artifact input contract check
+    const contract = artifactContracts[station.id];
+    if (contract && contract.missingInputs.length > 0) {
+      diagnostics.push({
+        id: `missing-artifact-${station.id}`,
+        severity: 'warning',
+        code: 'missing-artifact-input',
+        title: 'Missing upstream artifact',
+        detail: `"${label}" expects ${contract.missingInputs.map((i) => `"${i}"`).join(', ')}, which is not declared in any upstream station's outputs.`,
+        subjectName: label,
+        target: { kind: 'station', stationId: station.id },
+      });
+      escalateSeverity(stationSeverity, station.id, 'warning');
+    }
   }
 
-  // 4. Edge checks: blank handoff condition labels
+  // 4. Edge checks: blank handoff labels & unbounded retry loops
   for (const edge of state.edges) {
     const src = stationMap.get(edge.sourceId);
     const tgt = stationMap.get(edge.targetId);
     if (!src || !tgt) continue;
-    if (!edge.label?.trim()) {
-      const edgeName = `${src.label} → ${tgt.label}`;
+    const edgeName = `${src.label} → ${tgt.label}`;
+
+    const hasStructuredCondition =
+      (edge.conditionType && edge.conditionType !== 'default') || Boolean(edge.requiresApproval);
+
+    if (!edge.label?.trim() && !hasStructuredCondition) {
       diagnostics.push({
         id: `empty-edge-${edge.id}`,
         severity: 'warning',
@@ -240,9 +269,48 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
       });
       escalateSeverity(edgeSeverity, edge.id, 'warning');
     }
+
+    if (edge.conditionType === 'retry' && (!edge.maxRetries || edge.maxRetries < 1)) {
+      diagnostics.push({
+        id: `unbounded-retry-${edge.id}`,
+        severity: 'warning',
+        code: 'unbounded-retry',
+        title: 'Unbounded retry loop',
+        detail: `Retry edge "${edgeName}" has no retry limit. Set Max Retries (e.g. 2) so agents escalate instead of looping indefinitely.`,
+        subjectName: edgeName,
+        target: { kind: 'edge', edgeId: edge.id },
+      });
+      escalateSeverity(edgeSeverity, edge.id, 'warning');
+    }
   }
 
-  // 5. Frontmatter validity & workflow harness conformance on referenced agents & skills
+  // 5. Undefined workflow variable references
+  const undefinedVars = findUndefinedVariables(state);
+  for (const usage of undefinedVars) {
+    const subjectName = `{{${usage.key}}}`;
+    diagnostics.push({
+      id: `undef-var-${usage.key}-${usage.target.kind}-${
+        usage.target.kind === 'station'
+          ? usage.target.stationId
+          : usage.target.kind === 'edge'
+            ? usage.target.edgeId
+            : 'wf'
+      }`,
+      severity: 'warning',
+      code: 'undefined-variable',
+      title: `Undefined variable {{${usage.key}}}`,
+      detail: `${usage.location} references "{{${usage.key}}}", which is not defined under Workflow Variables.`,
+      subjectName,
+      target: usage.target,
+    });
+    if (usage.target.kind === 'station') {
+      escalateSeverity(stationSeverity, usage.target.stationId, 'warning');
+    } else if (usage.target.kind === 'edge') {
+      escalateSeverity(edgeSeverity, usage.target.edgeId, 'warning');
+    }
+  }
+
+  // 6. Frontmatter validity & workflow harness conformance on referenced agents & skills
   const referencedDefs = collectReferencedDefinitions(state);
   for (const def of referencedDefs) {
     if (def.kind !== 'agent' && def.kind !== 'skill') continue;
@@ -291,5 +359,6 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
     infoCount,
     stationSeverity,
     edgeSeverity,
+    artifactContracts,
   };
 }

@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react';
-import { ArrowRight, FileJson, Plus, PlusSquare, Terminal } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowRight, Plus, PlusSquare, Terminal, Upload } from 'lucide-react';
 import { PIPELINE_PRESETS, type PipelinePreset } from '../data/starterLibrary';
 import type { WorkflowHarness } from '../types/pipeline';
 import { getWorkflowHarnessLabel } from '../utils/frontmatterValidator';
@@ -8,17 +8,16 @@ interface TemplatesViewProps {
   activeHarness: WorkflowHarness;
   onLoadPreset: (preset: PipelinePreset, targetHarness: WorkflowHarness) => void;
   onOpenNewWorkflow: (initialPresetId?: string | 'blank', initialHarness?: WorkflowHarness) => void;
-  onImportPipelineJson: (file: File) => void;
+  onOpenImport: () => void;
 }
 
 export function TemplatesView({
   activeHarness,
   onLoadPreset,
   onOpenNewWorkflow,
-  onImportPipelineJson,
+  onOpenImport,
 }: TemplatesViewProps) {
   const [selectedHarness, setSelectedHarness] = useState<WorkflowHarness>(activeHarness);
-  const jsonInputRef = useRef<HTMLInputElement>(null);
 
   return (
     <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
@@ -145,33 +144,20 @@ export function TemplatesView({
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 flex items-center justify-between gap-4">
             <div className="space-y-1">
               <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Restore pipeline.json
+                Import Bundle, Folder, or JSON
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Import a previously exported graph layout and workflow configuration.
+                Import an exported <code className="font-mono text-[11px]">.zip</code>, existing <code className="font-mono text-[11px]">.opencode</code>/<code className="font-mono text-[11px]">.claude</code>/<code className="font-mono text-[11px]">.github</code> folder, <code className="font-mono text-[11px]">WORKFLOW.md</code>, or JSON backup.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => jsonInputRef.current?.click()}
+              onClick={onOpenImport}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0"
             >
-              <FileJson className="w-3.5 h-3.5" aria-hidden="true" />
-              Import JSON
+              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              Import...
             </button>
-            <input
-              ref={jsonInputRef}
-              type="file"
-              accept=".json"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) {
-                  onImportPipelineJson(file);
-                  e.target.value = '';
-                }
-              }}
-            />
           </div>
         </div>
       </div>

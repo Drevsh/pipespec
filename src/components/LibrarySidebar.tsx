@@ -1,20 +1,29 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Bot,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   FileCode2,
+  Globe,
   GripVertical,
   Layers,
+  PanelLeftClose,
   Pencil,
   Plus,
   Search,
   Sparkles,
-  Tag,
   Upload,
   X,
 } from 'lucide-react';
-import type { DefinitionKind, MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
+import type {
+  CanvasStation,
+  DefinitionKind,
+  MarkdownDefinition,
+  WorkflowHarness,
+} from '../types/pipeline';
 import {
   getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
@@ -28,8 +37,11 @@ interface LibrarySidebarProps {
   globalAgentIds: string[];
   globalSkillIds: string[];
   workflowTemplateId: string | null;
-  selectedStationLabel?: string | null;
-  onAssignToSelectedStation?: (def: MarkdownDefinition) => void;
+  selectedStation?: CanvasStation | null;
+  stationUsageCounts?: Record<string, number>;
+  onToggleStationAssignment?: (def: MarkdownDefinition) => void;
+  onClearSelectedStation?: () => void;
+  onCollapseSidebar?: () => void;
   onCloseDrawer?: () => void;
   onUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => void;
   onCreateNew: (inferredKind: DefinitionKind) => void;
@@ -41,21 +53,62 @@ interface LibrarySidebarProps {
   onStartTouchDrag?: (def: MarkdownDefinition, clientX: number, clientY: number) => void;
 }
 
-type FilterTab = 'all' | 'station' | 'agent' | 'skill';
+const GROUPS_STORAGE_KEY = 'pipespec_sidebar_groups_v1';
 
-const FILTER_TABS: { id: FilterTab; label: string }[] = [
-  { id: 'all', label: 'All' },
-  { id: 'station', label: 'Stations' },
-  { id: 'agent', label: 'Agents' },
-  { id: 'skill', label: 'Skills' },
+const SECTION_CONFIG: {
+  kind: DefinitionKind;
+  title: string;
+  singular: string;
+  emptyHint: string;
+}[] = [
+  {
+    kind: 'station',
+    title: 'Stations',
+    singular: 'Station',
+    emptyHint: 'No stations yet. Click + to author one.',
+  },
+  {
+    kind: 'agent',
+    title: 'AI Agents',
+    singular: 'AI Agent',
+    emptyHint: 'No compatible AI agents.',
+  },
+  {
+    kind: 'skill',
+    title: 'Skills',
+    singular: 'Skill',
+    emptyHint: 'No compatible skills.',
+  },
+  {
+    kind: 'workflow',
+    title: 'Policies',
+    singular: 'Workflow Policy',
+    emptyHint: 'No workflow policies.',
+  },
 ];
 
-const KIND_LABEL: Record<DefinitionKind, string> = {
-  station: 'Station',
-  agent: 'AI Agent',
-  skill: 'Skill',
-  workflow: 'Workflow',
-};
+function loadInitialCollapsedGroups(): Record<DefinitionKind, boolean> {
+  try {
+    const raw = localStorage.getItem(GROUPS_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Record<DefinitionKind, boolean>>;
+      return {
+        station: Boolean(parsed.station),
+        agent: Boolean(parsed.agent),
+        skill: Boolean(parsed.skill),
+        workflow: typeof parsed.workflow === 'boolean' ? parsed.workflow : true,
+      };
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return {
+    station: false,
+    agent: false,
+    skill: false,
+    workflow: true,
+  };
+}
 
 export function LibrarySidebar({
   definitions,
@@ -63,8 +116,11 @@ export function LibrarySidebar({
   globalAgentIds,
   globalSkillIds,
   workflowTemplateId,
-  selectedStationLabel,
-  onAssignToSelectedStation,
+  selectedStation = null,
+  stationUsageCounts = {},
+  onToggleStationAssignment,
+  onClearSelectedStation,
+  onCollapseSidebar,
   onCloseDrawer,
   onUploadFiles,
   onCreateNew,
@@ -75,16 +131,27 @@ export function LibrarySidebar({
   onDragEndDefinition,
   onStartTouchDrag,
 }: LibrarySidebarProps) {
-  const [filter, setFilter] = useState<FilterTab>('all');
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
-  const [isFileDragging, setIsFileDragging] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<DefinitionKind, boolean>>(
+    loadInitialCollapsedGroups,
+  );
+  const [uploadKind, setUploadKind] = useState<DefinitionKind>('station');
+  const [dropSectionKind, setDropSectionKind] = useState<DefinitionKind | null>(null);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const isSubTab = filter !== 'all';
+  useEffect(() => {
+    try {
+      localStorage.setItem(GROUPS_STORAGE_KEY, JSON.stringify(collapsedGroups));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [collapsedGroups]);
+
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
-  // Show only agents and skills conforming to the workflow's selected harness
+  // Show only definitions conforming to the workflow's selected harness
   const compatibleDefinitions = useMemo(
     () => definitions.filter((def) => isDefinitionCompatibleWithHarness(def, targetHarness)),
     [definitions, targetHarness],
@@ -92,27 +159,13 @@ export function LibrarySidebar({
 
   const hiddenIncompatibleCount = definitions.length - compatibleDefinitions.length;
 
-  const availableTags = useMemo(() => {
-    const tagCounts = new Map<string, number>();
-    for (const def of compatibleDefinitions) {
-      if (filter !== 'all' && def.kind !== filter) continue;
-      for (const tag of def.tags || []) {
-        tagCounts.set(tag, (tagCounts.get(tag) || 0) + 1);
-      }
-    }
-    return Array.from(tagCounts.entries())
-      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-      .map(([tag]) => tag);
-  }, [compatibleDefinitions, filter]);
+  const isFiltering = Boolean(search.trim() || selectedTag);
 
   const filteredDefs = useMemo(() => {
     const rawQuery = search.trim().toLowerCase();
     const cleanTagQuery = rawQuery.replace(/^#+/, '');
 
     return compatibleDefinitions.filter((def) => {
-      if (filter !== 'all' && def.kind !== filter) {
-        return false;
-      }
       if (selectedTag && !(def.tags || []).includes(selectedTag)) {
         return false;
       }
@@ -132,15 +185,20 @@ export function LibrarySidebar({
         matchesTag
       );
     });
-  }, [compatibleDefinitions, filter, search, selectedTag]);
+  }, [compatibleDefinitions, search, selectedTag]);
 
-  const counts = useMemo(() => {
-    return {
-      station: compatibleDefinitions.filter((d) => d.kind === 'station').length,
-      agent: compatibleDefinitions.filter((d) => d.kind === 'agent').length,
-      skill: compatibleDefinitions.filter((d) => d.kind === 'skill').length,
+  const groupedDefs = useMemo(() => {
+    const groups: Record<DefinitionKind, MarkdownDefinition[]> = {
+      station: [],
+      agent: [],
+      skill: [],
+      workflow: [],
     };
-  }, [compatibleDefinitions]);
+    for (const def of filteredDefs) {
+      groups[def.kind].push(def);
+    }
+    return groups;
+  }, [filteredDefs]);
 
   const validationById = useMemo(() => {
     const map = new Map<string, ReturnType<typeof validateDefinitionFrontmatter>>();
@@ -151,6 +209,17 @@ export function LibrarySidebar({
     }
     return map;
   }, [compatibleDefinitions]);
+
+  const triggerUploadForKind = (kind: DefinitionKind) => {
+    setUploadKind(kind);
+    window.setTimeout(() => {
+      fileInputRef.current?.click();
+    }, 0);
+  };
+
+  const toggleGroup = (kind: DefinitionKind) => {
+    setCollapsedGroups((prev) => ({ ...prev, [kind]: !prev[kind] }));
+  };
 
   const handleDragStart = (e: React.DragEvent, def: MarkdownDefinition) => {
     e.dataTransfer.setData(
@@ -166,33 +235,17 @@ export function LibrarySidebar({
     onDragEndDefinition?.();
   };
 
-  const handleFileDrop = (e: React.DragEvent) => {
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      e.preventDefault();
-      setIsFileDragging(false);
-      if (filter !== 'all') {
-        onUploadFiles(e.dataTransfer.files, filter);
-      }
-    }
-  };
-
-  const handleFileDragOver = (e: React.DragEvent) => {
-    if (filter !== 'all' && Array.from(e.dataTransfer.types).includes('Files')) {
-      e.preventDefault();
-      setIsFileDragging(true);
-    }
-  };
-
-  const handleFileDragLeave = (e: React.DragEvent) => {
-    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-      setIsFileDragging(false);
-    }
-  };
-
   const isAssignedGlobally = (def: MarkdownDefinition) => {
     if (def.kind === 'agent') return globalAgentIds.includes(def.id);
     if (def.kind === 'skill') return globalSkillIds.includes(def.id);
     if (def.kind === 'workflow') return workflowTemplateId === def.id;
+    return false;
+  };
+
+  const isAssignedToSelectedStation = (def: MarkdownDefinition) => {
+    if (!selectedStation) return false;
+    if (def.kind === 'agent') return selectedStation.agentIds.includes(def.id);
+    if (def.kind === 'skill') return selectedStation.skillIds.includes(def.id);
     return false;
   };
 
@@ -209,88 +262,62 @@ export function LibrarySidebar({
     }
   };
 
-  const activeKindLabel = filter === 'all' ? '' : KIND_LABEL[filter];
-
   return (
     <aside
       aria-label="Markdown Definitions Library"
-      onDragOver={handleFileDragOver}
-      onDragLeave={handleFileDragLeave}
-      onDrop={handleFileDrop}
-      className={`w-full xl:w-64 shrink-0 xl:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full transition-colors ${
-        isFileDragging ? 'ring-2 ring-inset ring-blue-600 bg-blue-50/40 dark:bg-blue-950/30' : ''
-      }`}
+      data-testid="library-sidebar"
+      className="w-full xl:w-[272px] shrink-0 xl:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full"
     >
-      {/* Sidebar Header */}
-      <div className="px-3.5 pt-3.5 pb-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
-              Markdown Library
-            </h2>
-            <div className="flex items-center gap-1 shrink-0">
-              {isSubTab && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    aria-label={`Upload ${activeKindLabel.toLowerCase()} markdown files`}
-                    title={`Upload ${activeKindLabel.toLowerCase()} .md files`}
-                    className="inline-flex items-center justify-center w-9 h-9 xl:w-7 xl:h-7 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                  >
-                    <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onCreateNew(filter)}
-                    aria-label={`New ${activeKindLabel.toLowerCase()}`}
-                    title={`New ${activeKindLabel}`}
-                    className="inline-flex items-center justify-center w-9 h-9 xl:w-7 xl:h-7 rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                  >
-                    <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </>
-              )}
-              {onCloseDrawer && (
-                <button
-                  type="button"
-                  onClick={onCloseDrawer}
-                  aria-label="Close library drawer"
-                  className="inline-flex items-center justify-center w-9 h-9 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors xl:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                >
-                  <X className="w-4 h-4" aria-hidden="true" />
-                </button>
-              )}
+      {/* Streamlined Compact Header */}
+      <div className="px-3 pt-2.5 pb-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-1.5 min-w-0">
+              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 whitespace-nowrap">
+                Library
+              </h2>
+              <span
+                data-testid="sidebar-harness-filter"
+                className="text-[11px] text-slate-500 dark:text-slate-400 truncate"
+                title={
+                  hiddenIncompatibleCount > 0
+                    ? `${harnessLabel} compatible (${hiddenIncompatibleCount} incompatible hidden)`
+                    : `${harnessLabel} compatible`
+                }
+              >
+                {harnessLabel}
+                {hiddenIncompatibleCount > 0 ? ` · ${hiddenIncompatibleCount} hidden` : ''}
+              </span>
             </div>
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums whitespace-nowrap">
-            {counts.station} stations · {counts.agent} agents · {counts.skill} skills
-          </p>
-          <p
-            data-testid="sidebar-harness-filter"
-            className="mt-0.5 text-[11px] text-blue-700 dark:text-blue-400 font-medium truncate"
-          >
-            {harnessLabel} compatible
-            {hiddenIncompatibleCount > 0 ? ` · ${hiddenIncompatibleCount} hidden` : ''}
-          </p>
+
+          <div className="flex items-center gap-0.5 shrink-0">
+            {onCollapseSidebar && (
+              <button
+                type="button"
+                data-testid="collapse-left-sidebar"
+                onClick={onCollapseSidebar}
+                aria-label="Collapse library sidebar"
+                title="Collapse library sidebar ([)"
+                className="hidden xl:inline-flex items-center justify-center w-7 h-7 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-slate-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <PanelLeftClose className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+            {onCloseDrawer && (
+              <button
+                type="button"
+                onClick={onCloseDrawer}
+                aria-label="Close library drawer"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-md text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white transition-colors xl:hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </div>
         </div>
 
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".md,.markdown,.txt"
-          multiple
-          aria-label="Upload markdown file input"
-          className="hidden"
-          onChange={(e) => {
-            if (e.target.files && e.target.files.length > 0 && filter !== 'all') {
-              onUploadFiles(e.target.files, filter);
-              e.target.value = '';
-            }
-          }}
-        />
-
-        {/* Search by name, filename, description, or tag */}
+        {/* Search input */}
         <div className="relative">
           <Search
             className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -302,293 +329,401 @@ export function LibrarySidebar({
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search name or #tag..."
             aria-label="Filter markdown definitions"
-            className="w-full pl-8 pr-3 py-2 xl:py-1.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-blue-600"
+            className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-blue-600"
           />
         </div>
 
-        {/* Interactive segmented filter */}
-        <div
-          role="tablist"
-          aria-label="Filter by definition type"
-          className="grid grid-cols-4 gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md"
-        >
-          {FILTER_TABS.map((tab) => {
-            const active = filter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                type="button"
-                aria-selected={active}
-                onClick={() => {
-                  setFilter(tab.id);
-                  setSelectedTag(null);
-                }}
-                className={`py-1.5 xl:py-1 text-xs font-medium rounded transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                  active
-                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Active Tag Filter Indicator (shown only after clicking a tag on an entry) */}
+        {selectedTag && (
+          <div
+            data-testid="sidebar-active-tag-filter"
+            className="flex items-center justify-between gap-2 pt-0.5"
+          >
+            <span
+              className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[10.5px] font-mono rounded border whitespace-nowrap ${getTagColors(selectedTag).chipActive}`}
+            >
+              #{selectedTag}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedTag(null)}
+              aria-label={`Clear tag filter ${selectedTag}`}
+              className="inline-flex items-center gap-0.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+            >
+              <X className="w-3 h-3" aria-hidden="true" />
+              Clear
+            </button>
+          </div>
+        )}
 
-        {/* Colored interactive tag filter bar */}
-        {availableTags.length > 0 && (
-          <div className="flex items-center gap-1 overflow-x-auto touch-pan-x pb-0.5">
-            <Tag className="w-3 h-3 text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
-            {availableTags.slice(0, 12).map((tag) => {
-              const active = selectedTag === tag;
-              const palette = getTagColors(tag);
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".md,.markdown,.txt"
+          multiple
+          aria-label="Upload markdown file input"
+          className="hidden"
+          onChange={(e) => {
+            if (e.target.files && e.target.files.length > 0) {
+              onUploadFiles(e.target.files, uploadKind);
+              e.target.value = '';
+            }
+          }}
+        />
+      </div>
+
+      {/* Contextual Target Station Strip (for desktop & mobile one-click assign) */}
+      {selectedStation && onToggleStationAssignment && (
+        <div
+          data-testid="sidebar-target-station-strip"
+          className="px-3 py-1.5 bg-blue-50/70 dark:bg-blue-950/40 border-b border-blue-200/70 dark:border-blue-900/60 flex items-center justify-between gap-2 shrink-0"
+        >
+          <div className="min-w-0 flex items-center gap-1.5 text-[11px]">
+            <span className="text-blue-700/80 dark:text-blue-300/80 shrink-0">Target:</span>
+            <span className="font-semibold text-blue-900 dark:text-blue-200 truncate">
+              {selectedStation.label}
+            </span>
+          </div>
+          {onClearSelectedStation && (
+            <button
+              type="button"
+              onClick={onClearSelectedStation}
+              aria-label="Deselect target station"
+              title="Deselect target station"
+              className="text-blue-700/70 dark:text-blue-300/70 hover:text-blue-900 dark:hover:text-blue-100 p-0.5 rounded shrink-0"
+            >
+              <X className="w-3 h-3" aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Collapsible Grouped Sections */}
+      <div className="flex-1 min-h-0 overflow-y-auto">
+        {isFiltering && filteredDefs.length === 0 ? (
+          <div className="p-6 text-center space-y-2">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              No matching definitions found.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setSelectedTag(null);
+              }}
+              className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline underline-offset-2"
+            >
+              Reset filters
+            </button>
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
+            {SECTION_CONFIG.map((section) => {
+              const items = groupedDefs[section.kind];
+              if (isFiltering && items.length === 0) {
+                return null;
+              }
+              const isExpanded = isFiltering ? true : !collapsedGroups[section.kind];
+              const isDropTarget = dropSectionKind === section.kind;
+
               return (
-                <button
-                  key={tag}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSelectedTag(active ? null : tag)}
-                  className={`px-1.5 py-0.5 text-[10.5px] font-mono rounded border transition-colors whitespace-nowrap shrink-0 ${
-                    active ? palette.chipActive : palette.chip
-                  }`}
+                <section
+                  key={section.kind}
+                  data-testid={`library-section-${section.kind}`}
+                  onDragOver={(e) => {
+                    if (Array.from(e.dataTransfer.types).includes('Files')) {
+                      e.preventDefault();
+                      setDropSectionKind(section.kind);
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                      setDropSectionKind((curr) => (curr === section.kind ? null : curr));
+                    }
+                  }}
+                  onDrop={(e) => {
+                    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                      e.preventDefault();
+                      setDropSectionKind(null);
+                      onUploadFiles(e.dataTransfer.files, section.kind);
+                    }
+                  }}
+                  className={
+                    isDropTarget
+                      ? 'bg-blue-50/50 dark:bg-blue-950/30 ring-1 ring-inset ring-blue-500'
+                      : ''
+                  }
                 >
-                  #{tag}
-                </button>
+                  {/* Section Accordion Header */}
+                  <div className="sticky top-0 z-10 h-8 px-2.5 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      data-testid={`toggle-section-${section.kind}`}
+                      aria-expanded={isExpanded}
+                      onClick={() => toggleGroup(section.kind)}
+                      className="flex items-center gap-1.5 min-w-0 flex-1 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                    >
+                      {isExpanded ? (
+                        <ChevronDown
+                          className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ChevronRight
+                          className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="font-display text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
+                        {section.title}
+                      </span>
+                      <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
+                        {items.length}
+                      </span>
+                    </button>
+
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => triggerUploadForKind(section.kind)}
+                        aria-label={`Upload ${section.singular.toLowerCase()} markdown files`}
+                        title={`Upload ${section.singular} .md`}
+                        className="inline-flex items-center justify-center w-6 h-6 rounded text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <Upload className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onCreateNew(section.kind)}
+                        aria-label={`New ${section.singular.toLowerCase()}`}
+                        title={`New ${section.singular}`}
+                        className="inline-flex items-center justify-center w-6 h-6 rounded text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Section Compact Rows */}
+                  {isExpanded && (
+                    <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                      {items.length === 0 ? (
+                        <div className="px-3.5 py-3 text-[11px] text-slate-400 dark:text-slate-500">
+                          {section.emptyHint}
+                        </div>
+                      ) : (
+                        items.map((def) => {
+                          const globalActive = isAssignedGlobally(def);
+                          const stationAssigned = isAssignedToSelectedStation(def);
+                          const canQuickAssignStation =
+                            Boolean(selectedStation && onToggleStationAssignment) &&
+                            (def.kind === 'agent' || def.kind === 'skill');
+                          const onCanvasCount =
+                            def.kind === 'station' ? stationUsageCounts[def.id] || 0 : 0;
+
+                          const validation = validationById.get(def.id);
+                          const validForEither = validation
+                            ? validation.opencode.valid || validation.githubClaude.valid
+                            : true;
+
+                          return (
+                            <div
+                              key={def.id}
+                              draggable
+                              onDragStart={(e) => handleDragStart(e, def)}
+                              onDragEnd={handleDragEnd}
+                              data-testid={`library-item-${def.id}`}
+                              className="group px-2.5 py-2 hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition-colors cursor-grab active:cursor-grabbing"
+                            >
+                              <div className="flex items-start gap-1.5">
+                                <button
+                                  type="button"
+                                  aria-label={`Drag ${def.name} onto canvas`}
+                                  onPointerDown={(e) => {
+                                    if (e.pointerType === 'touch' && onStartTouchDrag) {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      onStartTouchDrag(def, e.clientX, e.clientY);
+                                    }
+                                  }}
+                                  className="p-0.5 text-slate-300 dark:text-slate-600 group-hover:text-slate-500 dark:group-hover:text-slate-400 mt-0.5 shrink-0 touch-none cursor-grab active:cursor-grabbing"
+                                >
+                                  <GripVertical className="w-3 h-3" aria-hidden="true" />
+                                </button>
+
+                                <div className="min-w-0 flex-1">
+                                  {/* Row 1: Icon + Name + Validation/Count */}
+                                  <div className="flex items-center justify-between gap-1.5">
+                                    <div className="flex items-center gap-1.5 min-w-0">
+                                      {renderKindIcon(def.kind)}
+                                      <span className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                                        {def.name}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center gap-1 shrink-0">
+                                      {onCanvasCount > 0 && (
+                                        <span
+                                          title={`Placed ${onCanvasCount} time${onCanvasCount === 1 ? '' : 's'} on canvas`}
+                                          className="font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500"
+                                        >
+                                          ×{onCanvasCount}
+                                        </span>
+                                      )}
+                                      {validation && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onEditDefinition(def)}
+                                          title={
+                                            !validForEither
+                                              ? 'Frontmatter validation issues — click to inspect'
+                                              : 'Valid harness frontmatter'
+                                          }
+                                          aria-label={
+                                            !validForEither
+                                              ? `${def.name} has frontmatter validation issues`
+                                              : `${def.name} passed frontmatter validation`
+                                          }
+                                          className={`inline-flex items-center ${
+                                            !validForEither
+                                              ? 'text-amber-600 dark:text-amber-400'
+                                              : 'text-emerald-600/80 dark:text-emerald-400/80'
+                                          }`}
+                                        >
+                                          {!validForEither ? (
+                                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                                          ) : (
+                                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                          )}
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() => onEditDefinition(def)}
+                                        aria-label={`Edit markdown for ${def.name}`}
+                                        title={`Edit ${def.filename}`}
+                                        className="p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 rounded transition-colors opacity-70 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                                      >
+                                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                                      </button>
+                                    </div>
+                                  </div>
+
+                                  {/* Row 2: Unboxed filename + compact actions */}
+                                  <div className="mt-1 flex items-center justify-between gap-2">
+                                    <span className="min-w-0 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                                      {def.filename}
+                                    </span>
+
+                                    {/* Compact Action Controls */}
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {def.kind === 'station' ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => onAddStationToCanvas(def)}
+                                          aria-label={`Add station ${def.name} to canvas`}
+                                          className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 whitespace-nowrap focus-visible:outline-none focus-visible:underline"
+                                        >
+                                          + Place
+                                        </button>
+                                      ) : (
+                                        <>
+                                          {canQuickAssignStation && (
+                                            <button
+                                              type="button"
+                                              data-testid={`quick-assign-${def.id}`}
+                                              aria-pressed={stationAssigned}
+                                              onClick={() => onToggleStationAssignment?.(def)}
+                                              aria-label={
+                                                stationAssigned
+                                                  ? `Remove ${def.name} from ${selectedStation?.label}`
+                                                  : `Assign ${def.name} to ${selectedStation?.label}`
+                                              }
+                                              className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                                                stationAssigned
+                                                  ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
+                                                  : 'text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50'
+                                              }`}
+                                            >
+                                              {stationAssigned ? (
+                                                <>
+                                                  <Check className="w-3 h-3" aria-hidden="true" />
+                                                  <span>Assigned</span>
+                                                </>
+                                              ) : (
+                                                <span>+ Station</span>
+                                              )}
+                                            </button>
+                                          )}
+                                          <button
+                                            type="button"
+                                            onClick={() => onToggleGlobalAssignment(def)}
+                                            aria-pressed={globalActive}
+                                            title={
+                                              globalActive
+                                                ? `Assigned globally — click to remove`
+                                                : `Assign to entire workflow`
+                                            }
+                                            aria-label={`${globalActive ? 'Remove' : 'Assign'} ${def.name} ${globalActive ? 'from' : 'to'} whole workflow`}
+                                            className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                                              globalActive
+                                                ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800'
+                                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                                            }`}
+                                          >
+                                            <Globe className="w-3 h-3" aria-hidden="true" />
+                                            <span>{globalActive ? 'Global ✓' : 'Global'}</span>
+                                          </button>
+                                        </>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {/* Clickable per-entry tags to filter library by tag */}
+                                  {def.tags && def.tags.length > 0 && (
+                                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                                      {def.tags.map((tag) => {
+                                        const isActive = selectedTag === tag;
+                                        return (
+                                          <button
+                                            key={tag}
+                                            type="button"
+                                            data-testid={`entry-tag-${def.id}-${tag}`}
+                                            aria-pressed={isActive}
+                                            title={
+                                              isActive
+                                                ? `Clear #${tag} filter`
+                                                : `Filter library by #${tag}`
+                                            }
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setSelectedTag((curr) =>
+                                                curr === tag ? null : tag,
+                                              );
+                                            }}
+                                            className={`font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:underline ${
+                                              isActive
+                                                ? 'font-semibold text-blue-700 dark:text-blue-300 underline underline-offset-2'
+                                                : 'text-slate-400 dark:text-slate-500 hover:text-blue-700 dark:hover:text-blue-400'
+                                            }`}
+                                          >
+                                            #{tag}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+                </section>
               );
             })}
           </div>
-        )}
-      </div>
-
-      {/* Drag guidance */}
-      <div className="px-4 py-2 bg-slate-50/80 dark:bg-slate-800/50 border-b border-slate-200 dark:border-slate-800 text-[11px] leading-snug text-slate-500 dark:text-slate-400">
-        {onCloseDrawer
-          ? 'Drag a handle onto a station or tap to place stations and assign agents or skills.'
-          : 'Drag stations onto the canvas. Drag skills or agents directly onto any station card or the global scope bar.'}
-      </div>
-
-      {/* Scrollable definitions list */}
-      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/80">
-        {filteredDefs.length === 0 ? (
-          <div className="p-6 text-center space-y-2">
-            <p className="text-xs text-slate-500 dark:text-slate-400">No matching markdown definitions.</p>
-            {selectedTag && (
-              <button
-                type="button"
-                onClick={() => setSelectedTag(null)}
-                className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline underline-offset-2 block mx-auto"
-              >
-                Clear #{selectedTag} tag filter
-              </button>
-            )}
-            {isSubTab ? (
-              <button
-                type="button"
-                onClick={() => onCreateNew(filter)}
-                className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline underline-offset-2"
-              >
-                + New {activeKindLabel}
-              </button>
-            ) : (
-              <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                Select the Stations, Agents, or Skills tab to add new definitions.
-              </p>
-            )}
-          </div>
-        ) : (
-          filteredDefs.map((def) => {
-            const globalActive = isAssignedGlobally(def);
-            const canAssignToStation =
-              Boolean(selectedStationLabel && onAssignToSelectedStation) &&
-              (def.kind === 'agent' || def.kind === 'skill');
-            const validation = validationById.get(def.id);
-            const validForEither = validation
-              ? validation.opencode.valid || validation.githubClaude.valid
-              : true;
-
-            const validationTitle = validation
-              ? !validForEither
-                ? 'Frontmatter validation issues found — click to inspect'
-                : validation.opencode.valid && validation.githubClaude.valid
-                  ? 'Valid OpenCode & GitHub/Claude frontmatter'
-                  : validation.opencode.valid
-                    ? 'Valid OpenCode frontmatter'
-                    : 'Valid GitHub / Claude frontmatter'
-              : '';
-
-            return (
-              <div
-                key={def.id}
-                draggable
-                onDragStart={(e) => handleDragStart(e, def)}
-                onDragEnd={handleDragEnd}
-                data-testid={`library-item-${def.id}`}
-                className="group px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-grab active:cursor-grabbing"
-              >
-                <div className="flex items-start gap-2">
-                  <button
-                    type="button"
-                    aria-label={`Drag ${def.name} onto canvas`}
-                    onPointerDown={(e) => {
-                      if (e.pointerType === 'touch' && onStartTouchDrag) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        onStartTouchDrag(def, e.clientX, e.clientY);
-                      }
-                    }}
-                    className="p-0.5 -ml-0.5 text-slate-300 dark:text-slate-600 group-hover:text-slate-500 dark:group-hover:text-slate-400 mt-0.5 shrink-0 touch-none cursor-grab active:cursor-grabbing"
-                  >
-                    <GripVertical className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        {renderKindIcon(def.kind)}
-                        <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                          {def.name}
-                        </span>
-                      </div>
-                      {validation && (
-                        <button
-                          type="button"
-                          onClick={() => onEditDefinition(def)}
-                          title={validationTitle}
-                          aria-label={
-                            !validForEither
-                              ? `${def.name} has frontmatter validation issues`
-                              : `${def.name} passed OpenCode or GitHub/Claude validation`
-                          }
-                          className={`shrink-0 inline-flex items-center ${
-                            !validForEither
-                              ? 'text-amber-600 dark:text-amber-400 hover:text-amber-700'
-                              : 'text-emerald-600 dark:text-emerald-400 hover:text-emerald-700'
-                          }`}
-                        >
-                          {!validForEither ? (
-                            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                          ) : (
-                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="whitespace-nowrap shrink-0">{KIND_LABEL[def.kind]}</span>
-                      <span aria-hidden="true" className="shrink-0">·</span>
-                      <span className="font-mono truncate">{def.filename}</span>
-                    </div>
-
-                    {/* Colored Tags row */}
-                    {def.tags && def.tags.length > 0 && (
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                        {def.tags.map((tag) => {
-                          const palette = getTagColors(tag);
-                          const active = selectedTag === tag;
-                          return (
-                            <button
-                              key={tag}
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setSelectedTag((curr) => (curr === tag ? null : tag));
-                              }}
-                              className={`px-1.5 py-px font-mono text-[10px] rounded border transition-colors ${
-                                active ? palette.inlineActive : palette.inline
-                              }`}
-                            >
-                              #{tag}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Action row */}
-                <div className="mt-2 xl:pl-5 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {def.kind === 'station' ? (
-                      <button
-                        type="button"
-                        onClick={() => onAddStationToCanvas(def)}
-                        aria-label={`Add station ${def.name} to canvas`}
-                        className="py-1 text-xs xl:text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 whitespace-nowrap focus-visible:outline-none focus-visible:underline"
-                      >
-                        + Place on canvas
-                      </button>
-                    ) : (
-                      <>
-                        {canAssignToStation && (
-                          <button
-                            type="button"
-                            onClick={() => onAssignToSelectedStation?.(def)}
-                            aria-label={`Assign ${def.name} to ${selectedStationLabel}`}
-                            className="py-1 text-xs xl:text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 whitespace-nowrap focus-visible:outline-none focus-visible:underline"
-                          >
-                            + Add to station
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onToggleGlobalAssignment(def)}
-                          aria-label={`${globalActive ? 'Remove' : 'Assign'} ${def.name} ${globalActive ? 'from' : 'to'} whole workflow`}
-                          className={`py-1 text-xs xl:text-[11px] font-medium whitespace-nowrap focus-visible:outline-none focus-visible:underline ${
-                            globalActive
-                              ? 'text-slate-900 dark:text-slate-100 underline underline-offset-2'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400'
-                          }`}
-                        >
-                          {globalActive ? 'Assigned globally ✓' : '+ Assign to workflow'}
-                        </button>
-                      </>
-                    )}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onEditDefinition(def)}
-                    aria-label={`Edit markdown for ${def.name}`}
-                    className="inline-flex items-center gap-1 py-1 text-xs xl:text-[11px] text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-colors focus-visible:outline-none focus-visible:text-slate-900"
-                  >
-                    <Pencil className="w-3 h-3" aria-hidden="true" />
-                    Edit
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Sub-tab-scoped Add / Upload footer */}
-      <div className="px-4 py-2.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900">
-        {isSubTab ? (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="flex-1 py-2 xl:py-1.5 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-dashed border-slate-300 dark:border-slate-700 rounded-md hover:border-blue-600 dark:hover:border-blue-500 hover:text-blue-700 dark:hover:text-blue-400 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-              Upload {activeKindLabel}
-            </button>
-            <button
-              type="button"
-              onClick={() => onCreateNew(filter)}
-              className="py-2 xl:py-1.5 px-2.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors flex items-center justify-center gap-1 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              New
-            </button>
-          </div>
-        ) : (
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center leading-snug">
-            Select <strong className="font-medium text-slate-700 dark:text-slate-200">Stations</strong>,{' '}
-            <strong className="font-medium text-slate-700 dark:text-slate-200">Agents</strong>, or{' '}
-            <strong className="font-medium text-slate-700 dark:text-slate-200">Skills</strong> to add or upload new files.
-          </p>
         )}
       </div>
     </aside>

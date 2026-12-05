@@ -100,4 +100,34 @@ test('autoLayoutStations arranges stages strictly left to right without overlap'
   assert.ok(byId.get('st-intake')!.x < byId.get('st-arch')!.x);
   assert.ok(byId.get('st-arch')!.x < byId.get('st-impl')!.x);
   assert.ok(byId.get('st-impl')!.x < byId.get('st-qa')!.x);
+  for (const st of laidOut) {
+    assert.equal(st.x % 24, 0);
+    assert.equal(st.y % 24, 0);
+  }
 });
+
+test('generateWorkflowMarkdown emits variables table, resolves placeholders on demand, and compiles gates and retry loops', () => {
+  const state = createInitialPipelineState('opencode');
+  state.edges.push({
+    id: 'edge-retry-qa',
+    sourceId: 'st-qa',
+    targetId: 'st-impl',
+    conditionType: 'retry',
+    maxRetries: 3,
+    label: 'fix failing checks',
+  });
+
+  const templateMd = generateWorkflowMarkdown(state, { resolveVariables: false });
+  assert.ok(templateMd.includes('## Workflow Variables'));
+  assert.ok(templateMd.includes('`{{target_branch}}`'));
+  assert.ok(templateMd.includes('`{{test_cmd}}`'));
+  assert.ok(templateMd.includes('st_qa -.->|"Retry (max 3x) · fix failing checks"| st_impl'));
+  assert.ok(templateMd.includes('### Approval Gates & Branch Policies'));
+  assert.ok(templateMd.includes('Requires explicit human approval before proceeding'));
+  assert.ok(templateMd.includes('maximum 3 attempts'));
+
+  const resolvedMd = generateWorkflowMarkdown(state, { resolveVariables: true });
+  assert.ok(resolvedMd.includes('targeting main.'));
+  assert.ok(resolvedMd.includes('Run typecheck and `npm test` before handoff.'));
+});
+

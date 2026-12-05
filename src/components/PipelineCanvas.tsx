@@ -5,13 +5,18 @@ import {
   Bot,
   CheckCircle2,
   FolderPlus,
+  Grid2x2,
   Info,
   Keyboard,
   LayoutGrid,
   Maximize2,
   Minus,
+  PanelLeftOpen,
+  PanelRightOpen,
   Plus,
   Redo2,
+  RotateCcw,
+  ShieldCheck,
   SlidersHorizontal,
   Sparkles,
   Trash2,
@@ -25,7 +30,11 @@ import type {
   PipelineEdge,
 } from '../types/pipeline';
 import type { LintDiagnostic, PipelineLintReport } from '../utils/pipelineLinter';
-import { computeTopologicalStages } from '../utils/workflowGenerator';
+import {
+  computeTopologicalStages,
+  formatEdgeSummary,
+  snapToGrid,
+} from '../utils/workflowGenerator';
 import { DiagnosticsPopover } from './DiagnosticsPopover';
 import { ShortcutsPopover } from './ShortcutsPopover';
 
@@ -72,6 +81,12 @@ interface PipelineCanvasProps {
   onToggleDiagnostics: (open?: boolean) => void;
   shortcutsOpen: boolean;
   onToggleShortcuts: (open?: boolean) => void;
+  snapToGridEnabled?: boolean;
+  onToggleSnapToGrid?: () => void;
+  leftSidebarCollapsed?: boolean;
+  rightSidebarCollapsed?: boolean;
+  onExpandLeftSidebar?: () => void;
+  onExpandRightSidebar?: () => void;
 }
 
 interface WireDragState {
@@ -110,12 +125,24 @@ function buildEdgeGeometry(x1: number, y1: number, x2: number, y2: number): {
       labelY: (y1 + y2) / 2 - 14,
     };
   }
+  const midX = (x1 + x2) / 2;
+  const loopOut = 44;
+
+  // Same-row backward feedback / retry loop: route smoothly underneath both cards
+  if (Math.abs(y2 - y1) < 120) {
+    const underY = Math.max(y1, y2) + 156;
+    return {
+      path: `M ${x1} ${y1} C ${x1 + loopOut} ${y1}, ${x1 + loopOut} ${underY}, ${midX} ${underY} S ${x2 - loopOut} ${y2}, ${x2} ${y2}`,
+      labelX: midX,
+      labelY: underY,
+    };
+  }
+
   // Tiered wrap-around S-curve between rows so wire never cuts through cards
   const midY = (y1 + y2) / 2;
-  const loopOut = 44;
   return {
-    path: `M ${x1} ${y1} C ${x1 + loopOut} ${y1}, ${x1 + loopOut} ${midY}, ${(x1 + x2) / 2} ${midY} S ${x2 - loopOut} ${y2}, ${x2} ${y2}`,
-    labelX: (x1 + x2) / 2,
+    path: `M ${x1} ${y1} C ${x1 + loopOut} ${y1}, ${x1 + loopOut} ${midY}, ${midX} ${midY} S ${x2 - loopOut} ${y2}, ${x2} ${y2}`,
+    labelX: midX,
     labelY: midY - 12,
   };
 }
@@ -160,6 +187,12 @@ export function PipelineCanvas({
   onToggleDiagnostics,
   shortcutsOpen,
   onToggleShortcuts,
+  snapToGridEnabled = true,
+  onToggleSnapToGrid,
+  leftSidebarCollapsed = false,
+  rightSidebarCollapsed = false,
+  onExpandLeftSidebar,
+  onExpandRightSidebar,
 }: PipelineCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
@@ -245,10 +278,12 @@ export function PipelineCanvas({
     if (nodeDrag) {
       const dx = (e.clientX - nodeDrag.pointerStartX) / zoom;
       const dy = (e.clientY - nodeDrag.pointerStartY) / zoom;
+      const rawX = nodeDrag.originX + dx;
+      const rawY = nodeDrag.originY + dy;
       onMoveStation(
         nodeDrag.stationId,
-        Math.round(nodeDrag.originX + dx),
-        Math.round(nodeDrag.originY + dy),
+        snapToGridEnabled ? snapToGrid(rawX) : Math.round(rawX),
+        snapToGridEnabled ? snapToGrid(rawY) : Math.round(rawY),
       );
       return;
     }
@@ -380,10 +415,12 @@ export function PipelineCanvas({
 
     const pt = clientToCanvas(e.clientX, e.clientY);
     if (payload.kind === 'station') {
+      const dropX = Math.max(24, pt.x - STATION_CARD_WIDTH / 2);
+      const dropY = Math.max(24, pt.y - 40);
       onDropNewStation(
         payload.id,
-        Math.max(24, Math.round(pt.x - STATION_CARD_WIDTH / 2)),
-        Math.max(24, Math.round(pt.y - 40)),
+        snapToGridEnabled ? snapToGrid(dropX) : Math.round(dropX),
+        snapToGridEnabled ? snapToGrid(dropY) : Math.round(dropY),
       );
       return;
     }
@@ -576,6 +613,40 @@ export function PipelineCanvas({
         panDrag ? 'cursor-grabbing' : 'cursor-default'
       } ${isCanvasDropActive ? 'ring-2 ring-inset ring-blue-500/60' : ''}`}
     >
+      {/* Desktop Edge Triggers for Collapsed Sidebars (xl+) */}
+      {leftSidebarCollapsed && onExpandLeftSidebar && (
+        <button
+          type="button"
+          data-testid="expand-left-sidebar"
+          onClick={(e) => {
+            e.stopPropagation();
+            onExpandLeftSidebar();
+          }}
+          aria-label="Expand library sidebar"
+          title="Expand library sidebar ([)"
+          className="hidden xl:inline-flex items-center gap-1.5 absolute top-3 left-3 z-20 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+        >
+          <PanelLeftOpen className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+          <span>Library</span>
+        </button>
+      )}
+      {rightSidebarCollapsed && onExpandRightSidebar && (
+        <button
+          type="button"
+          data-testid="expand-right-sidebar"
+          onClick={(e) => {
+            e.stopPropagation();
+            onExpandRightSidebar();
+          }}
+          aria-label="Expand inspector sidebar"
+          title="Expand inspector sidebar (])"
+          className="hidden xl:inline-flex items-center gap-1.5 absolute top-3 right-3 z-20 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md shadow-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+        >
+          <span>Inspector</span>
+          <PanelRightOpen className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+        </button>
+      )}
+
       {/* Click-to-connect active instruction banner */}
       {clickConnectSourceId && (
         <div
@@ -656,6 +727,36 @@ export function PipelineCanvas({
             >
               <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#60A5FA' : '#1D4ED8'} />
             </marker>
+            <marker
+              id="edge-arrow-pass"
+              markerWidth="8"
+              markerHeight="8"
+              refX="7"
+              refY="4"
+              orient="auto"
+            >
+              <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#34D399' : '#16A34A'} />
+            </marker>
+            <marker
+              id="edge-arrow-fail"
+              markerWidth="8"
+              markerHeight="8"
+              refX="7"
+              refY="4"
+              orient="auto"
+            >
+              <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#F87171' : '#DC2626'} />
+            </marker>
+            <marker
+              id="edge-arrow-retry"
+              markerWidth="8"
+              markerHeight="8"
+              refX="7"
+              refY="4"
+              orient="auto"
+            >
+              <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#FBBF24' : '#D97706'} />
+            </marker>
           </defs>
 
           {edges.map((edge) => {
@@ -669,6 +770,23 @@ export function PipelineCanvas({
             const y2 = target.y + PORT_OFFSET_Y;
             const { path: pathD } = buildEdgeGeometry(x1, y1, x2, y2);
             const isSelected = selectedEdgeId === edge.id;
+            const cond = edge.conditionType || 'default';
+
+            let strokeColor = isDark ? '#94A3B8' : '#64748B';
+            let markerUrl = 'url(#edge-arrow)';
+            if (isSelected) {
+              strokeColor = isDark ? '#60A5FA' : '#1D4ED8';
+              markerUrl = 'url(#edge-arrow-selected)';
+            } else if (cond === 'on-pass') {
+              strokeColor = isDark ? '#34D399' : '#16A34A';
+              markerUrl = 'url(#edge-arrow-pass)';
+            } else if (cond === 'on-fail') {
+              strokeColor = isDark ? '#F87171' : '#DC2626';
+              markerUrl = 'url(#edge-arrow-fail)';
+            } else if (cond === 'retry') {
+              strokeColor = isDark ? '#FBBF24' : '#D97706';
+              markerUrl = 'url(#edge-arrow-retry)';
+            }
 
             return (
               <g key={edge.id} data-testid={`edge-${edge.id}`}>
@@ -689,17 +807,10 @@ export function PipelineCanvas({
                 <path
                   d={pathD}
                   fill="none"
-                  stroke={
-                    isSelected
-                      ? isDark
-                        ? '#60A5FA'
-                        : '#1D4ED8'
-                      : isDark
-                        ? '#94A3B8'
-                        : '#64748B'
-                  }
-                  strokeWidth={isSelected ? 2.5 : 1.75}
-                  markerEnd={isSelected ? 'url(#edge-arrow-selected)' : 'url(#edge-arrow)'}
+                  stroke={strokeColor}
+                  strokeWidth={isSelected ? 2.5 : 1.85}
+                  strokeDasharray={cond === 'retry' ? '6 4' : undefined}
+                  markerEnd={markerUrl}
                   className="pointer-events-none transition-colors"
                 />
               </g>
@@ -1002,7 +1113,8 @@ export function PipelineCanvas({
 
         {/* Edge Labels Layer (rendered above nodes so labels never clip behind cards) */}
         {edges.map((edge) => {
-          if (!edge.label?.trim()) return null;
+          const summary = formatEdgeSummary(edge);
+          if (!summary) return null;
           const source = stationMap.get(edge.sourceId);
           const target = stationMap.get(edge.targetId);
           if (!source || !target) return null;
@@ -1013,11 +1125,32 @@ export function PipelineCanvas({
           const y2 = target.y + PORT_OFFSET_Y;
           const { labelX, labelY } = buildEdgeGeometry(x1, y1, x2, y2);
           const isSelected = selectedEdgeId === edge.id;
+          const cond = edge.conditionType || 'default';
+
+          let badgeClasses =
+            'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500';
+          if (isSelected) {
+            badgeClasses =
+              'bg-blue-50 dark:bg-blue-950 border-blue-600 dark:border-blue-400 text-blue-800 dark:text-blue-200 font-medium';
+          } else if (cond === 'on-pass') {
+            badgeClasses =
+              'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200';
+          } else if (cond === 'on-fail') {
+            badgeClasses =
+              'bg-red-50 dark:bg-red-950/90 border-red-300 dark:border-red-700 text-red-800 dark:text-red-200';
+          } else if (cond === 'retry') {
+            badgeClasses =
+              'bg-amber-50 dark:bg-amber-950/90 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200';
+          } else if (edge.requiresApproval) {
+            badgeClasses =
+              'bg-blue-50/90 dark:bg-blue-950/80 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200';
+          }
 
           return (
             <button
               key={`label-${edge.id}`}
               type="button"
+              data-testid={`edge-label-${edge.id}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onSelectEdge(edge.id);
@@ -1026,13 +1159,15 @@ export function PipelineCanvas({
               style={{
                 transform: `translate(${labelX}px, ${labelY}px) translate(-50%, -50%)`,
               }}
-              className={`absolute top-0 left-0 px-2 py-0.5 rounded border font-mono text-[10.5px] whitespace-nowrap transition-colors shadow-2xs ${
-                isSelected
-                  ? 'bg-blue-50 dark:bg-blue-950 border-blue-600 dark:border-blue-400 text-blue-800 dark:text-blue-200 font-medium'
-                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500'
-              }`}
+              className={`absolute top-0 left-0 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10.5px] whitespace-nowrap transition-colors shadow-2xs ${badgeClasses}`}
             >
-              {edge.label}
+              {cond === 'retry' && (
+                <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
+              )}
+              {edge.requiresApproval && (
+                <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
+              )}
+              <span>{summary}</span>
             </button>
           );
         })}
@@ -1194,6 +1329,28 @@ export function PipelineCanvas({
             <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Fit</span>
           </button>
+          {onToggleSnapToGrid && (
+            <button
+              type="button"
+              data-testid="snap-grid-toggle"
+              aria-pressed={snapToGridEnabled}
+              onClick={onToggleSnapToGrid}
+              aria-label={snapToGridEnabled ? 'Disable snap to grid' : 'Enable snap to grid'}
+              title={
+                snapToGridEnabled
+                  ? 'Snap to 24px grid enabled (G)'
+                  : 'Snap to 24px grid disabled (G)'
+              }
+              className={`min-h-[30px] sm:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                snapToGridEnabled
+                  ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200'
+                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Grid2x2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden lg:inline">Snap</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onAutoLayout}

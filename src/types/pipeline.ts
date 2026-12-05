@@ -23,14 +23,27 @@ export interface CanvasStation {
   notes?: string;
 }
 
+export type EdgeConditionType = 'default' | 'on-pass' | 'on-fail' | 'retry';
+
 export interface PipelineEdge {
   id: string;
   sourceId: string;
   targetId: string;
   label?: string;
+  conditionType?: EdgeConditionType;
+  requiresApproval?: boolean;
+  approvalPrompt?: string;
+  maxRetries?: number;
 }
 
 export type WorkflowHarness = 'opencode' | 'github-claude';
+
+export interface WorkflowVariable {
+  id: string;
+  key: string;
+  defaultValue: string;
+  description?: string;
+}
 
 export interface WorkflowConfig {
   title: string;
@@ -42,6 +55,7 @@ export interface WorkflowConfig {
   globalSkillIds: string[];
   workflowTemplateId: string | null;
   inlineDefinitions: boolean;
+  variables?: WorkflowVariable[];
 }
 
 export interface PipelineState {

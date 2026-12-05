@@ -170,4 +170,87 @@ test('lintPipeline reports stations with no assigned skills as info rather than 
   assert.equal(report.stationSeverity[noSkillsState.stations[0].id], 'info');
 });
 
+test('lintPipeline allows bounded retry back-edges without cycle errors and flags unbounded retries, missing artifacts, and undefined variables', () => {
+  const state = createInitialPipelineState('opencode');
+
+  // Bounded retry edge from QA back to Implementation should produce ZERO cycle errors
+  const withBoundedRetry = {
+    ...state,
+    edges: [
+      ...state.edges,
+      {
+        id: 'edge-retry-ok',
+        sourceId: 'st-qa',
+        targetId: 'st-impl',
+        conditionType: 'retry' as const,
+        maxRetries: 2,
+        label: 're-run after fixes',
+      },
+    ],
+  };
+  const cleanReport = lintPipeline(withBoundedRetry);
+  assert.equal(cleanReport.errorCount, 0);
+  assert.equal(cleanReport.warningCount, 0);
+
+  // Unbounded retry + undefined variable + missing upstream artifact
+  const problematic = {
+    ...state,
+    stations: [
+      ...state.stations.map((s) =>
+        s.id === 'st-impl' ? { ...s, notes: 'Use {{missing_var}} here' } : s,
+      ),
+      {
+        id: 'st-release-missing',
+        definitionId: 'station-release-packaging',
+        label: 'Release Packaging',
+        x: 912,
+        y: 48,
+        agentIds: ['agent-opencode-qa'],
+        skillIds: [],
+      },
+    ],
+    edges: [
+      ...state.edges,
+      {
+        id: 'edge-retry-unbounded',
+        sourceId: 'st-qa',
+        targetId: 'st-impl',
+        conditionType: 'retry' as const,
+        maxRetries: 0,
+      },
+      {
+        id: 'edge-to-release',
+        sourceId: 'st-intake',
+        targetId: 'st-release-missing',
+        label: 'skip ahead',
+      },
+    ],
+  };
+
+  const report = lintPipeline(problematic);
+  assert.equal(report.errorCount, 0);
+  assert.equal(
+    report.diagnostics.some((d) => d.code === 'unbounded-retry' && d.target.kind === 'edge'),
+    true,
+  );
+  assert.equal(
+    report.diagnostics.some(
+      (d) =>
+        d.code === 'undefined-variable' &&
+        d.subjectName === '{{missing_var}}',
+    ),
+    true,
+  );
+  assert.equal(
+    report.diagnostics.some(
+      (d) =>
+        d.code === 'missing-artifact-input' &&
+        d.target.kind === 'station' &&
+        d.target.stationId === 'st-release-missing',
+    ),
+    true,
+  );
+});
+
+
 

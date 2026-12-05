@@ -34,6 +34,10 @@ export function ShortcutsPopover({ onClose }: ShortcutsPopoverProps) {
     {
       title: 'Canvas & Navigation',
       items: [
+        { label: 'Open command palette', keys: [mod, 'K'] },
+        { label: 'Toggle left Library', keys: ['['] },
+        { label: 'Toggle right Inspector', keys: [']'] },
+        { label: 'Toggle snap to 24px grid', keys: ['G'] },
         { label: 'Fit pipeline to view', keys: ['0'] },
         { label: 'Zoom in / out', keys: ['=', '-'] },
         { label: 'Deselect or cancel connect', keys: ['Esc'] },
