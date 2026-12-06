@@ -1,20 +1,31 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bot,
   ChevronDown,
   FileCode2,
   FilePlus2,
   Plus,
   Search,
+  Server,
   Sparkles,
   Terminal,
   X,
 } from 'lucide-react';
-import type { DefinitionKind, MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
+import type {
+  DefinitionKind,
+  MarkdownDefinition,
+  McpServerConfig,
+  WorkflowHarness,
+} from '../types/pipeline';
 import {
   getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
 } from '../utils/frontmatterValidator';
+import {
+  checkMcpServerHarnessCompatibility,
+  evaluateMcpServer,
+} from '../utils/mcpConfig';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
 import { WorkspaceSwitcherPopover } from './WorkspaceSwitcherPopover';
 
@@ -22,8 +33,10 @@ interface GlobalScopeBarProps {
   workflowTitle: string;
   targetHarness: WorkflowHarness;
   definitions: MarkdownDefinition[];
+  mcpServers?: McpServerConfig[];
   globalAgentIds: string[];
   globalSkillIds: string[];
+  workflowMcpServerIds?: string[];
   workflowTemplateId: string | null;
   workflows: SavedWorkflowRecord[];
   activeWorkflowId: string;
@@ -32,6 +45,8 @@ interface GlobalScopeBarProps {
   onDragEndDefinition?: () => void;
   onAssignGlobal: (defId: string, kind: DefinitionKind) => void;
   onRemoveGlobal: (defId: string, kind: DefinitionKind) => void;
+  onToggleWorkflowMcp?: (serverId: string) => void;
+  onCreateMcpServer?: () => void;
   onSelectWorkflowSettings: () => void;
   onOpenNewWorkflow: () => void;
   onOpenCommandPalette?: () => void;
@@ -48,8 +63,10 @@ export function GlobalScopeBar({
   workflowTitle,
   targetHarness,
   definitions,
+  mcpServers = [],
   globalAgentIds,
   globalSkillIds,
+  workflowMcpServerIds = [],
   workflowTemplateId,
   workflows,
   activeWorkflowId,
@@ -58,6 +75,8 @@ export function GlobalScopeBar({
   onDragEndDefinition,
   onAssignGlobal,
   onRemoveGlobal,
+  onToggleWorkflowMcp,
+  onCreateMcpServer,
   onSelectWorkflowSettings,
   onOpenNewWorkflow,
   onOpenCommandPalette,
@@ -102,6 +121,13 @@ export function GlobalScopeBar({
     .map((id) => defMap.get(id))
     .filter((d): d is MarkdownDefinition => Boolean(d));
   const workflowTemplate = workflowTemplateId ? defMap.get(workflowTemplateId) : undefined;
+  const mcpMap = new Map(mcpServers.map((s) => [s.id, s]));
+  const assignedMcpServers = workflowMcpServerIds
+    .map((id) => mcpMap.get(id))
+    .filter((s): s is McpServerConfig => Boolean(s));
+  const unassignedMcpServers = mcpServers.filter(
+    (s) => !workflowMcpServerIds.includes(s.id),
+  );
 
   const attachedGlobalItems: { def: MarkdownDefinition; kind: 'agent' | 'skill' | 'workflow' }[] = [
     ...globalAgents.map((def) => ({ def, kind: 'agent' as const })),
@@ -109,8 +135,9 @@ export function GlobalScopeBar({
     ...(workflowTemplate ? [{ def: workflowTemplate, kind: 'workflow' as const }] : []),
   ];
 
+  const totalGlobalCount = attachedGlobalItems.length + assignedMcpServers.length;
   const inlineItems = attachedGlobalItems.slice(0, MAX_INLINE_GLOBAL_ITEMS);
-  const overflowCount = Math.max(0, attachedGlobalItems.length - MAX_INLINE_GLOBAL_ITEMS);
+  const overflowCount = Math.max(0, totalGlobalCount - inlineItems.length);
 
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
@@ -290,7 +317,7 @@ export function GlobalScopeBar({
               <span className="text-xs font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">
                 Release to assign globally
               </span>
-            ) : attachedGlobalItems.length === 0 ? (
+            ) : totalGlobalCount === 0 ? (
               <span className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
                 None assigned
               </span>
@@ -381,9 +408,9 @@ export function GlobalScopeBar({
             >
               <Plus className="w-3 h-3" aria-hidden="true" />
               <span>Global</span>
-              {attachedGlobalItems.length > 0 && (
+              {totalGlobalCount > 0 && (
                 <span className="font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500">
-                  ({attachedGlobalItems.length})
+                  ({totalGlobalCount})
                 </span>
               )}
             </button>
@@ -402,16 +429,16 @@ export function GlobalScopeBar({
                       Active Global Scope
                     </span>
                     <span className="font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500">
-                      {attachedGlobalItems.length} attached
+                      {totalGlobalCount} attached
                     </span>
                   </div>
 
-                  {attachedGlobalItems.length === 0 ? (
+                  {totalGlobalCount === 0 ? (
                     <p className="px-1 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                      No global agents, skills, or policies attached.
+                      No global agents, skills, policies, or MCP servers attached.
                     </p>
                   ) : (
-                    <ul className="space-y-1 max-h-40 overflow-y-auto">
+                    <ul className="space-y-1 max-h-44 overflow-y-auto">
                       {attachedGlobalItems.map(({ def, kind }) => (
                         <li
                           key={`pop-${kind}-${def.id}`}
@@ -436,39 +463,161 @@ export function GlobalScopeBar({
                           </button>
                         </li>
                       ))}
+                      {assignedMcpServers.map((server) => {
+                        const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
+                        return (
+                          <li
+                            key={`pop-mcp-${server.id}`}
+                            className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded text-xs ${
+                              !compat.supported
+                                ? 'bg-amber-50 dark:bg-amber-950/40'
+                                : 'bg-blue-50/60 dark:bg-blue-950/40'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              {!compat.supported ? (
+                                <AlertTriangle
+                                  className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <Server
+                                  className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                {server.name}
+                              </span>
+                              <span
+                                className={`font-mono text-[10px] shrink-0 ${
+                                  !compat.supported
+                                    ? 'text-amber-700 dark:text-amber-300'
+                                    : 'text-blue-700/80 dark:text-blue-300/80'
+                                }`}
+                              >
+                                {!compat.supported ? 'Unsupported' : 'MCP'}
+                              </span>
+                            </span>
+                            {onToggleWorkflowMcp && (
+                              <button
+                                type="button"
+                                onClick={() => onToggleWorkflowMcp(server.id)}
+                                aria-label={`Remove MCP server ${server.name} from workflow`}
+                                className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                              >
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   )}
                 </div>
 
-                {/* Section 2: Add Compatible Global Items */}
-                <div className="p-2">
-                  <div className="px-1.5 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Add {harnessLabel} items globally
-                  </div>
-                  {availableToAdd.length === 0 ? (
-                    <div className="px-1.5 py-2 text-xs text-slate-400 dark:text-slate-500">
-                      All compatible items are already attached globally.
+                {/* Section 2: Add Compatible Global Items & MCP Servers */}
+                <div className="p-2 max-h-56 overflow-y-auto space-y-2">
+                  <div>
+                    <div className="px-1.5 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Add {harnessLabel} items globally
                     </div>
-                  ) : (
-                    <div className="max-h-48 overflow-y-auto py-0.5">
-                      {availableToAdd.map((def) => (
-                        <button
-                          key={def.id}
-                          type="button"
-                          onClick={() => onAssignGlobal(def.id, def.kind)}
-                          className="w-full px-2 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 rounded flex items-center justify-between gap-2 transition-colors"
-                        >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            {renderItemIcon(def.kind as 'agent' | 'skill' | 'workflow')}
-                            <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                              {def.name}
+                    {availableToAdd.length === 0 ? (
+                      <div className="px-1.5 py-1 text-[11px] text-slate-400 dark:text-slate-500">
+                        All compatible definitions attached.
+                      </div>
+                    ) : (
+                      <div className="py-0.5">
+                        {availableToAdd.map((def) => (
+                          <button
+                            key={def.id}
+                            type="button"
+                            onClick={() => onAssignGlobal(def.id, def.kind)}
+                            className="w-full px-2 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 rounded flex items-center justify-between gap-2 transition-colors"
+                          >
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              {renderItemIcon(def.kind as 'agent' | 'skill' | 'workflow')}
+                              <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                                {def.name}
+                              </span>
                             </span>
-                          </span>
-                          <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
-                            {def.kind}
-                          </span>
-                        </button>
-                      ))}
+                            <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
+                              {def.kind}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {onToggleWorkflowMcp && (
+                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                      <div className="px-1.5 py-1 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Add MCP servers
+                        </span>
+                        {onCreateMcpServer && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setScopePopoverOpen(false);
+                              onCreateMcpServer();
+                            }}
+                            className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                          >
+                            + New
+                          </button>
+                        )}
+                      </div>
+                      {unassignedMcpServers.length === 0 ? (
+                        <div className="px-1.5 py-1 text-[11px] text-slate-400 dark:text-slate-500">
+                          All configured MCP servers assigned.
+                        </div>
+                      ) : (
+                        <div className="py-0.5">
+                          {unassignedMcpServers.map((server) => {
+                            const evalRes = evaluateMcpServer(server);
+                            const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
+                            const targets = [
+                              evalRes.supportsOpenCode ? 'OC' : null,
+                              evalRes.supportsGithub ? 'GH' : null,
+                            ]
+                              .filter(Boolean)
+                              .join('·');
+                            return (
+                              <button
+                                key={server.id}
+                                type="button"
+                                disabled={!compat.supported}
+                                title={
+                                  !compat.supported
+                                    ? `Missing ${harnessLabel} JSON config`
+                                    : undefined
+                                }
+                                onClick={() => onToggleWorkflowMcp(server.id)}
+                                className={`w-full px-2 py-1.5 text-left text-xs rounded flex items-center justify-between gap-2 transition-colors ${
+                                  !compat.supported
+                                    ? 'opacity-55 cursor-not-allowed'
+                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                <span className="inline-flex items-center gap-1.5 min-w-0">
+                                  <Server
+                                    className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                  <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                                    {server.name}
+                                  </span>
+                                </span>
+                                <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
+                                  {!compat.supported ? 'No cfg' : targets || 'JSON'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

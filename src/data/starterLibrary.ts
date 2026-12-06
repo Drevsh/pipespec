@@ -1,4 +1,12 @@
 import type { MarkdownDefinition, PipelineState, WorkflowHarness } from '../types/pipeline';
+import { STARTER_MCP_SERVERS } from '../utils/mcpConfig';
+
+function cloneStarterMcpServers() {
+  return STARTER_MCP_SERVERS.map((s) => ({
+    ...s,
+    tags: s.tags ? [...s.tags] : undefined,
+  }));
+}
 
 export const STARTER_DEFINITIONS: MarkdownDefinition[] = [
   // Stations
@@ -609,6 +617,7 @@ export const PIPELINE_PRESETS: PipelinePreset[] = [
           targetHarness,
           globalAgentIds: [orchestratorId],
           globalSkillIds: ['skill-git-hygiene'],
+          mcpServerIds: ['mcp-filesystem', 'mcp-github'],
           workflowTemplateId: 'workflow-strict-handoff',
           inlineDefinitions: false,
           variables: [
@@ -627,6 +636,7 @@ export const PIPELINE_PRESETS: PipelinePreset[] = [
           ],
         },
         definitions: STARTER_DEFINITIONS.map((d) => ({ ...d, tags: [...d.tags] })),
+        mcpServers: cloneStarterMcpServers(),
         stations: [
           {
             id: 'st-intake',
@@ -721,10 +731,12 @@ export const PIPELINE_PRESETS: PipelinePreset[] = [
           targetHarness,
           globalAgentIds: [orchestratorId],
           globalSkillIds: globalSkills,
+          mcpServerIds: ['mcp-filesystem', 'mcp-context7'],
           workflowTemplateId: null,
           inlineDefinitions: false,
         },
         definitions: STARTER_DEFINITIONS.map((d) => ({ ...d, tags: [...d.tags] })),
+        mcpServers: cloneStarterMcpServers(),
         stations: [
           {
             id: 'st-discover',

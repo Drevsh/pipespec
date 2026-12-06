@@ -37,6 +37,8 @@ export function DiagnosticsPopover({
         return 'Focus edge';
       case 'definition':
         return 'Fix markdown';
+      case 'mcp':
+        return 'Configure MCP';
       case 'workflow':
         return 'Open settings';
     }

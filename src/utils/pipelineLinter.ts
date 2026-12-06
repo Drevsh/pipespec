@@ -8,6 +8,10 @@ import {
   getWorkflowHarnessLabel,
   validateDefinitionFrontmatter,
 } from './frontmatterValidator';
+import {
+  checkMcpServerHarnessCompatibility,
+  type McpConfigTarget,
+} from './mcpConfig';
 import { collectReferencedDefinitions, computeTopologicalStages } from './workflowGenerator';
 import { findUndefinedVariables } from './workflowVariables';
 
@@ -18,6 +22,8 @@ export type LintRuleCode =
   | 'missing-definition'
   | 'frontmatter-error'
   | 'harness-mismatch'
+  | 'mcp-harness-mismatch'
+  | 'mcp-schema-warning'
   | 'isolated-station'
   | 'unassigned-agent'
   | 'unassigned-skill'
@@ -32,6 +38,7 @@ export type LintTarget =
   | { kind: 'station'; stationId: string }
   | { kind: 'edge'; edgeId: string }
   | { kind: 'definition'; definitionId: string }
+  | { kind: 'mcp'; serverId: string; preferredTab?: McpConfigTarget }
   | { kind: 'workflow' };
 
 export interface LintDiagnostic {
@@ -341,6 +348,40 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
           `"${def.name}" does not conform to ${harnessLabel} frontmatter standards.`,
         subjectName: def.name,
         target: { kind: 'definition', definitionId: def.id },
+      });
+    }
+  }
+
+  // 7. Assigned MCP servers: check workflow harness support & schema conformance
+  const mcpMap = new Map((state.mcpServers || []).map((s) => [s.id, s]));
+  const preferredMcpTab: McpConfigTarget = targetHarness === 'opencode' ? 'opencode' : 'github';
+  for (const mcpId of state.workflow.mcpServerIds || []) {
+    const server = mcpMap.get(mcpId);
+    if (!server) continue;
+    const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
+    if (!compat.supported) {
+      diagnostics.push({
+        id: `mcp-harness-mismatch-${server.id}`,
+        severity: 'warning',
+        code: 'mcp-harness-mismatch',
+        title: `MCP server not configured for ${harnessLabel}`,
+        detail: `"${server.name}" (${server.key}) does not have a ${
+          targetHarness === 'opencode'
+            ? 'OpenCode (opencode.json)'
+            : 'GitHub Copilot (.vscode/mcp.json)'
+        } JSON configuration and will be skipped when exporting for ${harnessLabel}.`,
+        subjectName: server.name,
+        target: { kind: 'mcp', serverId: server.id, preferredTab: preferredMcpTab },
+      });
+    } else if (compat.hasSchemaWarnings) {
+      diagnostics.push({
+        id: `mcp-schema-warning-${server.id}`,
+        severity: 'warning',
+        code: 'mcp-schema-warning',
+        title: `MCP JSON schema warning (${harnessLabel})`,
+        detail: compat.warnings[0] || `"${server.name}" has schema warnings for ${harnessLabel}.`,
+        subjectName: server.name,
+        target: { kind: 'mcp', serverId: server.id, preferredTab: preferredMcpTab },
       });
     }
   }

@@ -10,6 +10,7 @@ import {
   Download,
   FileText,
   FolderOpen,
+  Server,
   X,
 } from 'lucide-react';
 import type { ExportHarnessPreset, PipelineState } from '../types/pipeline';
@@ -18,6 +19,10 @@ import {
   getHarnessPresetMeta,
   HARNESS_PRESETS,
 } from '../utils/harnessPresets';
+import {
+  evaluateMcpExportCompatibility,
+  type McpConfigTarget,
+} from '../utils/mcpConfig';
 import {
   buildExportManifest,
   collectReferencedDefinitions,
@@ -34,6 +39,7 @@ interface ExportModalProps {
   onChangeHarness: (harness: ExportHarnessPreset) => void;
   onToggleInlineDefinitions: (inline: boolean) => void;
   onReviewDefinition: (definitionId: string) => void;
+  onReviewMcpServer?: (serverId: string, preferredTab?: McpConfigTarget) => void;
   onClose: () => void;
 }
 
@@ -43,26 +49,47 @@ export function ExportModal({
   onChangeHarness,
   onToggleInlineDefinitions,
   onReviewDefinition,
+  onReviewMcpServer,
   onClose,
 }: ExportModalProps) {
   const [includeUnused, setIncludeUnused] = useState(false);
   const [includeJson, setIncludeJson] = useState(true);
+  const [includeBothMcp, setIncludeBothMcp] = useState(true);
   const [selectedPath, setSelectedPath] = useState('WORKFLOW.md');
   const [mobilePane, setMobilePane] = useState<'files' | 'preview'>('files');
   const [downloadedName, setDownloadedName] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [compatExpanded, setCompatExpanded] = useState(false);
+  const [mcpCompatUserToggled, setMcpCompatUserToggled] = useState<boolean | null>(null);
 
   const harnessMeta = getHarnessPresetMeta(harness);
+  const mcpServersToExport = useMemo(() => {
+    const all = state.mcpServers || [];
+    if (includeUnused) return all;
+    const assigned = new Set(state.workflow.mcpServerIds || []);
+    return all.filter((s) => assigned.has(s.id));
+  }, [state.mcpServers, state.workflow.mcpServerIds, includeUnused]);
+
+  const hasExportableMcp = mcpServersToExport.length > 0;
+
+  const mcpCompatibility = useMemo(
+    () => evaluateMcpExportCompatibility(mcpServersToExport, harness, includeBothMcp),
+    [mcpServersToExport, harness, includeBothMcp],
+  );
+  const showMcpCompatDetails =
+    mcpCompatUserToggled !== null
+      ? mcpCompatUserToggled
+      : mcpCompatibility.unsupportedCount > 0;
 
   const manifest = useMemo(
     () =>
       buildExportManifest(state, {
         includeUnusedLibrary: includeUnused,
         includePipelineJson: includeJson,
+        includeBothCopilotAndOpenCodeMcp: includeBothMcp,
         harness,
       }),
-    [state, includeUnused, includeJson, harness],
+    [state, includeUnused, includeJson, includeBothMcp, harness],
   );
 
   const defsToCheck = useMemo(
@@ -304,6 +331,118 @@ export function ExportModal({
           </div>
         )}
 
+        {/* MCP Server Compatibility & Schema Warning Strip */}
+        {mcpCompatibility.issues.length > 0 && (
+          <div
+            data-testid="mcp-export-compatibility-strip"
+            className={`px-4 sm:px-6 py-2 border-b border-slate-200 dark:border-slate-800 text-xs ${
+              mcpCompatibility.unsupportedCount > 0
+                ? 'bg-red-50/70 dark:bg-red-950/30'
+                : 'bg-amber-50/70 dark:bg-amber-950/30'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                {mcpCompatibility.unsupportedCount > 0 ? (
+                  <AlertCircle
+                    className="w-3.5 h-3.5 text-red-600 dark:text-red-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <AlertTriangle
+                    className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="text-slate-800 dark:text-slate-200 truncate">
+                  <span className="font-semibold">MCP check ({harnessMeta.shortLabel}):</span>{' '}
+                  {mcpCompatibility.unsupportedCount > 0 ? (
+                    <>
+                      <span className="font-mono tabular-nums font-semibold text-red-700 dark:text-red-400">
+                        {mcpCompatibility.unsupportedCount} unsupported
+                      </span>
+                      {mcpCompatibility.warningCount > 0 && (
+                        <>
+                          {' · '}
+                          <span className="font-mono tabular-nums">
+                            {mcpCompatibility.warningCount}{' '}
+                            {mcpCompatibility.warningCount === 1 ? 'warning' : 'warnings'}
+                          </span>
+                        </>
+                      )}{' '}
+                      — missing config will be omitted from export.
+                    </>
+                  ) : (
+                    <>
+                      <span className="font-mono tabular-nums">
+                        {mcpCompatibility.warningCount}
+                      </span>{' '}
+                      MCP {mcpCompatibility.warningCount === 1 ? 'server has' : 'servers have'}{' '}
+                      schema or cross-harness warnings.
+                    </>
+                  )}
+                </span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setMcpCompatUserToggled(!showMcpCompatDetails)}
+                aria-expanded={showMcpCompatDetails}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white whitespace-nowrap shrink-0"
+              >
+                {showMcpCompatDetails ? 'Hide details' : 'View details'}
+                {showMcpCompatDetails ? (
+                  <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+              </button>
+            </div>
+
+            {showMcpCompatDetails && (
+              <ul className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/60 space-y-1.5 max-h-32 overflow-y-auto">
+                {mcpCompatibility.issues.map((issue) => (
+                  <li
+                    key={issue.server.id}
+                    className="flex items-start justify-between gap-2 text-[11.5px]"
+                  >
+                    <div className="min-w-0">
+                      <span
+                        className={`font-semibold ${
+                          issue.severity === 'error'
+                            ? 'text-red-700 dark:text-red-400'
+                            : 'text-amber-700 dark:text-amber-400'
+                        }`}
+                      >
+                        {issue.server.name}
+                      </span>{' '}
+                      <span className="font-mono text-[10.5px] text-slate-500 dark:text-slate-400">
+                        ({issue.server.key})
+                      </span>
+                      <span className="text-slate-600 dark:text-slate-300">
+                        {' '}
+                        — {issue.messages[0]}
+                      </span>
+                    </div>
+                    {onReviewMcpServer && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onReviewMcpServer(issue.server.id, issue.missingTargets[0])
+                        }
+                        className="inline-flex items-center gap-0.5 text-[11px] font-semibold text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0"
+                      >
+                        Configure
+                        <ArrowUpRight className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+
         {/* Options bar */}
         <div className="px-4 sm:px-6 py-2.5 bg-slate-50 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-700 dark:text-slate-300">
           <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -333,6 +472,18 @@ export function ExportModal({
             />
             Inline definitions in WORKFLOW.md
           </label>
+          {hasExportableMcp && (
+            <label className="inline-flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                data-testid="export-dual-mcp-checkbox"
+                checked={includeBothMcp}
+                onChange={(e) => setIncludeBothMcp(e.target.checked)}
+                className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+              />
+              Export MCP for both OpenCode &amp; Copilot
+            </label>
+          )}
         </div>
 
         {/* Mobile pane switcher (< md) */}
@@ -377,10 +528,15 @@ export function ExportModal({
             </div>
             {manifest.map((entry) => {
               const active = activeEntry?.path === entry.path;
+              const isMcpConfig =
+                entry.path === 'opencode.json' ||
+                entry.path === '.vscode/mcp.json' ||
+                entry.path === '.mcp.json';
               return (
                 <button
                   key={entry.path}
                   type="button"
+                  data-testid={`export-file-${entry.path}`}
                   onClick={() => {
                     setSelectedPath(entry.path);
                     setMobilePane('preview');
@@ -392,14 +548,25 @@ export function ExportModal({
                   }`}
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
-                    <FileText
-                      className={`w-3.5 h-3.5 shrink-0 ${
-                        active
-                          ? 'text-blue-700 dark:text-blue-400'
-                          : 'text-slate-400 dark:text-slate-500'
-                      }`}
-                      aria-hidden="true"
-                    />
+                    {isMcpConfig ? (
+                      <Server
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          active
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-blue-600/80 dark:text-blue-400/80'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ) : (
+                      <FileText
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          active
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    )}
                     <span className="font-mono text-xs truncate">
                       {entry.path}
                     </span>

@@ -36,6 +36,7 @@ const SOURCE_LABELS: Record<ImportSourceKind, string> = {
   'harness-repo': 'Harness Repository Folder / Archive',
   'workspace-backup': 'PipeSpec Workspace Backup (.json)',
   'pipeline-json': 'Pipeline Graph Snapshot (.json)',
+  'mcp-config': 'MCP Server Config (.json)',
   'workflow-markdown': 'WORKFLOW.md Specification',
   'markdown-files': 'Markdown Definitions (.md)',
 };
@@ -71,7 +72,7 @@ export function ImportModal({
     if (parsed.sourceKind === 'workspace-backup') {
       setMode('restore-workspace');
     } else if (
-      parsed.sourceKind === 'markdown-files' &&
+      (parsed.sourceKind === 'markdown-files' || parsed.sourceKind === 'mcp-config') &&
       (!parsed.stations || parsed.stations.length === 0)
     ) {
       setMode('merge-library');
@@ -120,10 +121,12 @@ export function ImportModal({
   const agentDefCount = bundle?.definitions.filter((d) => d.kind === 'agent').length ?? 0;
   const skillDefCount = bundle?.definitions.filter((d) => d.kind === 'skill').length ?? 0;
   const workflowDefCount = bundle?.definitions.filter((d) => d.kind === 'workflow').length ?? 0;
+  const mcpServerCount = bundle?.mcpServers?.length ?? 0;
 
   const canCreateNewWorkflow =
     bundle !== null &&
     bundle.sourceKind !== 'workspace-backup' &&
+    bundle.sourceKind !== 'mcp-config' &&
     (Boolean(bundle.workflow) ||
       (bundle.stations && bundle.stations.length > 0) ||
       bundle.sourceKind === 'harness-repo' ||
@@ -133,7 +136,7 @@ export function ImportModal({
   const canMergeLibrary =
     bundle !== null &&
     bundle.sourceKind !== 'workspace-backup' &&
-    bundle.definitions.length > 0;
+    (bundle.definitions.length > 0 || mcpServerCount > 0);
 
   const handleConfirm = () => {
     if (!bundle) return;
@@ -392,6 +395,11 @@ export function ImportModal({
                     {agentDefCount > 0 && <span>{agentDefCount} agents</span>}
                     {skillDefCount > 0 && <span>{skillDefCount} skills</span>}
                     {workflowDefCount > 0 && <span>{workflowDefCount} policies</span>}
+                    {mcpServerCount > 0 && (
+                      <span>
+                        {mcpServerCount} MCP server{mcpServerCount === 1 ? '' : 's'}
+                      </span>
+                    )}
                   </div>
                 )}
 
@@ -484,7 +492,18 @@ export function ImportModal({
                             Merge into Active Library
                           </div>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                            Adds or updates {bundle.definitions.length} markdown file(s) inside your current workflow.
+                            Adds or updates{' '}
+                            {[
+                              bundle.definitions.length > 0
+                                ? `${bundle.definitions.length} markdown file(s)`
+                                : null,
+                              mcpServerCount > 0
+                                ? `${mcpServerCount} MCP server(s)`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' and ')}{' '}
+                            inside your current workflow.
                           </p>
                         </button>
                       )}

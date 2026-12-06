@@ -3,12 +3,18 @@ import type {
   CanvasStation,
   DefinitionKind,
   MarkdownDefinition,
+  McpServerConfig,
   PipelineEdge,
   PipelineState,
   WorkflowConfig,
   WorkflowHarness,
   WorkflowVariable,
 } from '../types/pipeline';
+import {
+  isMcpConfigFilename,
+  mergeMcpServers,
+  parseMcpConfigJson,
+} from './mcpConfig';
 import {
   isDefinitionCompatibleWithHarness,
   validateDefinitionFrontmatter,
@@ -36,6 +42,7 @@ export type ImportSourceKind =
   | 'harness-repo'
   | 'workspace-backup'
   | 'pipeline-json'
+  | 'mcp-config'
   | 'workflow-markdown'
   | 'markdown-files';
 
@@ -44,6 +51,7 @@ export interface ParsedImportBundle {
   sourceLabel: string;
   detectedHarness: WorkflowHarness;
   definitions: MarkdownDefinition[];
+  mcpServers?: McpServerConfig[];
   workflow?: Partial<WorkflowConfig>;
   stations?: CanvasStation[];
   edges?: PipelineEdge[];
@@ -75,6 +83,7 @@ export function stripCommonRootFolder(paths: string[]): string[] {
     '.opencode',
     '.claude',
     '.github',
+    '.vscode',
     'stations',
     'agents',
     'skills',
@@ -424,7 +433,9 @@ export function analyzeImportedFiles(
         const detectedHarness: WorkflowHarness =
           parsed.workflow.targetHarness === 'github-claude' ||
           parsed.targetHarness === 'claude' ||
-          parsed.targetHarness === 'copilot'
+          parsed.targetHarness === 'copilot' ||
+          parsed.targetHarness === 'claude-code' ||
+          parsed.targetHarness === 'github-copilot'
             ? 'github-claude'
             : 'opencode';
         return {
@@ -432,6 +443,7 @@ export function analyzeImportedFiles(
           sourceLabel: files[0].path,
           detectedHarness,
           definitions: [],
+          mcpServers: Array.isArray(parsed.mcpServers) ? parsed.mcpServers : undefined,
           workflow: {
             ...parsed.workflow,
             targetHarness: detectedHarness,
@@ -445,7 +457,27 @@ export function analyzeImportedFiles(
     } catch {
       // fall through
     }
-    throw new Error('JSON file is neither a PipeSpec workspace backup nor a valid pipeline.json.');
+
+    // Standalone opencode.json, .vscode/mcp.json, or .mcp.json
+    const standaloneMcp = parseMcpConfigJson(files[0].content);
+    if (standaloneMcp.length > 0) {
+      const lowerName = files[0].path.toLowerCase();
+      const detectedHarness: WorkflowHarness =
+        lowerName.includes('opencode') ? 'opencode' : 'github-claude';
+      return {
+        sourceKind: 'mcp-config',
+        sourceLabel: files[0].path,
+        detectedHarness,
+        definitions: [],
+        mcpServers: standaloneMcp,
+        warnings: [],
+        filePaths,
+      };
+    }
+
+    throw new Error(
+      'JSON file is not a PipeSpec workspace backup, pipeline.json, or MCP server config (opencode.json / mcp.json).',
+    );
   }
 
   // 2. Check for pipeline.json inside a zip/folder bundle
@@ -457,6 +489,7 @@ export function analyzeImportedFiles(
     workflow?: Partial<WorkflowConfig>;
     stations?: CanvasStation[];
     edges?: PipelineEdge[];
+    mcpServers?: McpServerConfig[];
     definitions?: { id: string; kind: DefinitionKind; name: string; filename: string; path: string }[];
   } | null = null;
 
@@ -468,6 +501,18 @@ export function analyzeImportedFiles(
       }
     } catch {
       warnings.push('Found pipeline.json but could not parse it; falling back to markdown files.');
+    }
+  }
+
+  // Extract MCP servers from opencode.json / .vscode/mcp.json / .mcp.json / pipeline.json
+  let importedMcpServers: McpServerConfig[] = Array.isArray(snapshotJson?.mcpServers)
+    ? [...snapshotJson.mcpServers]
+    : [];
+  for (const file of files) {
+    if (!isMcpConfigFilename(file.path)) continue;
+    const parsedMcp = parseMcpConfigJson(file.content);
+    if (parsedMcp.length > 0) {
+      importedMcpServers = mergeMcpServers(importedMcpServers, parsedMcp);
     }
   }
 
@@ -537,9 +582,14 @@ export function analyzeImportedFiles(
     definitions.push(parsedDef);
   }
 
-  if (definitions.length === 0 && !snapshotJson && !rootWorkflowMd) {
+  if (
+    definitions.length === 0 &&
+    !snapshotJson &&
+    !rootWorkflowMd &&
+    importedMcpServers.length === 0
+  ) {
     throw new Error(
-      'No supported markdown definitions (.md), pipeline.json, or WORKFLOW.md files were found.',
+      'No supported markdown definitions (.md), pipeline.json, WORKFLOW.md, or MCP config files were found.',
     );
   }
 
@@ -547,7 +597,12 @@ export function analyzeImportedFiles(
   let detectedHarness: WorkflowHarness;
   if (snapshotJson?.workflow?.targetHarness === 'github-claude' || snapshotJson?.workflow?.targetHarness === 'opencode') {
     detectedHarness = snapshotJson.workflow.targetHarness;
-  } else if (snapshotJson?.targetHarness === 'claude' || snapshotJson?.targetHarness === 'copilot') {
+  } else if (
+    snapshotJson?.targetHarness === 'claude' ||
+    snapshotJson?.targetHarness === 'copilot' ||
+    snapshotJson?.targetHarness === 'claude-code' ||
+    snapshotJson?.targetHarness === 'github-copilot'
+  ) {
     detectedHarness = 'github-claude';
   } else if (snapshotJson?.targetHarness === 'opencode') {
     detectedHarness = 'opencode';
@@ -564,6 +619,7 @@ export function analyzeImportedFiles(
       sourceLabel,
       detectedHarness,
       definitions,
+      mcpServers: importedMcpServers.length > 0 ? importedMcpServers : undefined,
       workflow: {
         ...snapshotJson.workflow,
         targetHarness: detectedHarness,
@@ -675,10 +731,14 @@ export function analyzeImportedFiles(
       : undefined;
 
   return {
-    sourceKind,
+    sourceKind:
+      definitions.length === 0 && !rootWorkflowMd && importedMcpServers.length > 0
+        ? 'mcp-config'
+        : sourceKind,
     sourceLabel,
     detectedHarness,
     definitions,
+    mcpServers: importedMcpServers.length > 0 ? importedMcpServers : undefined,
     workflow,
     stations,
     edges,
@@ -824,8 +884,22 @@ export function buildPipelineStateFromImport(
   bundle: ParsedImportBundle,
   baseDefinitions: MarkdownDefinition[],
   targetHarness: WorkflowHarness = bundle.detectedHarness,
+  baseMcpServers: McpServerConfig[] = [],
 ): PipelineState {
   const mergedDefinitions = mergeImportedDefinitions(baseDefinitions, bundle.definitions);
+  const incomingMcp = bundle.mcpServers || [];
+  const mergedMcpServers = mergeMcpServers(baseMcpServers, incomingMcp);
+
+  const importedMcpIds =
+    Array.isArray(bundle.workflow?.mcpServerIds) && bundle.workflow.mcpServerIds.length > 0
+      ? bundle.workflow.mcpServerIds
+      : incomingMcp
+          .map((inc) =>
+            mergedMcpServers.find(
+              (s) => s.id === inc.id || s.key.toLowerCase() === inc.key.toLowerCase(),
+            )?.id,
+          )
+          .filter((id): id is string => Boolean(id));
 
   const title =
     bundle.workflow?.title?.trim() ||
@@ -845,6 +919,7 @@ export function buildPipelineStateFromImport(
     globalSkillIds: Array.isArray(bundle.workflow?.globalSkillIds)
       ? bundle.workflow.globalSkillIds
       : [],
+    mcpServerIds: importedMcpIds,
     workflowTemplateId: bundle.workflow?.workflowTemplateId ?? null,
     executionNotes: bundle.workflow?.executionNotes ?? '',
     inlineDefinitions: Boolean(bundle.workflow?.inlineDefinitions),
@@ -856,6 +931,7 @@ export function buildPipelineStateFromImport(
   return {
     workflow,
     definitions: mergedDefinitions,
+    mcpServers: mergedMcpServers,
     stations: bundle.stations ? bundle.stations.map((s) => ({ ...s })) : [],
     edges: bundle.edges ? bundle.edges.map((e) => ({ ...e })) : [],
   };

@@ -9,6 +9,7 @@ import { ExportModal } from './components/ExportModal';
 import { ImportModal, type ImportCommitMode } from './components/ImportModal';
 import { NewWorkflowModal, type CreateWorkflowInput } from './components/NewWorkflowModal';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
+import { McpServerModal } from './components/McpServerModal';
 import { LibraryManagerView } from './components/LibraryManagerView';
 import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
 import { TemplatesView } from './components/TemplatesView';
@@ -23,11 +24,19 @@ import type {
   DefinitionKind,
   ExportHarnessPreset,
   MarkdownDefinition,
+  McpServerConfig,
   PipelineEdge,
   PipelineState,
   WorkflowConfig,
   WorkflowHarness,
 } from './types/pipeline';
+import {
+  checkMcpServerHarnessCompatibility,
+  mergeMcpServers,
+  normalizeMcpServer,
+  STARTER_MCP_SERVERS,
+  type McpConfigTarget,
+} from './utils/mcpConfig';
 import {
   extractTagsFromMeta,
   normalizeTags,
@@ -116,7 +125,7 @@ function loadInitialHarness(): ExportHarnessPreset {
   } catch {
     // ignore storage errors
   }
-  return 'generic';
+  return 'opencode';
 }
 
 function loadInitialTheme(): 'light' | 'dark' {
@@ -177,14 +186,24 @@ function normalizeLoadedState(parsed: PipelineState): PipelineState {
   const targetHarness: WorkflowHarness =
     parsed.workflow.targetHarness === 'github-claude' ? 'github-claude' : 'opencode';
 
+  const normalizedMcpServers = Array.isArray(parsed.mcpServers)
+    ? parsed.mcpServers.map(normalizeMcpServer)
+    : STARTER_MCP_SERVERS.map((s) => normalizeMcpServer(s));
+  const validMcpIds = new Set(normalizedMcpServers.map((s) => s.id));
+  const normalizedMcpServerIds = Array.isArray(parsed.workflow.mcpServerIds)
+    ? parsed.workflow.mcpServerIds.filter((id) => validMcpIds.has(id))
+    : [];
+
   return {
     ...parsed,
     workflow: {
       ...parsed.workflow,
       targetHarness,
+      mcpServerIds: normalizedMcpServerIds,
       variables: Array.isArray(parsed.workflow.variables) ? parsed.workflow.variables : [],
     },
     definitions,
+    mcpServers: normalizedMcpServers,
   };
 }
 
@@ -266,6 +285,11 @@ export default function App() {
     definition: MarkdownDefinition | null;
     defaultKind: DefinitionKind;
   }>({ open: false, definition: null, defaultKind: 'station' });
+  const [mcpModalState, setMcpModalState] = useState<{
+    open: boolean;
+    server: McpServerConfig | null;
+    initialTab?: McpConfigTarget;
+  }>({ open: false, server: null });
   const [newWorkflowModal, setNewWorkflowModal] = useState<{
     open: boolean;
     initialHarness: WorkflowHarness;
@@ -508,7 +532,7 @@ export default function App() {
   // Scoped Editor & History keyboard shortcuts (ignored when typing or inside modals)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (exportOpen || importOpen || modalState.open || newWorkflowModal.open) return;
+      if (exportOpen || importOpen || modalState.open || mcpModalState.open || newWorkflowModal.open) return;
 
       const isMod = e.metaKey || e.ctrlKey;
       const key = e.key.toLowerCase();
@@ -651,6 +675,7 @@ export default function App() {
     exportOpen,
     importOpen,
     modalState.open,
+    mcpModalState.open,
     newWorkflowModal.open,
     selectedEdgeId,
     selectedStationId,
@@ -774,6 +799,104 @@ export default function App() {
     );
     setModalState({ open: false, definition: null, defaultKind: 'station' });
     showNotice('Deleted markdown definition from library');
+  };
+
+  const handleSaveMcpServer = (
+    server: McpServerConfig,
+    isNew: boolean,
+    assignToWorkflow: boolean,
+  ) => {
+    commitState(
+      (prev) => {
+        const currentServers = prev.mcpServers || [];
+        const nextServers = isNew
+          ? [server, ...currentServers]
+          : currentServers.map((s) => (s.id === server.id ? server : s));
+        const currentAssigned = prev.workflow.mcpServerIds || [];
+        const nextAssigned = assignToWorkflow
+          ? currentAssigned.includes(server.id)
+            ? currentAssigned
+            : [...currentAssigned, server.id]
+          : currentAssigned.filter((id) => id !== server.id);
+
+        return {
+          ...prev,
+          mcpServers: nextServers,
+          workflow: {
+            ...prev.workflow,
+            mcpServerIds: nextAssigned,
+          },
+        };
+      },
+      isNew ? `Add MCP server ${server.name}` : `Edit MCP server ${server.name}`,
+    );
+    setMcpModalState({ open: false, server: null });
+    showNotice(
+      isNew
+        ? `Added MCP server ${server.name}${assignToWorkflow ? ' and assigned to workflow' : ''}`
+        : `Updated MCP server ${server.name}`,
+    );
+  };
+
+  const handleDeleteMcpServer = (serverId: string) => {
+    const target = (state.mcpServers || []).find((s) => s.id === serverId);
+    commitState(
+      (prev) => ({
+        ...prev,
+        mcpServers: (prev.mcpServers || []).filter((s) => s.id !== serverId),
+        workflow: {
+          ...prev.workflow,
+          mcpServerIds: (prev.workflow.mcpServerIds || []).filter((id) => id !== serverId),
+        },
+      }),
+      target ? `Delete MCP server ${target.name}` : 'Delete MCP server',
+    );
+    setMcpModalState({ open: false, server: null });
+    if (target) {
+      showNotice(`Deleted MCP server ${target.name}`);
+    }
+  };
+
+  const handleToggleWorkflowMcp = (serverId: string) => {
+    const target = (state.mcpServers || []).find((s) => s.id === serverId);
+    const currentlyAssigned = (state.workflow.mcpServerIds || []).includes(serverId);
+    if (!currentlyAssigned && target) {
+      const compat = checkMcpServerHarnessCompatibility(target, activeWorkflowHarness);
+      if (!compat.supported) {
+        const preferredTab: McpConfigTarget =
+          activeWorkflowHarness === 'opencode' ? 'opencode' : 'github';
+        showNotice(
+          `"${target.name}" has no ${getWorkflowHarnessLabel(activeWorkflowHarness)} MCP JSON config — add it before assigning.`,
+        );
+        setMcpModalState({ open: true, server: target, initialTab: preferredTab });
+        return;
+      }
+    }
+    commitState(
+      (prev) => {
+        const current = prev.workflow.mcpServerIds || [];
+        const next = current.includes(serverId)
+          ? current.filter((id) => id !== serverId)
+          : [...current, serverId];
+        return {
+          ...prev,
+          workflow: {
+            ...prev.workflow,
+            mcpServerIds: next,
+          },
+        };
+      },
+      currentlyAssigned
+        ? `Remove MCP ${target?.name || 'server'}`
+        : `Assign MCP ${target?.name || 'server'}`,
+    );
+    if (target) {
+      showNotice(
+        currentlyAssigned
+          ? `Removed MCP server ${target.name} from workflow`
+          : `Assigned MCP server ${target.name} to workflow`,
+      );
+    }
   };
 
   // Pointer-based touch drag-and-drop so mobile/tablet users can drag skills/agents onto stations
@@ -1195,9 +1318,24 @@ export default function App() {
     }, `Switch harness to ${getWorkflowHarnessLabel(nextHarness)}`);
 
     setExportHarness(getDefaultExportHarness(nextHarness));
+    const unsupportedMcpCount = (state.workflow.mcpServerIds || []).filter((id) => {
+      const srv = (state.mcpServers || []).find((s) => s.id === id);
+      return Boolean(srv && !checkMcpServerHarnessCompatibility(srv, nextHarness).supported);
+    }).length;
+
+    const notes: string[] = [];
+    if (removedCount > 0) {
+      notes.push(`${removedCount} incompatible assignment${removedCount === 1 ? '' : 's'} removed`);
+    }
+    if (unsupportedMcpCount > 0) {
+      notes.push(
+        `${unsupportedMcpCount} assigned MCP ${unsupportedMcpCount === 1 ? 'server lacks' : 'servers lack'} ${getWorkflowHarnessLabel(nextHarness)} config`,
+      );
+    }
+
     showNotice(
-      removedCount > 0
-        ? `Switched workflow to ${getWorkflowHarnessLabel(nextHarness)} (${removedCount} incompatible assignment${removedCount === 1 ? '' : 's'} removed)`
+      notes.length > 0
+        ? `Switched workflow to ${getWorkflowHarnessLabel(nextHarness)} (${notes.join('; ')})`
         : `Switched workflow target to ${getWorkflowHarnessLabel(nextHarness)}`,
     );
   };
@@ -1227,11 +1365,13 @@ export default function App() {
           targetHarness: input.targetHarness,
           globalAgentIds: [],
           globalSkillIds: [],
+          mcpServerIds: [],
           workflowTemplateId: null,
           inlineDefinitions: false,
           variables: [],
         },
         definitions: mergedDefinitions,
+        mcpServers: mergeMcpServers(STARTER_MCP_SERVERS, state.mcpServers || []),
         stations: [],
         edges: [],
       };
@@ -1250,6 +1390,7 @@ export default function App() {
           targetHarness: input.targetHarness,
         },
         definitions: [...customDefs, ...built.definitions],
+        mcpServers: mergeMcpServers(built.mcpServers || STARTER_MCP_SERVERS, state.mcpServers || []),
       };
     }
 
@@ -1385,6 +1526,7 @@ export default function App() {
         return {
           ...next,
           definitions: [...customDefs, ...next.definitions],
+          mcpServers: mergeMcpServers(next.mcpServers || STARTER_MCP_SERVERS, prev.mcpServers || []),
         };
       },
       `Load ${preset.name} (${getWorkflowHarnessLabel(targetHarness)})`,
@@ -1454,22 +1596,50 @@ export default function App() {
     }
 
     if (mode === 'merge-library') {
+      const incomingMcp = bundle.mcpServers || [];
       commitState(
-        (prev) => ({
-          ...prev,
-          definitions: mergeImportedDefinitions(prev.definitions, bundle.definitions),
-        }),
-        `Import ${bundle.definitions.length} markdown file(s)`,
+        (prev) => {
+          const nextDefs = mergeImportedDefinitions(prev.definitions, bundle.definitions);
+          const nextMcp = mergeMcpServers(prev.mcpServers || [], incomingMcp);
+          const importedMcpIds = incomingMcp
+            .map(
+              (inc) =>
+                nextMcp.find(
+                  (s) => s.id === inc.id || s.key.toLowerCase() === inc.key.toLowerCase(),
+                )?.id,
+            )
+            .filter((id): id is string => Boolean(id));
+          const mergedAssignedIds = Array.from(
+            new Set([...(prev.workflow.mcpServerIds || []), ...importedMcpIds]),
+          );
+          return {
+            ...prev,
+            definitions: nextDefs,
+            mcpServers: nextMcp,
+            workflow: {
+              ...prev.workflow,
+              mcpServerIds: mergedAssignedIds,
+            },
+          };
+        },
+        `Import ${bundle.definitions.length + incomingMcp.length} item(s)`,
       );
-      showNotice(
-        `Imported ${bundle.definitions.length} definition(s) into your library`,
-      );
+      const parts = [
+        bundle.definitions.length > 0 ? `${bundle.definitions.length} definition(s)` : null,
+        incomingMcp.length > 0 ? `${incomingMcp.length} MCP server(s)` : null,
+      ].filter(Boolean);
+      showNotice(`Imported ${parts.join(' and ')} into your active workflow`);
       return;
     }
 
     // Add as new workflow in local workspace (preserving existing workflows)
     const builtState = normalizeLoadedState(
-      buildPipelineStateFromImport(bundle, state.definitions, targetHarness),
+      buildPipelineStateFromImport(
+        bundle,
+        state.definitions,
+        targetHarness,
+        state.mcpServers || [],
+      ),
     );
     const { workspace: updatedWs } = addWorkflowToWorkspace(
       upsertActiveWorkflowState(workspace, state),
@@ -1524,6 +1694,15 @@ export default function App() {
       return;
     }
 
+    if (diagnostic.target.kind === 'mcp') {
+      const { serverId, preferredTab } = diagnostic.target;
+      const srv = (state.mcpServers || []).find((s) => s.id === serverId);
+      if (srv) {
+        setMcpModalState({ open: true, server: srv, initialTab: preferredTab });
+      }
+      return;
+    }
+
     setActiveView('editor');
     setSelectedStationId(null);
     setSelectedEdgeId(null);
@@ -1536,6 +1715,8 @@ export default function App() {
     () =>
       buildPaletteCommands({
         definitions: state.definitions,
+        mcpServers: state.mcpServers || [],
+        workflowMcpServerIds: state.workflow.mcpServerIds || [],
         targetHarness: activeWorkflowHarness,
         selectedStation,
         workflows: workspace.workflows,
@@ -1551,6 +1732,8 @@ export default function App() {
       }),
     [
       state.definitions,
+      state.mcpServers,
+      state.workflow.mcpServerIds,
       activeWorkflowHarness,
       selectedStation,
       workspace.workflows,
@@ -1586,6 +1769,12 @@ export default function App() {
         setActiveView('editor');
         break;
       }
+      case 'toggle-workflow-mcp':
+        handleToggleWorkflowMcp(action.serverId);
+        break;
+      case 'create-mcp-server':
+        setMcpModalState({ open: true, server: null });
+        break;
       case 'switch-workflow':
         handleSwitchWorkflow(action.workflowId);
         setActiveView('editor');
@@ -1666,6 +1855,8 @@ export default function App() {
             <div className="hidden xl:flex h-full shrink-0">
               <LibrarySidebar
                 definitions={state.definitions}
+                mcpServers={state.mcpServers || []}
+                workflowMcpServerIds={state.workflow.mcpServerIds || []}
                 targetHarness={activeWorkflowHarness}
                 globalAgentIds={state.workflow.globalAgentIds}
                 globalSkillIds={state.workflow.globalSkillIds}
@@ -1684,6 +1875,9 @@ export default function App() {
                 }
                 onAddStationToCanvas={(def) => handleAddStationToCanvas(def)}
                 onToggleGlobalAssignment={handleToggleGlobalAssignment}
+                onCreateMcpServer={() => setMcpModalState({ open: true, server: null })}
+                onEditMcpServer={(server) => setMcpModalState({ open: true, server })}
+                onToggleWorkflowMcpServer={handleToggleWorkflowMcp}
                 onDragStartDefinition={setDraggingDefinition}
                 onDragEndDefinition={() => setDraggingDefinition(null)}
                 onStartTouchDrag={handleStartTouchDrag}
@@ -1696,8 +1890,10 @@ export default function App() {
               workflowTitle={state.workflow.title}
               targetHarness={activeWorkflowHarness}
               definitions={state.definitions}
+              mcpServers={state.mcpServers || []}
               globalAgentIds={state.workflow.globalAgentIds}
               globalSkillIds={state.workflow.globalSkillIds}
+              workflowMcpServerIds={state.workflow.mcpServerIds || []}
               workflowTemplateId={state.workflow.workflowTemplateId}
               workflows={workspace.workflows}
               activeWorkflowId={workspace.activeWorkflowId}
@@ -1706,6 +1902,8 @@ export default function App() {
               onDragEndDefinition={() => setDraggingDefinition(null)}
               onAssignGlobal={handleAssignGlobal}
               onRemoveGlobal={handleRemoveGlobal}
+              onToggleWorkflowMcp={handleToggleWorkflowMcp}
+              onCreateMcpServer={() => setMcpModalState({ open: true, server: null })}
               onOpenCommandPalette={() => setCommandPaletteOpen(true)}
               onSelectWorkflowSettings={() => {
                 setSelectedStationId(null);
@@ -1801,6 +1999,7 @@ export default function App() {
                 stations={state.stations}
                 edges={state.edges}
                 definitions={state.definitions}
+                mcpServers={state.mcpServers || []}
                 selectedStationId={selectedStationId}
                 selectedEdgeId={selectedEdgeId}
                 generatedMarkdown={generatedMarkdown}
@@ -1822,6 +2021,9 @@ export default function App() {
                 onEditDefinition={(definition) =>
                   setModalState({ open: true, definition, defaultKind: definition.kind })
                 }
+                onToggleWorkflowMcp={handleToggleWorkflowMcp}
+                onCreateMcpServer={() => setMcpModalState({ open: true, server: null })}
+                onEditMcpServer={(server) => setMcpModalState({ open: true, server })}
                 onCollapseSidebar={() => setPanelLayout((prev) => ({ ...prev, right: false }))}
               />
             </div>
@@ -1840,6 +2042,8 @@ export default function App() {
                 >
                   <LibrarySidebar
                     definitions={state.definitions}
+                    mcpServers={state.mcpServers || []}
+                    workflowMcpServerIds={state.workflow.mcpServerIds || []}
                     targetHarness={activeWorkflowHarness}
                     globalAgentIds={state.workflow.globalAgentIds}
                     globalSkillIds={state.workflow.globalSkillIds}
@@ -1863,6 +2067,15 @@ export default function App() {
                       setActiveDrawer(null);
                     }}
                     onToggleGlobalAssignment={handleToggleGlobalAssignment}
+                    onCreateMcpServer={() => {
+                      setActiveDrawer(null);
+                      setMcpModalState({ open: true, server: null });
+                    }}
+                    onEditMcpServer={(server) => {
+                      setActiveDrawer(null);
+                      setMcpModalState({ open: true, server });
+                    }}
+                    onToggleWorkflowMcpServer={handleToggleWorkflowMcp}
                     onDragStartDefinition={setDraggingDefinition}
                     onDragEndDefinition={() => setDraggingDefinition(null)}
                     onStartTouchDrag={handleStartTouchDrag}
@@ -1880,6 +2093,7 @@ export default function App() {
                     stations={state.stations}
                     edges={state.edges}
                     definitions={state.definitions}
+                    mcpServers={state.mcpServers || []}
                     selectedStationId={selectedStationId}
                     selectedEdgeId={selectedEdgeId}
                     generatedMarkdown={generatedMarkdown}
@@ -1911,6 +2125,15 @@ export default function App() {
                       setActiveDrawer(null);
                       setModalState({ open: true, definition, defaultKind: definition.kind });
                     }}
+                    onToggleWorkflowMcp={handleToggleWorkflowMcp}
+                    onCreateMcpServer={() => {
+                      setActiveDrawer(null);
+                      setMcpModalState({ open: true, server: null });
+                    }}
+                    onEditMcpServer={(server) => {
+                      setActiveDrawer(null);
+                      setMcpModalState({ open: true, server });
+                    }}
                     onCloseDrawer={() => setActiveDrawer(null)}
                   />
                 </div>
@@ -1938,6 +2161,8 @@ export default function App() {
       {activeView === 'library' && (
         <LibraryManagerView
           definitions={state.definitions}
+          mcpServers={state.mcpServers || []}
+          workflowMcpServerIds={state.workflow.mcpServerIds || []}
           activeWorkflowHarness={activeWorkflowHarness}
           onUploadFiles={handleUploadFiles}
           onCreateNew={(inferredKind) =>
@@ -1947,6 +2172,10 @@ export default function App() {
             setModalState({ open: true, definition, defaultKind: definition.kind })
           }
           onDeleteDefinition={handleDeleteDefinition}
+          onCreateMcpServer={() => setMcpModalState({ open: true, server: null })}
+          onEditMcpServer={(server) => setMcpModalState({ open: true, server })}
+          onDeleteMcpServer={handleDeleteMcpServer}
+          onToggleWorkflowMcp={handleToggleWorkflowMcp}
         />
       )}
 
@@ -1998,6 +2227,24 @@ export default function App() {
         />
       )}
 
+      {/* MCP Server Configuration Modal */}
+      {mcpModalState.open && (
+        <McpServerModal
+          initialServer={mcpModalState.server}
+          initialTab={mcpModalState.initialTab}
+          activeWorkflowHarness={activeWorkflowHarness}
+          existingServers={state.mcpServers || []}
+          initiallyAssignedToWorkflow={
+            mcpModalState.server
+              ? (state.workflow.mcpServerIds || []).includes(mcpModalState.server.id)
+              : true
+          }
+          onSave={handleSaveMcpServer}
+          onDelete={handleDeleteMcpServer}
+          onClose={() => setMcpModalState({ open: false, server: null })}
+        />
+      )}
+
       {/* Export Bundle Modal */}
       {exportOpen && (
         <ExportModal
@@ -2012,6 +2259,13 @@ export default function App() {
             setExportOpen(false);
             if (def) {
               setModalState({ open: true, definition: def, defaultKind: def.kind });
+            }
+          }}
+          onReviewMcpServer={(serverId, preferredTab) => {
+            const srv = (state.mcpServers || []).find((s) => s.id === serverId);
+            setExportOpen(false);
+            if (srv) {
+              setMcpModalState({ open: true, server: srv, initialTab: preferredTab });
             }
           }}
           onClose={() => setExportOpen(false)}

@@ -3,6 +3,7 @@ import type {
   ExportFileEntry,
   ExportHarnessPreset,
   MarkdownDefinition,
+  McpServerConfig,
   PipelineEdge,
   PipelineState,
 } from '../types/pipeline';
@@ -12,6 +13,12 @@ import {
   resolveDefinitionExportPath,
 } from './harnessPresets';
 import { slugify } from './markdownParser';
+import {
+  buildMcpExportFiles,
+  evaluateMcpServer,
+  getMcpConfigPathsForHarness,
+  summarizeMcpServerTarget,
+} from './mcpConfig';
 import { substituteVariables } from './workflowVariables';
 
 export interface TopologyResult {
@@ -229,6 +236,12 @@ export function generateWorkflowMarkdown(
   const globalSkills = state.workflow.globalSkillIds
     .map((id) => defMap.get(id))
     .filter((d): d is MarkdownDefinition => Boolean(d));
+  const mcpServerMap = new Map<string, McpServerConfig>(
+    (state.mcpServers || []).map((s) => [s.id, s]),
+  );
+  const assignedMcpServers = (state.workflow.mcpServerIds || [])
+    .map((id) => mcpServerMap.get(id))
+    .filter((s): s is McpServerConfig => Boolean(s));
   const baseWorkflowTemplate = state.workflow.workflowTemplateId
     ? defMap.get(state.workflow.workflowTemplateId)
     : undefined;
@@ -266,6 +279,12 @@ export function generateWorkflowMarkdown(
       lines.push(`  - ${relativeDefinitionPath(skill, harness)}`);
     }
   }
+  if (assignedMcpServers.length > 0) {
+    lines.push('mcp_servers:');
+    for (const server of assignedMcpServers) {
+      lines.push(`  - ${server.key}`);
+    }
+  }
   lines.push('---');
   lines.push('');
 
@@ -300,8 +319,12 @@ export function generateWorkflowMarkdown(
   // Global Workflow Scope
   lines.push('## Workflow-Wide Assignments');
   lines.push('');
-  if (globalAgents.length === 0 && globalSkills.length === 0) {
-    lines.push('No global agents or skills are assigned to the entire workflow. Execution follows each station’s local assignments.');
+  if (
+    globalAgents.length === 0 &&
+    globalSkills.length === 0 &&
+    assignedMcpServers.length === 0
+  ) {
+    lines.push('No global agents, skills, or MCP servers are assigned to the entire workflow. Execution follows each station’s local assignments.');
     lines.push('');
   } else {
     if (globalAgents.length > 0) {
@@ -318,6 +341,32 @@ export function generateWorkflowMarkdown(
       lines.push('');
       for (const skill of globalSkills) {
         lines.push(`- **${skill.name}** (\`${relativeDefinitionPath(skill, harness)}\`) — ${skill.description}`);
+      }
+      lines.push('');
+    }
+
+    if (assignedMcpServers.length > 0) {
+      const configPaths = getMcpConfigPathsForHarness(harness, true)
+        .map((p) => `\`${p}\``)
+        .join(', ');
+      lines.push('### MCP Servers');
+      lines.push('');
+      lines.push(`Local MCP configuration exported to ${configPaths}.`);
+      lines.push('');
+      for (const server of assignedMcpServers) {
+        const evalRes = evaluateMcpServer(server);
+        const targetLabel =
+          evalRes.supportsOpenCode && evalRes.supportsGithub
+            ? 'OpenCode & GitHub Copilot'
+            : evalRes.supportsOpenCode
+              ? 'OpenCode only'
+              : evalRes.supportsGithub
+                ? 'GitHub Copilot only'
+                : 'Unconfigured';
+        const target = summarizeMcpServerTarget(server);
+        lines.push(
+          `- **${server.name}** (\`${server.key}\`, ${targetLabel}) — \`${target}\`${server.description ? ` — ${server.description}` : ''}`,
+        );
       }
       lines.push('');
     }
@@ -577,9 +626,15 @@ export function collectReferencedDefinitions(state: PipelineState): MarkdownDefi
   return state.definitions.filter((def) => usedIds.has(def.id));
 }
 
+export function collectAssignedMcpServers(state: PipelineState): McpServerConfig[] {
+  const assignedIds = new Set(state.workflow.mcpServerIds || []);
+  return (state.mcpServers || []).filter((s) => assignedIds.has(s.id));
+}
+
 export interface ExportBundleOptions {
   includeUnusedLibrary?: boolean;
   includePipelineJson?: boolean;
+  includeBothCopilotAndOpenCodeMcp?: boolean;
   harness?: ExportHarnessPreset;
 }
 
@@ -590,6 +645,7 @@ export function buildExportManifest(
   const {
     includeUnusedLibrary = false,
     includePipelineJson = true,
+    includeBothCopilotAndOpenCodeMcp = true,
     harness = 'generic',
   } = options;
   const entries: ExportFileEntry[] = [];
@@ -628,6 +684,20 @@ export function buildExportManifest(
     });
   }
 
+  // Emit local MCP configuration files (opencode.json, .vscode/mcp.json, .mcp.json)
+  const mcpServersToExport = includeUnusedLibrary
+    ? state.mcpServers || []
+    : collectAssignedMcpServers(state);
+  const mcpConfigFiles = buildMcpExportFiles(mcpServersToExport, harness, {
+    includeBothCopilotAndOpenCode: includeBothCopilotAndOpenCodeMcp,
+  });
+  for (const mcpFile of mcpConfigFiles) {
+    if (!usedPaths.has(mcpFile.path)) {
+      usedPaths.add(mcpFile.path);
+      entries.push(mcpFile);
+    }
+  }
+
   if (includePipelineJson) {
     const snapshot = JSON.stringify(
       {
@@ -636,6 +706,7 @@ export function buildExportManifest(
         workflow: state.workflow,
         stations: state.stations,
         edges: state.edges,
+        mcpServers: mcpServersToExport,
         definitions: sortedDefs.map((d) => ({
           id: d.id,
           kind: d.kind,

@@ -1,9 +1,14 @@
 import type {
   CanvasStation,
   MarkdownDefinition,
+  McpServerConfig,
   WorkflowHarness,
 } from '../types/pipeline';
 import { isDefinitionCompatibleWithHarness } from './frontmatterValidator';
+import {
+  checkMcpServerHarnessCompatibility,
+  evaluateMcpServer,
+} from './mcpConfig';
 import type { SavedWorkflowRecord } from './workspaceStore';
 
 export type CommandGroup =
@@ -16,6 +21,8 @@ export type CommandGroup =
 export type CommandAction =
   | { type: 'place-station'; definitionId: string }
   | { type: 'toggle-station-def'; stationId: string; definitionId: string; kind: 'agent' | 'skill'; assigned: boolean }
+  | { type: 'toggle-workflow-mcp'; serverId: string; assigned: boolean }
+  | { type: 'create-mcp-server' }
   | { type: 'switch-workflow'; workflowId: string }
   | { type: 'new-workflow' }
   | { type: 'open-import' }
@@ -43,6 +50,8 @@ export interface PaletteCommand {
 
 export interface BuildCommandsInput {
   definitions: MarkdownDefinition[];
+  mcpServers?: McpServerConfig[];
+  workflowMcpServerIds?: string[];
   targetHarness: WorkflowHarness;
   selectedStation: CanvasStation | null;
   workflows: SavedWorkflowRecord[];
@@ -79,6 +88,8 @@ export const COMMAND_GROUP_ORDER: CommandGroup[] = [
 export function buildPaletteCommands(input: BuildCommandsInput): PaletteCommand[] {
   const {
     definitions,
+    mcpServers = [],
+    workflowMcpServerIds = [],
     targetHarness,
     selectedStation,
     workflows,
@@ -278,6 +289,56 @@ export function buildPaletteCommands(input: BuildCommandsInput): PaletteCommand[
       keywords: ['create', 'new', 'skill', 'markdown'],
       action: { type: 'create-definition', kind: 'skill' },
     },
+    {
+      id: 'ws-create-mcp',
+      group: 'workspace',
+      label: 'Add MCP server JSON configuration...',
+      subtitle: 'Add raw OpenCode and/or GitHub Copilot MCP server JSON',
+      keywords: ['mcp', 'server', 'add', 'create', 'json', 'opencode', 'copilot', 'github'],
+      action: { type: 'create-mcp-server' },
+    },
+    ...mcpServers
+      .filter((server) => {
+        const assigned = workflowMcpServerIds.includes(server.id);
+        const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
+        // Allow removing an already-assigned server even if incompatible, or assigning compatible ones
+        return assigned || compat.supported;
+      })
+      .map((server) => {
+        const assigned = workflowMcpServerIds.includes(server.id);
+        const evalRes = evaluateMcpServer(server);
+        const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
+        const targets = [
+          evalRes.supportsOpenCode ? 'OpenCode' : null,
+          evalRes.supportsGithub ? 'GitHub' : null,
+        ]
+          .filter(Boolean)
+          .join(' & ');
+        return {
+          id: `ws-mcp-toggle-${server.id}`,
+          group: 'workspace' as const,
+          label: assigned
+            ? `Remove MCP server from workflow: ${server.name}`
+            : `Assign MCP server to workflow: ${server.name}`,
+          subtitle: !compat.supported
+            ? `Warning: missing ${targetHarness === 'opencode' ? 'OpenCode' : 'GitHub'} config · ${server.key}`
+            : `MCP (${targets || 'JSON'}) · ${server.key}`,
+          keywords: [
+            'mcp',
+            'server',
+            server.name,
+            server.key,
+            targets,
+            assigned ? 'remove detach' : 'assign attach add',
+            ...(server.tags || []),
+          ],
+          action: {
+            type: 'toggle-workflow-mcp' as const,
+            serverId: server.id,
+            assigned,
+          },
+        };
+      }),
     {
       id: 'ws-view-editor',
       group: 'workspace',

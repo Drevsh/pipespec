@@ -45,6 +45,29 @@ export interface WorkflowVariable {
   description?: string;
 }
 
+export type McpTransportType = 'stdio' | 'http';
+
+export interface McpServerConfig {
+  id: string;
+  key: string;
+  name: string;
+  description: string;
+  /** Raw JSON object definition inserted under `mcp.servers[key]` in `opencode.json`. */
+  opencodeJson?: string;
+  /** Raw JSON object definition inserted under `servers[key]` in `.vscode/mcp.json`. */
+  githubJson?: string;
+  tags?: string[];
+  /** Legacy structured fields kept optional for backward-compatible localStorage / pipeline.json migration. */
+  transport?: McpTransportType;
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
+  oauth?: boolean;
+  disabled?: boolean;
+}
+
 export interface WorkflowConfig {
   title: string;
   slug: string;
@@ -53,6 +76,7 @@ export interface WorkflowConfig {
   targetHarness: WorkflowHarness;
   globalAgentIds: string[];
   globalSkillIds: string[];
+  mcpServerIds?: string[];
   workflowTemplateId: string | null;
   inlineDefinitions: boolean;
   variables?: WorkflowVariable[];
@@ -61,6 +85,7 @@ export interface WorkflowConfig {
 export interface PipelineState {
   workflow: WorkflowConfig;
   definitions: MarkdownDefinition[];
+  mcpServers?: McpServerConfig[];
   stations: CanvasStation[];
   edges: PipelineEdge[];
 }

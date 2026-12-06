@@ -10,8 +10,10 @@ import {
   ExternalLink,
   Link2,
   PanelRightClose,
+  Pencil,
   Plus,
   RotateCcw,
+  Server,
   ShieldCheck,
   Trash2,
   X,
@@ -20,11 +22,17 @@ import type {
   CanvasStation,
   EdgeConditionType,
   MarkdownDefinition,
+  McpServerConfig,
   PipelineEdge,
   WorkflowConfig,
   WorkflowHarness,
   WorkflowVariable,
 } from '../types/pipeline';
+import {
+  checkMcpServerHarnessCompatibility,
+  evaluateMcpServer,
+  summarizeMcpServerTarget,
+} from '../utils/mcpConfig';
 import type { StationArtifactContract } from '../utils/artifactContracts';
 import {
   getWorkflowHarnessLabel,
@@ -40,6 +48,7 @@ interface InspectorPanelProps {
   stations: CanvasStation[];
   edges: PipelineEdge[];
   definitions: MarkdownDefinition[];
+  mcpServers?: McpServerConfig[];
   selectedStationId: string | null;
   selectedEdgeId: string | null;
   generatedMarkdown: string;
@@ -56,6 +65,9 @@ interface InspectorPanelProps {
   onUpdateEdge: (edgeId: string, patch: Partial<PipelineEdge>) => void;
   onDeleteEdge: (edgeId: string) => void;
   onEditDefinition: (def: MarkdownDefinition) => void;
+  onToggleWorkflowMcp?: (serverId: string) => void;
+  onCreateMcpServer?: () => void;
+  onEditMcpServer?: (server: McpServerConfig) => void;
   onCollapseSidebar?: () => void;
   onCloseDrawer?: () => void;
 }
@@ -67,6 +79,7 @@ export function InspectorPanel({
   stations,
   edges,
   definitions,
+  mcpServers = [],
   selectedStationId,
   selectedEdgeId,
   generatedMarkdown,
@@ -83,6 +96,9 @@ export function InspectorPanel({
   onUpdateEdge,
   onDeleteEdge,
   onEditDefinition,
+  onToggleWorkflowMcp,
+  onCreateMcpServer,
+  onEditMcpServer,
   onCollapseSidebar,
   onCloseDrawer,
 }: InspectorPanelProps) {
@@ -1265,6 +1281,144 @@ export function InspectorPanel({
                     </span>
                   </label>
                 ))}
+              </div>
+            )}
+          </div>
+
+          {/* Workflow MCP Servers */}
+          <div
+            data-testid="workflow-mcp-section"
+            className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <Server className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                Workflow MCP Servers
+              </h4>
+              {onCreateMcpServer && (
+                <button
+                  type="button"
+                  data-testid="inspector-add-mcp-button"
+                  onClick={onCreateMcpServer}
+                  className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
+                >
+                  <Plus className="w-3 h-3" aria-hidden="true" />
+                  Add Server
+                </button>
+              )}
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Assigned servers are exported as local{' '}
+              <code className="font-mono">opencode.json</code> and{' '}
+              <code className="font-mono">.vscode/mcp.json</code> configs.
+            </p>
+            {mcpServers.length === 0 ? (
+              <p className="text-xs text-slate-400 dark:text-slate-500">
+                No MCP servers configured yet. Click + Add Server to configure one.
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {mcpServers.map((server) => {
+                  const checked = (workflow.mcpServerIds || []).includes(server.id);
+                  const evalRes = evaluateMcpServer(server);
+                  const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
+                  const unsupportedChecked = checked && !compat.supported;
+                  const unsupportedUnchecked = !checked && !compat.supported;
+                  const targets = [
+                    evalRes.supportsOpenCode ? 'OC' : null,
+                    evalRes.supportsGithub ? 'GH' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+
+                  return (
+                    <div
+                      key={server.id}
+                      className={`p-2 rounded-md border space-y-1.5 ${
+                        unsupportedChecked
+                          ? 'border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25'
+                          : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <label
+                          className={`flex items-start gap-2.5 min-w-0 flex-1 ${
+                            unsupportedUnchecked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={unsupportedUnchecked}
+                            onChange={() => {
+                              if (onToggleWorkflowMcp) {
+                                onToggleWorkflowMcp(server.id);
+                              } else {
+                                const current = workflow.mcpServerIds || [];
+                                const next = current.includes(server.id)
+                                  ? current.filter((id) => id !== server.id)
+                                  : [...current, server.id];
+                                onUpdateWorkflow({ mcpServerIds: next });
+                              }
+                            }}
+                            className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600 disabled:opacity-50"
+                          />
+                          <span className="min-w-0">
+                            <span className="flex items-center gap-1.5">
+                              <span className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                                {server.name}
+                              </span>
+                              <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
+                                {targets || 'none'}
+                              </span>
+                              {(unsupportedChecked || compat.hasSchemaWarnings) && (
+                                <AlertTriangle
+                                  className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </span>
+                            <span
+                              title={summarizeMcpServerTarget(server)}
+                              className="block font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate"
+                            >
+                              {server.key} · {summarizeMcpServerTarget(server)}
+                            </span>
+                          </span>
+                        </label>
+                        {onEditMcpServer && (
+                          <button
+                            type="button"
+                            onClick={() => onEditMcpServer(server)}
+                            aria-label={`Edit MCP server ${server.name}`}
+                            className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded shrink-0"
+                          >
+                            <Pencil className="w-3 h-3" aria-hidden="true" />
+                          </button>
+                        )}
+                      </div>
+
+                      {!compat.supported && (
+                        <div className="pl-6 flex items-center justify-between gap-2 text-[10.5px] text-amber-800 dark:text-amber-300">
+                          <span>
+                            {checked
+                              ? `Missing ${harnessLabel} config — skipped on export`
+                              : `No ${harnessLabel} JSON config`}
+                          </span>
+                          {onEditMcpServer && (
+                            <button
+                              type="button"
+                              onClick={() => onEditMcpServer(server)}
+                              className="font-medium text-blue-700 dark:text-blue-400 hover:underline shrink-0"
+                            >
+                              Configure
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

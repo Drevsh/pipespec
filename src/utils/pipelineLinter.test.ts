@@ -252,5 +252,48 @@ test('lintPipeline allows bounded retry back-edges without cycle errors and flag
   );
 });
 
+test('lintPipeline warns when an assigned MCP server lacks config for the active workflow harness or fails schema checks', () => {
+  const githubWorkflow = createInitialPipelineState('github-claude');
+  const withUnsupportedMcp = {
+    ...githubWorkflow,
+    mcpServers: [
+      ...(githubWorkflow.mcpServers || []),
+      {
+        id: 'mcp-oc-only',
+        key: 'oc-only',
+        name: 'OpenCode Only Server',
+        description: 'Only has opencodeJson',
+        opencodeJson: JSON.stringify({ type: 'local', command: ['uvx', 'demo'] }),
+      },
+      {
+        id: 'mcp-bad-gh-schema',
+        key: 'bad-gh',
+        name: 'Bad GitHub Schema',
+        description: 'Uses OpenCode fields in githubJson',
+        githubJson: JSON.stringify({ type: 'local', command: ['npx', 'demo'] }),
+      },
+    ],
+    workflow: {
+      ...githubWorkflow.workflow,
+      mcpServerIds: ['mcp-oc-only', 'mcp-bad-gh-schema'],
+    },
+  };
+
+  const report = lintPipeline(withUnsupportedMcp);
+  assert.equal(report.errorCount, 0);
+  const mismatch = report.diagnostics.find(
+    (d) => d.code === 'mcp-harness-mismatch' && d.target.kind === 'mcp' && d.target.serverId === 'mcp-oc-only',
+  );
+  assert.ok(mismatch);
+  assert.equal(mismatch.severity, 'warning');
+  assert.equal(mismatch.target.kind === 'mcp' && mismatch.target.preferredTab, 'github');
+
+  const schemaWarn = report.diagnostics.find(
+    (d) => d.code === 'mcp-schema-warning' && d.target.kind === 'mcp' && d.target.serverId === 'mcp-bad-gh-schema',
+  );
+  assert.ok(schemaWarn);
+  assert.equal(schemaWarn.severity, 'warning');
+});
+
 
 
