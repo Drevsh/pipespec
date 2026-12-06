@@ -1,0 +1,45 @@
+export const STATION_CARD_WIDTH = 236;
+export const PORT_OFFSET_Y = 56;
+
+export interface WireDragState {
+  sourceId: string;
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+}
+
+export function buildEdgeGeometry(x1: number, y1: number, x2: number, y2: number): {
+  path: string;
+  labelX: number;
+  labelY: number;
+} {
+  if (x2 >= x1 + 24) {
+    const dx = Math.max((x2 - x1) * 0.45, 52);
+    return {
+      path: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
+      labelX: (x1 + x2) / 2,
+      labelY: (y1 + y2) / 2 - 14,
+    };
+  }
+  const midX = (x1 + x2) / 2;
+  const loopOut = 44;
+
+  // Same-row backward feedback / retry loop: route smoothly underneath both cards
+  if (Math.abs(y2 - y1) < 120) {
+    const underY = Math.max(y1, y2) + 156;
+    return {
+      path: `M ${x1} ${y1} C ${x1 + loopOut} ${y1}, ${x1 + loopOut} ${underY}, ${midX} ${underY} S ${x2 - loopOut} ${y2}, ${x2} ${y2}`,
+      labelX: midX,
+      labelY: underY,
+    };
+  }
+
+  // Tiered wrap-around S-curve between rows so wire never cuts through cards
+  const midY = (y1 + y2) / 2;
+  return {
+    path: `M ${x1} ${y1} C ${x1 + loopOut} ${y1}, ${x1 + loopOut} ${midY}, ${midX} ${midY} S ${x2 - loopOut} ${y2}, ${x2} ${y2}`,
+    labelX: midX,
+    labelY: midY - 12,
+  };
+}

@@ -17,6 +17,7 @@ test('workspaceStore supports adding, switching, duplicating, and deleting workf
   const initial = createInitialPipelineState('opencode');
   let ws = createInitialWorkspace(initial, '2026-12-04T00:00:00.000Z', 'wf-1');
 
+  assert.equal(ws.version, 2);
   assert.equal(ws.workflows.length, 1);
   assert.equal(getActiveWorkflowRecord(ws).id, 'wf-1');
 
@@ -57,7 +58,37 @@ test('workspaceStore supports adding, switching, duplicating, and deleting workf
   assert.notEqual(ws.activeWorkflowId, dup.record.id);
 });
 
-test('workspaceStore serializes and parses full workspace backup JSON round-trip', () => {
+test('workspaceStore shares edited definitions and MCP servers across all workflows automatically', () => {
+  const s1 = createInitialPipelineState('opencode');
+  const s2 = createInitialPipelineState('github-claude');
+  s2.workflow.title = 'Second Pipeline';
+
+  let ws = createInitialWorkspace(s1, '2026-12-04T00:00:00.000Z', 'wf-1');
+  ws = addWorkflowToWorkspace(ws, s2, '2026-12-04T01:00:00.000Z', 'wf-2').workspace;
+
+  // Add a brand-new MCP server while on wf-2
+  const activeState = getActiveWorkflowRecord(ws).state;
+  const newMcp = {
+    id: 'mcp-shared-sync',
+    key: 'shared-sync',
+    name: 'Shared Sync MCP',
+    description: 'Available across every workflow',
+    opencodeJson: JSON.stringify({ type: 'local', command: ['npx', 'shared-sync'] }),
+    githubJson: JSON.stringify({ type: 'stdio', command: 'npx', args: ['shared-sync'] }),
+  };
+  ws = upsertActiveWorkflowState(ws, {
+    ...activeState,
+    mcpServers: [newMcp, ...(activeState.mcpServers || [])],
+  });
+
+  // Switch back to wf-1: wf-1 immediately has the new MCP server in its shared library
+  ws = switchWorkspaceWorkflow(ws, 'wf-1');
+  const wf1State = getActiveWorkflowRecord(ws).state;
+  assert.ok(wf1State.mcpServers?.some((s) => s.id === 'mcp-shared-sync'));
+  assert.equal(wf1State.mcpServers, ws.mcpServers);
+});
+
+test('workspaceStore serializes compact v2 backups and parses round-trip cleanly', () => {
   const s1 = createInitialPipelineState('opencode');
   const s2 = createInitialPipelineState('github-claude');
   s2.workflow.title = 'Second Pipeline';
@@ -66,8 +97,16 @@ test('workspaceStore serializes and parses full workspace backup JSON round-trip
   ws = addWorkflowToWorkspace(ws, s2, '2026-12-04T01:00:00.000Z', 'wf-b').workspace;
 
   const json = serializeWorkspaceBackup(ws);
+  const rawObj = JSON.parse(json);
+  assert.equal(rawObj.version, 2);
+  assert.ok(Array.isArray(rawObj.definitions));
+  assert.ok(Array.isArray(rawObj.mcpServers));
+  // Lean per-workflow records do not duplicate definitions inside each workflow entry
+  assert.equal(rawObj.workflows[0].definitions, undefined);
+
   const parsed = parseWorkspaceBackup(json);
   assert.ok('workspace' in parsed);
+  assert.equal(parsed.workspace.version, 2);
   assert.equal(parsed.workspace.workflows.length, 2);
   assert.equal(parsed.workspace.activeWorkflowId, 'wf-b');
 

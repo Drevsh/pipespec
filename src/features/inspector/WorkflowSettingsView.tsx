@@ -1,0 +1,573 @@
+import { useState } from 'react';
+import { AlertTriangle, Braces, Pencil, Plus, Server, Trash2 } from 'lucide-react';
+import type {
+  MarkdownDefinition,
+  McpServerConfig,
+  WorkflowConfig,
+  WorkflowHarness,
+  WorkflowVariable,
+} from '../../types/pipeline';
+import {
+  checkMcpServerHarnessCompatibility,
+  evaluateMcpServer,
+  summarizeMcpServerTarget,
+} from '../../utils/mcpConfig';
+import { getWorkflowHarnessLabel } from '../../utils/frontmatterValidator';
+import { sanitizeVariableKey } from '../../utils/workflowVariables';
+
+interface WorkflowSettingsViewProps {
+  workflow: WorkflowConfig;
+  targetHarness: WorkflowHarness;
+  harnessLabel: string;
+  allAgents: MarkdownDefinition[];
+  allSkills: MarkdownDefinition[];
+  allWorkflows: MarkdownDefinition[];
+  mcpServers: McpServerConfig[];
+  onUpdateWorkflow: (patch: Partial<WorkflowConfig>) => void;
+  onChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
+  onToggleWorkflowMcp?: (serverId: string) => void;
+  onCreateMcpServer?: () => void;
+  onEditMcpServer?: (server: McpServerConfig) => void;
+}
+
+export function WorkflowSettingsView({
+  workflow,
+  targetHarness,
+  harnessLabel,
+  allAgents,
+  allSkills,
+  allWorkflows,
+  mcpServers,
+  onUpdateWorkflow,
+  onChangeWorkflowHarness,
+  onToggleWorkflowMcp,
+  onCreateMcpServer,
+  onEditMcpServer,
+}: WorkflowSettingsViewProps) {
+  const [newVarKey, setNewVarKey] = useState('');
+  const [newVarDefault, setNewVarDefault] = useState('');
+  const [newVarDesc, setNewVarDesc] = useState('');
+
+  const workflowVariables = workflow.variables || [];
+
+  const handleAddVariable = () => {
+    const cleanKey = sanitizeVariableKey(newVarKey);
+    if (!cleanKey) return;
+    if (workflowVariables.some((v) => v.key === cleanKey)) return;
+    const next: WorkflowVariable = {
+      id: `var-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
+      key: cleanKey,
+      defaultValue: newVarDefault.trim(),
+      description: newVarDesc.trim() || undefined,
+    };
+    onUpdateWorkflow({ variables: [...workflowVariables, next] });
+    setNewVarKey('');
+    setNewVarDefault('');
+    setNewVarDesc('');
+  };
+
+  const handleUpdateVariable = (varId: string, patch: Partial<WorkflowVariable>) => {
+    onUpdateWorkflow({
+      variables: workflowVariables.map((v) => (v.id === varId ? { ...v, ...patch } : v)),
+    });
+  };
+
+  const handleRemoveVariable = (varId: string) => {
+    onUpdateWorkflow({
+      variables: workflowVariables.filter((v) => v.id !== varId),
+    });
+  };
+
+  const toggleGlobalAssignment = (defId: string, kind: 'agent' | 'skill') => {
+    const key = kind === 'agent' ? 'globalAgentIds' : 'globalSkillIds';
+    const current = workflow[key];
+    const next = current.includes(defId)
+      ? current.filter((id) => id !== defId)
+      : [...current, defId];
+    onUpdateWorkflow({ [key]: next });
+  };
+
+  return (
+    <div className="flex-1 overflow-y-auto p-4 space-y-5">
+      <div className="space-y-3">
+        <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+          Workflow Metadata
+        </h3>
+        <div>
+          <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+            Target AI Harness
+          </span>
+          <div
+            role="radiogroup"
+            aria-label="Workflow target harness"
+            className="grid grid-cols-2 gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-md"
+          >
+            {(['opencode', 'github-claude'] as const).map((harness) => {
+              const active = targetHarness === harness;
+              return (
+                <button
+                  key={harness}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => onChangeWorkflowHarness(harness)}
+                  className={`py-1.5 px-2 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+                    active
+                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                  }`}
+                >
+                  {getWorkflowHarnessLabel(harness)}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Only {harnessLabel}-conforming agents and skills are shown and assignable. Switching removes incompatible assignments.
+          </p>
+        </div>
+        <div>
+          <label
+            htmlFor="workflow-title-input"
+            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+          >
+            Pipeline Name
+          </label>
+          <input
+            id="workflow-title-input"
+            type="text"
+            value={workflow.title}
+            onChange={(e) => onUpdateWorkflow({ title: e.target.value })}
+            className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="workflow-desc-input"
+            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+          >
+            Overview Description
+          </label>
+          <textarea
+            id="workflow-desc-input"
+            rows={3}
+            value={workflow.description}
+            onChange={(e) => onUpdateWorkflow({ description: e.target.value })}
+            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
+          />
+        </div>
+
+        <div>
+          <label
+            htmlFor="workflow-notes-input"
+            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+          >
+            Global Execution Instructions
+          </label>
+          <textarea
+            id="workflow-notes-input"
+            rows={3}
+            value={workflow.executionNotes}
+            onChange={(e) => onUpdateWorkflow({ executionNotes: e.target.value })}
+            placeholder="Extra rules for AI agents implementing this workflow..."
+            className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
+          />
+          {workflowVariables.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              <span className="text-[10.5px] text-slate-400 dark:text-slate-500 mr-0.5">
+                Insert variable:
+              </span>
+              {workflowVariables.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => {
+                    const curr = workflow.executionNotes || '';
+                    const sep = curr && !curr.endsWith(' ') ? ' ' : '';
+                    onUpdateWorkflow({ executionNotes: `${curr}${sep}{{${v.key}}}` });
+                  }}
+                  className="px-1.5 py-0.5 font-mono text-[10.5px] bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-slate-700 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200 dark:border-slate-700 rounded transition-colors"
+                >
+                  {`{{${v.key}}}`}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {allWorkflows.length > 0 && (
+          <div>
+            <label
+              htmlFor="workflow-policy-select"
+              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+            >
+              Base Workflow Policy (.md)
+            </label>
+            <select
+              id="workflow-policy-select"
+              value={workflow.workflowTemplateId || ''}
+              onChange={(e) =>
+                onUpdateWorkflow({
+                  workflowTemplateId: e.target.value || null,
+                })
+              }
+              className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
+            >
+              <option value="">None attached</option>
+              {allWorkflows.map((wf) => (
+                <option key={wf.id} value={wf.id}>
+                  {wf.name} ({wf.filename})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <label className="flex items-start gap-2.5 pt-1 cursor-pointer">
+          <input
+            type="checkbox"
+            checked={workflow.inlineDefinitions}
+            onChange={(e) =>
+              onUpdateWorkflow({ inlineDefinitions: e.target.checked })
+            }
+            className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+          />
+          <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
+            Inline full station, agent, and skill markdown inside{' '}
+            <code className="font-mono text-[11px]">WORKFLOW.md</code>
+          </span>
+        </label>
+      </div>
+
+      {/* Workflow Variables */}
+      <div
+        data-testid="workflow-variables-section"
+        className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <Braces className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+            Workflow Variables
+          </h4>
+          <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
+            {workflowVariables.length} defined
+          </span>
+        </div>
+
+        {workflowVariables.length > 0 && (
+          <div className="space-y-2">
+            {workflowVariables.map((v) => (
+              <div
+                key={v.id}
+                className="p-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 space-y-1.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <code className="font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-300">
+                    {`{{${v.key}}}`}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveVariable(v.id)}
+                    aria-label={`Remove variable ${v.key}`}
+                    className="text-slate-400 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  aria-label={`Default value for ${v.key}`}
+                  value={v.defaultValue}
+                  onChange={(e) =>
+                    handleUpdateVariable(v.id, { defaultValue: e.target.value })
+                  }
+                  placeholder="Default value"
+                  className="w-full px-2 py-1 font-mono text-[11px] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 focus:outline-none focus:border-blue-600"
+                />
+                <input
+                  type="text"
+                  aria-label={`Description for ${v.key}`}
+                  value={v.description || ''}
+                  onChange={(e) =>
+                    handleUpdateVariable(v.id, { description: e.target.value })
+                  }
+                  placeholder="Short description (optional)"
+                  className="w-full px-2 py-1 text-[11px] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-300 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
+                />
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="p-2.5 rounded-md border border-dashed border-slate-300 dark:border-slate-700 space-y-2">
+          <div className="grid grid-cols-2 gap-1.5">
+            <input
+              type="text"
+              aria-label="New variable name"
+              value={newVarKey}
+              onChange={(e) => setNewVarKey(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddVariable();
+                }
+              }}
+              placeholder="variable_name"
+              className="px-2 py-1.5 font-mono text-[11px] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+            />
+            <input
+              type="text"
+              aria-label="New variable default value"
+              value={newVarDefault}
+              onChange={(e) => setNewVarDefault(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddVariable();
+                }
+              }}
+              placeholder="default value"
+              className="px-2 py-1.5 font-mono text-[11px] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            <input
+              type="text"
+              aria-label="New variable description"
+              value={newVarDesc}
+              onChange={(e) => setNewVarDesc(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddVariable();
+                }
+              }}
+              placeholder="Description (optional)"
+              className="flex-1 min-w-0 px-2 py-1.5 text-[11px] bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+            />
+            <button
+              type="button"
+              disabled={!sanitizeVariableKey(newVarKey)}
+              onClick={handleAddVariable}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 rounded transition-colors whitespace-nowrap"
+            >
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              Add
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Workflow-wide agents */}
+      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100">
+            Workflow-Wide AI Agents
+          </h4>
+          <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+            {harnessLabel}
+          </span>
+        </div>
+        {allAgents.length === 0 ? (
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            No {harnessLabel}-compatible AI agents available.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {allAgents.map((agent) => (
+              <label
+                key={agent.id}
+                className="flex items-center gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={workflow.globalAgentIds.includes(agent.id)}
+                  onChange={() => toggleGlobalAssignment(agent.id, 'agent')}
+                  className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+                />
+                <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                  {agent.name}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Workflow-wide skills */}
+      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100">
+            Workflow-Wide Skills
+          </h4>
+          <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
+            {harnessLabel}
+          </span>
+        </div>
+        {allSkills.length === 0 ? (
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            No {harnessLabel}-compatible skills available.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {allSkills.map((skill) => (
+              <label
+                key={skill.id}
+                className="flex items-center gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+              >
+                <input
+                  type="checkbox"
+                  checked={workflow.globalSkillIds.includes(skill.id)}
+                  onChange={() => toggleGlobalAssignment(skill.id, 'skill')}
+                  className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+                />
+                <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                  {skill.name}
+                </span>
+              </label>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Workflow MCP Servers */}
+      <div
+        data-testid="workflow-mcp-section"
+        className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <Server className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+            Workflow MCP Servers
+          </h4>
+          {onCreateMcpServer && (
+            <button
+              type="button"
+              data-testid="inspector-add-mcp-button"
+              onClick={onCreateMcpServer}
+              className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
+            >
+              <Plus className="w-3 h-3" aria-hidden="true" />
+              Add Server
+            </button>
+          )}
+        </div>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Assigned servers are exported as local{' '}
+          <code className="font-mono">opencode.json</code> and{' '}
+          <code className="font-mono">.vscode/mcp.json</code> configs.
+        </p>
+        {mcpServers.length === 0 ? (
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            No MCP servers configured yet. Click + Add Server to configure one.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {mcpServers.map((server) => {
+              const checked = (workflow.mcpServerIds || []).includes(server.id);
+              const evalRes = evaluateMcpServer(server);
+              const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
+              const unsupportedChecked = checked && !compat.supported;
+              const unsupportedUnchecked = !checked && !compat.supported;
+              const targets = [
+                evalRes.supportsOpenCode ? 'OC' : null,
+                evalRes.supportsGithub ? 'GH' : null,
+              ]
+                .filter(Boolean)
+                .join(' · ');
+
+              return (
+                <div
+                  key={server.id}
+                  className={`p-2 rounded-md border space-y-1.5 ${
+                    unsupportedChecked
+                      ? 'border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25'
+                      : 'border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <label
+                      className={`flex items-start gap-2.5 min-w-0 flex-1 ${
+                        unsupportedUnchecked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={unsupportedUnchecked}
+                        onChange={() => {
+                          if (onToggleWorkflowMcp) {
+                            onToggleWorkflowMcp(server.id);
+                          } else {
+                            const current = workflow.mcpServerIds || [];
+                            const next = current.includes(server.id)
+                              ? current.filter((id) => id !== server.id)
+                              : [...current, server.id];
+                            onUpdateWorkflow({ mcpServerIds: next });
+                          }
+                        }}
+                        className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600 disabled:opacity-50"
+                      />
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-1.5">
+                          <span className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                            {server.name}
+                          </span>
+                          <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
+                            {targets || 'none'}
+                          </span>
+                          {(unsupportedChecked || compat.hasSchemaWarnings) && (
+                            <AlertTriangle
+                              className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </span>
+                        <span
+                          title={summarizeMcpServerTarget(server)}
+                          className="block font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate"
+                        >
+                          {server.key} · {summarizeMcpServerTarget(server)}
+                        </span>
+                      </span>
+                    </label>
+                    {onEditMcpServer && (
+                      <button
+                        type="button"
+                        onClick={() => onEditMcpServer(server)}
+                        aria-label={`Edit MCP server ${server.name}`}
+                        className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded shrink-0"
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  {!compat.supported && (
+                    <div className="pl-6 flex items-center justify-between gap-2 text-[10.5px] text-amber-800 dark:text-amber-300">
+                      <span>
+                        {checked
+                          ? `Missing ${harnessLabel} config — skipped on export`
+                          : `No ${harnessLabel} JSON config`}
+                      </span>
+                      {onEditMcpServer && (
+                        <button
+                          type="button"
+                          onClick={() => onEditMcpServer(server)}
+                          className="font-medium text-blue-700 dark:text-blue-400 hover:underline shrink-0"
+                        >
+                          Configure
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

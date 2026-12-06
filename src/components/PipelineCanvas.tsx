@@ -1,28 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlertCircle,
-  AlertTriangle,
-  Bot,
-  CheckCircle2,
-  FolderPlus,
-  Grid2x2,
-  Info,
-  Keyboard,
-  LayoutGrid,
-  Maximize2,
-  Minus,
-  PanelLeftOpen,
-  PanelRightOpen,
-  Plus,
-  Redo2,
-  RotateCcw,
-  ShieldCheck,
-  SlidersHorizontal,
-  Sparkles,
-  Trash2,
-  Undo2,
-  X,
-} from 'lucide-react';
+import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
 import type {
   CanvasStation,
   DefinitionKind,
@@ -30,16 +7,22 @@ import type {
   PipelineEdge,
 } from '../types/pipeline';
 import type { LintDiagnostic, PipelineLintReport } from '../utils/pipelineLinter';
-import {
-  computeTopologicalStages,
-  formatEdgeSummary,
-  snapToGrid,
-} from '../utils/workflowGenerator';
+import { computeTopologicalStages, snapToGrid } from '../utils/workflowGenerator';
 import { DiagnosticsPopover } from './DiagnosticsPopover';
 import { ShortcutsPopover } from './ShortcutsPopover';
+import {
+  PORT_OFFSET_Y,
+  STATION_CARD_WIDTH,
+  type WireDragState,
+} from '../features/canvas/canvasGeometry';
+import {
+  CanvasEdgeLabels,
+  CanvasEdgePaths,
+} from '../features/canvas/CanvasEdgeLayer';
+import { StationNodeCard } from '../features/canvas/StationNodeCard';
+import { CanvasToolbar } from '../features/canvas/CanvasToolbar';
 
-export const STATION_CARD_WIDTH = 236;
-const PORT_OFFSET_Y = 56;
+export { STATION_CARD_WIDTH };
 
 interface PipelineCanvasProps {
   stations: CanvasStation[];
@@ -89,20 +72,14 @@ interface PipelineCanvasProps {
   onExpandRightSidebar?: () => void;
 }
 
-interface WireDragState {
-  sourceId: string;
-  startX: number;
-  startY: number;
-  currentX: number;
-  currentY: number;
-}
-
 interface NodeDragState {
   stationId: string;
   pointerStartX: number;
   pointerStartY: number;
   originX: number;
   originY: number;
+  currentX: number;
+  currentY: number;
 }
 
 interface PanState {
@@ -110,41 +87,6 @@ interface PanState {
   pointerStartY: number;
   originPanX: number;
   originPanY: number;
-}
-
-function buildEdgeGeometry(x1: number, y1: number, x2: number, y2: number): {
-  path: string;
-  labelX: number;
-  labelY: number;
-} {
-  if (x2 >= x1 + 24) {
-    const dx = Math.max((x2 - x1) * 0.45, 52);
-    return {
-      path: `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`,
-      labelX: (x1 + x2) / 2,
-      labelY: (y1 + y2) / 2 - 14,
-    };
-  }
-  const midX = (x1 + x2) / 2;
-  const loopOut = 44;
-
-  // Same-row backward feedback / retry loop: route smoothly underneath both cards
-  if (Math.abs(y2 - y1) < 120) {
-    const underY = Math.max(y1, y2) + 156;
-    return {
-      path: `M ${x1} ${y1} C ${x1 + loopOut} ${y1}, ${x1 + loopOut} ${underY}, ${midX} ${underY} S ${x2 - loopOut} ${y2}, ${x2} ${y2}`,
-      labelX: midX,
-      labelY: underY,
-    };
-  }
-
-  // Tiered wrap-around S-curve between rows so wire never cuts through cards
-  const midY = (y1 + y2) / 2;
-  return {
-    path: `M ${x1} ${y1} C ${x1 + loopOut} ${y1}, ${x1 + loopOut} ${midY}, ${midX} ${midY} S ${x2 - loopOut} ${y2}, ${x2} ${y2}`,
-    labelX: midX,
-    labelY: midY - 12,
-  };
 }
 
 export function PipelineCanvas({
@@ -213,9 +155,19 @@ export function PipelineCanvas({
     [definitions],
   );
 
+  // Locally projected stations while dragging so 60fps movement avoids root workspace recomputation
+  const displayStations = useMemo(() => {
+    if (!nodeDrag) return stations;
+    return stations.map((st) =>
+      st.id === nodeDrag.stationId
+        ? { ...st, x: nodeDrag.currentX, y: nodeDrag.currentY }
+        : st,
+    );
+  }, [stations, nodeDrag]);
+
   const stationMap = useMemo(
-    () => new Map(stations.map((s) => [s.id, s])),
-    [stations],
+    () => new Map(displayStations.map((s) => [s.id, s])),
+    [displayStations],
   );
 
   const stageIndexByStationId = useMemo(() => {
@@ -280,11 +232,13 @@ export function PipelineCanvas({
       const dy = (e.clientY - nodeDrag.pointerStartY) / zoom;
       const rawX = nodeDrag.originX + dx;
       const rawY = nodeDrag.originY + dy;
-      onMoveStation(
-        nodeDrag.stationId,
-        snapToGridEnabled ? snapToGrid(rawX) : Math.round(rawX),
-        snapToGridEnabled ? snapToGrid(rawY) : Math.round(rawY),
-      );
+      const nextX = snapToGridEnabled ? snapToGrid(rawX) : Math.round(rawX);
+      const nextY = snapToGridEnabled ? snapToGrid(rawY) : Math.round(rawY);
+      if (nextX !== nodeDrag.currentX || nextY !== nodeDrag.currentY) {
+        setNodeDrag((prev) =>
+          prev ? { ...prev, currentX: nextX, currentY: nextY } : null,
+        );
+      }
       return;
     }
 
@@ -311,7 +265,6 @@ export function PipelineCanvas({
     }
 
     if (wireDrag) {
-      // Check if pointer released over another station card or input port
       const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
       const targetStationEl = el?.closest('[data-station-id]') as HTMLElement | null;
       const targetId = targetStationEl?.dataset.stationId;
@@ -319,7 +272,6 @@ export function PipelineCanvas({
         onConnectStations(wireDrag.sourceId, targetId);
         setClickConnectSourceId(null);
       } else {
-        // If user barely moved pointer, treat as tap-to-connect start!
         const dist = Math.hypot(
           wireDrag.currentX - wireDrag.startX,
           wireDrag.currentY - wireDrag.startY,
@@ -334,8 +286,20 @@ export function PipelineCanvas({
     }
 
     if (nodeDrag) {
+      const moved =
+        nodeDrag.currentX !== nodeDrag.originX ||
+        nodeDrag.currentY !== nodeDrag.originY;
+      const committedDrag = nodeDrag;
       setNodeDrag(null);
-      onEndStationDrag?.();
+      if (moved) {
+        onBeginStationDrag?.();
+        onMoveStation(
+          committedDrag.stationId,
+          committedDrag.currentX,
+          committedDrag.currentY,
+        );
+        onEndStationDrag?.();
+      }
     }
 
     if (panDrag) {
@@ -344,50 +308,53 @@ export function PipelineCanvas({
   };
 
   // Extract dragged definition payload reliably across browsers and iframes
-  const extractDragPayload = (
-    e: React.DragEvent,
-  ): { id: string; kind: DefinitionKind } | null => {
-    const custom = e.dataTransfer.getData('application/x-pipespec-def');
-    if (custom) {
-      try {
-        const parsed = JSON.parse(custom) as { id?: string; kind?: DefinitionKind };
-        if (parsed.id && parsed.kind) {
-          return { id: parsed.id, kind: parsed.kind };
+  const extractDragPayload = useCallback(
+    (e: React.DragEvent): { id: string; kind: DefinitionKind } | null => {
+      const custom = e.dataTransfer.getData('application/x-pipespec-def');
+      if (custom) {
+        try {
+          const parsed = JSON.parse(custom) as { id?: string; kind?: DefinitionKind };
+          if (parsed.id && parsed.kind) {
+            return { id: parsed.id, kind: parsed.kind };
+          }
+        } catch {
+          // fall through
         }
-      } catch {
-        // fall through
       }
-    }
-    const plain = e.dataTransfer.getData('text/plain');
-    if (plain && plain.startsWith('pipespec:')) {
-      const [, kind, ...rest] = plain.split(':');
-      const id = rest.join(':');
-      if (
-        id &&
-        (kind === 'station' || kind === 'agent' || kind === 'skill' || kind === 'workflow')
-      ) {
-        return { id, kind };
+      const plain = e.dataTransfer.getData('text/plain');
+      if (plain && plain.startsWith('pipespec:')) {
+        const [, kind, ...rest] = plain.split(':');
+        const id = rest.join(':');
+        if (
+          id &&
+          (kind === 'station' || kind === 'agent' || kind === 'skill' || kind === 'workflow')
+        ) {
+          return { id, kind };
+        }
       }
-    }
-    if (draggingDefinition) {
-      return { id: draggingDefinition.id, kind: draggingDefinition.kind };
-    }
-    return null;
-  };
+      if (draggingDefinition) {
+        return { id: draggingDefinition.id, kind: draggingDefinition.kind };
+      }
+      return null;
+    },
+    [draggingDefinition],
+  );
 
-  const isPipeSpecDragEvent = (e: React.DragEvent): boolean => {
-    if (draggingDefinition) return true;
-    const types = Array.from(e.dataTransfer.types || []);
-    return (
-      types.includes('application/x-pipespec-def') ||
-      types.includes('text/plain')
-    );
-  };
+  const isPipeSpecDragEvent = useCallback(
+    (e: React.DragEvent): boolean => {
+      if (draggingDefinition) return true;
+      const types = Array.from(e.dataTransfer.types || []);
+      return (
+        types.includes('application/x-pipespec-def') ||
+        types.includes('text/plain')
+      );
+    },
+    [draggingDefinition],
+  );
 
   const isDraggingAssignable =
     draggingDefinition?.kind === 'agent' || draggingDefinition?.kind === 'skill';
 
-  // HTML5 Drag & Drop on Canvas (for dropping new Stations, with station hit-test fallback for skills/agents)
   const handleCanvasDragOver = (e: React.DragEvent) => {
     if (isPipeSpecDragEvent(e)) {
       e.preventDefault();
@@ -425,7 +392,6 @@ export function PipelineCanvas({
       return;
     }
 
-    // Fallback: if skill/agent was dropped right on a station border/port, assign to that station
     if (payload.kind === 'agent' || payload.kind === 'skill') {
       const hitStation = stations.find(
         (s) =>
@@ -441,51 +407,74 @@ export function PipelineCanvas({
     }
   };
 
-  // Drop skill or agent onto a specific Station node
-  const handleStationDragEnter = (e: React.DragEvent, stationId: string) => {
-    if (isPipeSpecDragEvent(e)) {
-      e.preventDefault();
-      e.stopPropagation();
-      setDropTargetStationId(stationId);
-    }
-  };
+  const handleStationDragEnter = useCallback(
+    (e: React.DragEvent, stationId: string) => {
+      if (isPipeSpecDragEvent(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        setDropTargetStationId(stationId);
+      }
+    },
+    [isPipeSpecDragEvent],
+  );
 
-  const handleStationDragOver = (e: React.DragEvent, stationId: string) => {
-    if (isPipeSpecDragEvent(e)) {
-      e.preventDefault();
-      e.stopPropagation();
-      e.dataTransfer.dropEffect = 'copy';
-      setDropTargetStationId(stationId);
-    }
-  };
+  const handleStationDragOver = useCallback(
+    (e: React.DragEvent, stationId: string) => {
+      if (isPipeSpecDragEvent(e)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy';
+        setDropTargetStationId(stationId);
+      }
+    },
+    [isPipeSpecDragEvent],
+  );
 
-  const handleStationDragLeave = (e: React.DragEvent, stationId: string) => {
+  const handleStationDragLeave = useCallback((e: React.DragEvent, stationId: string) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
       setDropTargetStationId((curr) => (curr === stationId ? null : curr));
     }
-  };
+  }, []);
 
-  const handleStationDrop = (e: React.DragEvent, stationId: string) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setDropTargetStationId(null);
-    setIsCanvasDropActive(false);
-    const payload = extractDragPayload(e);
-    onDragEndDefinition?.();
-    if (!payload) return;
+  const handleStationDrop = useCallback(
+    (e: React.DragEvent, stationId: string) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setDropTargetStationId(null);
+      setIsCanvasDropActive(false);
+      const payload = extractDragPayload(e);
+      onDragEndDefinition?.();
+      if (!payload) return;
 
-    if (payload.kind === 'agent' || payload.kind === 'skill') {
-      onAssignToStation(stationId, payload.id, payload.kind);
-      onSelectStation(stationId);
-    } else if (payload.kind === 'station') {
-      const pt = clientToCanvas(e.clientX, e.clientY);
-      onDropNewStation(
-        payload.id,
-        Math.max(24, Math.round(pt.x - STATION_CARD_WIDTH / 2)),
-        Math.max(24, Math.round(pt.y - 40)),
-      );
-    }
-  };
+      if (payload.kind === 'agent' || payload.kind === 'skill') {
+        onAssignToStation(stationId, payload.id, payload.kind);
+        onSelectStation(stationId);
+      } else if (payload.kind === 'station') {
+        const rect = viewportRef.current?.getBoundingClientRect();
+        const pt = rect
+          ? {
+              x: (e.clientX - rect.left - pan.x) / zoom,
+              y: (e.clientY - rect.top - pan.y) / zoom,
+            }
+          : { x: 0, y: 0 };
+        onDropNewStation(
+          payload.id,
+          Math.max(24, Math.round(pt.x - STATION_CARD_WIDTH / 2)),
+          Math.max(24, Math.round(pt.y - 40)),
+        );
+      }
+    },
+    [
+      extractDragPayload,
+      onDragEndDefinition,
+      onAssignToStation,
+      onSelectStation,
+      onDropNewStation,
+      pan.x,
+      pan.y,
+      zoom,
+    ],
+  );
 
   const handleFitView = useCallback(() => {
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -515,7 +504,6 @@ export function PipelineCanvas({
     });
   }, [stations]);
 
-  // Auto-fit on narrow mobile/tablet viewports on initial mount so pipeline is fully visible
   useEffect(() => {
     if (hasAutoFittedRef.current || stations.length === 0) return;
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -526,7 +514,6 @@ export function PipelineCanvas({
     }
   }, [handleFitView, stations.length]);
 
-  // Center viewport on station or edge requested by Diagnostics jump-to-issue
   useEffect(() => {
     if (!focusRequest) return;
     const rect = viewportRef.current?.getBoundingClientRect();
@@ -561,7 +548,6 @@ export function PipelineCanvas({
     }
   }, [focusRequest, stationMap, edges, zoom]);
 
-  // Execute keyboard zoom / fit commands cleanly
   useEffect(() => {
     if (!zoomCommand) return;
     if (zoomCommand.kind === 'in') {
@@ -573,29 +559,73 @@ export function PipelineCanvas({
     }
   }, [zoomCommand, handleFitView]);
 
-  const startWireFromOutput = (e: React.PointerEvent, station: CanvasStation) => {
-    e.stopPropagation();
-    const startX = station.x + STATION_CARD_WIDTH;
-    const startY = station.y + PORT_OFFSET_Y;
-    setWireDrag({
-      sourceId: station.id,
-      startX,
-      startY,
-      currentX: startX,
-      currentY: startY,
-    });
-    viewportRef.current?.setPointerCapture(e.pointerId);
-  };
+  const handleStartWireFromOutput = useCallback(
+    (e: React.PointerEvent, station: CanvasStation) => {
+      e.stopPropagation();
+      const startX = station.x + STATION_CARD_WIDTH;
+      const startY = station.y + PORT_OFFSET_Y;
+      setWireDrag({
+        sourceId: station.id,
+        startX,
+        startY,
+        currentX: startX,
+        currentY: startY,
+      });
+      viewportRef.current?.setPointerCapture(e.pointerId);
+    },
+    [],
+  );
 
-  const handleInputPortClick = (e: React.MouseEvent, targetStationId: string) => {
-    e.stopPropagation();
-    if (clickConnectSourceId && clickConnectSourceId !== targetStationId) {
-      onConnectStations(clickConnectSourceId, targetStationId);
-      setClickConnectSourceId(null);
-    } else {
-      onSelectStation(targetStationId);
-    }
-  };
+  const handleStartNodeDrag = useCallback(
+    (e: React.PointerEvent, station: CanvasStation) => {
+      if ((e.target as HTMLElement).closest('button')) return;
+      e.stopPropagation();
+      onSelectStation(station.id);
+      onSelectEdge(null);
+      setNodeDrag({
+        stationId: station.id,
+        pointerStartX: e.clientX,
+        pointerStartY: e.clientY,
+        originX: station.x,
+        originY: station.y,
+        currentX: station.x,
+        currentY: station.y,
+      });
+      viewportRef.current?.setPointerCapture(e.pointerId);
+    },
+    [onSelectStation, onSelectEdge],
+  );
+
+  const handleClickStation = useCallback(
+    (e: React.MouseEvent, stationId: string) => {
+      e.stopPropagation();
+      if (clickConnectSourceId && clickConnectSourceId !== stationId) {
+        onConnectStations(clickConnectSourceId, stationId);
+        setClickConnectSourceId(null);
+        return;
+      }
+      onSelectStation(stationId);
+      onSelectEdge(null);
+    },
+    [clickConnectSourceId, onConnectStations, onSelectStation, onSelectEdge],
+  );
+
+  const handleInputPortClick = useCallback(
+    (e: React.MouseEvent, targetStationId: string) => {
+      e.stopPropagation();
+      if (clickConnectSourceId && clickConnectSourceId !== targetStationId) {
+        onConnectStations(clickConnectSourceId, targetStationId);
+        setClickConnectSourceId(null);
+      } else {
+        onSelectStation(targetStationId);
+      }
+    },
+    [clickConnectSourceId, onConnectStations, onSelectStation],
+  );
+
+  const handleOpenDiagnostics = useCallback(() => {
+    onToggleDiagnostics(true);
+  }, [onToggleDiagnostics]);
 
   return (
     <div
@@ -701,144 +731,18 @@ export function PipelineCanvas({
         }}
         className="absolute inset-0"
       >
-        {/* SVG Edges Layer */}
-        <svg
-          className="absolute overflow-visible pointer-events-none"
-          style={{ left: 0, top: 0, width: 1, height: 1 }}
-        >
-          <defs>
-            <marker
-              id="edge-arrow"
-              markerWidth="8"
-              markerHeight="8"
-              refX="7"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#94A3B8' : '#64748B'} />
-            </marker>
-            <marker
-              id="edge-arrow-selected"
-              markerWidth="8"
-              markerHeight="8"
-              refX="7"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#60A5FA' : '#1D4ED8'} />
-            </marker>
-            <marker
-              id="edge-arrow-pass"
-              markerWidth="8"
-              markerHeight="8"
-              refX="7"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#34D399' : '#16A34A'} />
-            </marker>
-            <marker
-              id="edge-arrow-fail"
-              markerWidth="8"
-              markerHeight="8"
-              refX="7"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#F87171' : '#DC2626'} />
-            </marker>
-            <marker
-              id="edge-arrow-retry"
-              markerWidth="8"
-              markerHeight="8"
-              refX="7"
-              refY="4"
-              orient="auto"
-            >
-              <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={isDark ? '#FBBF24' : '#D97706'} />
-            </marker>
-          </defs>
-
-          {edges.map((edge) => {
-            const source = stationMap.get(edge.sourceId);
-            const target = stationMap.get(edge.targetId);
-            if (!source || !target) return null;
-
-            const x1 = source.x + STATION_CARD_WIDTH;
-            const y1 = source.y + PORT_OFFSET_Y;
-            const x2 = target.x;
-            const y2 = target.y + PORT_OFFSET_Y;
-            const { path: pathD } = buildEdgeGeometry(x1, y1, x2, y2);
-            const isSelected = selectedEdgeId === edge.id;
-            const cond = edge.conditionType || 'default';
-
-            let strokeColor = isDark ? '#94A3B8' : '#64748B';
-            let markerUrl = 'url(#edge-arrow)';
-            if (isSelected) {
-              strokeColor = isDark ? '#60A5FA' : '#1D4ED8';
-              markerUrl = 'url(#edge-arrow-selected)';
-            } else if (cond === 'on-pass') {
-              strokeColor = isDark ? '#34D399' : '#16A34A';
-              markerUrl = 'url(#edge-arrow-pass)';
-            } else if (cond === 'on-fail') {
-              strokeColor = isDark ? '#F87171' : '#DC2626';
-              markerUrl = 'url(#edge-arrow-fail)';
-            } else if (cond === 'retry') {
-              strokeColor = isDark ? '#FBBF24' : '#D97706';
-              markerUrl = 'url(#edge-arrow-retry)';
-            }
-
-            return (
-              <g key={edge.id} data-testid={`edge-${edge.id}`}>
-                {/* Invisible thick hit target */}
-                <path
-                  d={pathD}
-                  fill="none"
-                  stroke="transparent"
-                  strokeWidth={18}
-                  className="pointer-events-auto cursor-pointer"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onSelectEdge(edge.id);
-                    onSelectStation(null);
-                  }}
-                />
-                {/* Visible Bezier edge */}
-                <path
-                  d={pathD}
-                  fill="none"
-                  stroke={strokeColor}
-                  strokeWidth={isSelected ? 2.5 : 1.85}
-                  strokeDasharray={cond === 'retry' ? '6 4' : undefined}
-                  markerEnd={markerUrl}
-                  className="pointer-events-none transition-colors"
-                />
-              </g>
-            );
-          })}
-
-          {/* Live in-progress connection wire */}
-          {wireDrag && (
-            <path
-              d={
-                buildEdgeGeometry(
-                  wireDrag.startX,
-                  wireDrag.startY,
-                  wireDrag.currentX,
-                  wireDrag.currentY,
-                ).path
-              }
-              fill="none"
-              stroke={isDark ? '#60A5FA' : '#1D4ED8'}
-              strokeWidth={2}
-              strokeDasharray="6 4"
-              markerEnd="url(#edge-arrow-selected)"
-            />
-          )}
-        </svg>
+        <CanvasEdgePaths
+          edges={edges}
+          stationMap={stationMap}
+          selectedEdgeId={selectedEdgeId}
+          isDark={isDark}
+          wireDrag={wireDrag}
+          onSelectEdge={onSelectEdge}
+          onSelectStation={onSelectStation}
+        />
 
         {/* Station Nodes Layer */}
-        {stations.map((station) => {
+        {displayStations.map((station) => {
           const def = defMap.get(station.definitionId);
           const assignedAgents = station.agentIds
             .map((id) => defMap.get(id))
@@ -846,331 +750,53 @@ export function PipelineCanvas({
           const assignedSkills = station.skillIds
             .map((id) => defMap.get(id))
             .filter((d): d is MarkdownDefinition => Boolean(d));
-          const isSelected = selectedStationId === station.id;
-          const isHighlighted = highlightedStationId === station.id;
-          const stationLintSeverity = lintReport.stationSeverity[station.id];
-          const isDropTarget =
-            dropTargetStationId === station.id || touchDropTargetStationId === station.id;
-          const isConnectTargetCandidate =
-            Boolean(clickConnectSourceId) && clickConnectSourceId !== station.id;
-          const orderNum = stageIndexByStationId.get(station.id) || 0;
 
           return (
-            <div
+            <StationNodeCard
               key={station.id}
-              data-station-id={station.id}
-              data-testid={`station-node-${station.id}`}
-              style={{
-                transform: `translate(${station.x}px, ${station.y}px)`,
-                width: `${STATION_CARD_WIDTH}px`,
-              }}
-              onDragEnter={(e) => handleStationDragEnter(e, station.id)}
-              onDragOver={(e) => handleStationDragOver(e, station.id)}
-              onDragLeave={(e) => handleStationDragLeave(e, station.id)}
-              onDrop={(e) => handleStationDrop(e, station.id)}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (clickConnectSourceId && clickConnectSourceId !== station.id) {
-                  onConnectStations(clickConnectSourceId, station.id);
-                  setClickConnectSourceId(null);
-                  return;
-                }
-                onSelectStation(station.id);
-                onSelectEdge(null);
-              }}
-              className={`absolute top-0 left-0 rounded-lg border transition-all ${
-                isDropTarget
-                  ? 'bg-blue-50/70 dark:bg-blue-950/80 border-blue-600 dark:border-blue-400 ring-2 ring-blue-500/40 shadow-md'
-                  : isHighlighted
-                    ? 'bg-white dark:bg-slate-900 border-amber-500 dark:border-amber-400 ring-4 ring-amber-500/35 shadow-md'
-                    : isDraggingAssignable
-                      ? 'bg-white dark:bg-slate-900 border-dashed border-blue-400 dark:border-blue-500 shadow-xs'
-                      : isSelected
-                        ? 'bg-white dark:bg-slate-900 border-blue-700 dark:border-blue-500 ring-2 ring-blue-700/20 dark:ring-blue-500/30 shadow-sm'
-                        : isConnectTargetCandidate
-                          ? 'bg-white dark:bg-slate-900 border-blue-400 dark:border-blue-500 hover:border-blue-600 shadow-xs'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 shadow-xs'
-              }`}
-            >
-              {/* Input Port (Left — 44px touch hitbox with 20px visual ring) */}
-              <button
-                type="button"
-                aria-label={`Input port for ${station.label}`}
-                title="Connect incoming edge here"
-                onClick={(e) => handleInputPortClick(e, station.id)}
-                style={{ top: `${PORT_OFFSET_Y - 22}px` }}
-                className="group/port absolute -left-[22px] w-11 h-11 flex items-center justify-center touch-none focus-visible:outline-none"
-              >
-                <span
-                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-transform group-focus-visible/port:ring-2 group-focus-visible/port:ring-blue-600 ${
-                    isConnectTargetCandidate
-                      ? 'bg-blue-700 dark:bg-blue-500 border-white dark:border-slate-900 scale-110'
-                      : 'bg-white dark:bg-slate-900 border-slate-400 dark:border-slate-500 group-hover/port:border-blue-700 dark:group-hover/port:border-blue-400 group-hover/port:scale-110'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-current text-slate-400 dark:text-slate-400" />
-                </span>
-              </button>
-
-              {/* Output Port (Right — 44px touch hitbox with 20px visual ring) */}
-              <button
-                type="button"
-                aria-label={`Output port for ${station.label}`}
-                title="Drag to another station or tap to connect"
-                onPointerDown={(e) => startWireFromOutput(e, station)}
-                onClick={(e) => e.stopPropagation()}
-                style={{ top: `${PORT_OFFSET_Y - 22}px` }}
-                className="group/port absolute -right-[22px] w-11 h-11 flex items-center justify-center cursor-crosshair touch-none focus-visible:outline-none"
-              >
-                <span
-                  className={`w-5 h-5 rounded-full border-2 flex items-center justify-center transition-transform group-focus-visible/port:ring-2 group-focus-visible/port:ring-blue-600 ${
-                    clickConnectSourceId === station.id || wireDrag?.sourceId === station.id
-                      ? 'bg-blue-700 dark:bg-blue-500 border-white dark:border-slate-900 scale-110'
-                      : 'bg-white dark:bg-slate-900 border-blue-700 dark:border-blue-400 group-hover/port:bg-blue-700 dark:group-hover/port:bg-blue-500 group-hover/port:scale-110'
-                  }`}
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-700 dark:bg-blue-400 group-hover/port:bg-white" />
-                </span>
-              </button>
-
-              {/* Draggable Station Header */}
-              <div
-                onPointerDown={(e) => {
-                  if ((e.target as HTMLElement).closest('button')) return;
-                  e.stopPropagation();
-                  onSelectStation(station.id);
-                  onSelectEdge(null);
-                  onBeginStationDrag?.();
-                  setNodeDrag({
-                    stationId: station.id,
-                    pointerStartX: e.clientX,
-                    pointerStartY: e.clientY,
-                    originX: station.x,
-                    originY: station.y,
-                  });
-                  viewportRef.current?.setPointerCapture(e.pointerId);
-                }}
-                className="px-3.5 pt-3 pb-2.5 cursor-move touch-none"
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-mono tabular-nums text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                        {String(orderNum).padStart(2, '0')}
-                      </span>
-                      <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        {station.label}
-                      </h3>
-                      {stationLintSeverity === 'error' && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleDiagnostics(true);
-                          }}
-                          title="Pipeline error on this station — click to open diagnostics"
-                          aria-label={`Pipeline error on ${station.label}`}
-                          className="shrink-0 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
-                        >
-                          <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                      )}
-                      {stationLintSeverity === 'warning' && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleDiagnostics(true);
-                          }}
-                          title="Pipeline warning on this station — click to open diagnostics"
-                          aria-label={`Pipeline warning on ${station.label}`}
-                          className="shrink-0 text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300"
-                        >
-                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                      )}
-                      {stationLintSeverity === 'info' && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onToggleDiagnostics(true);
-                          }}
-                          title="Info notice on this station — click to open diagnostics"
-                          aria-label={`Info notice on ${station.label}`}
-                          className="shrink-0 text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
-                        >
-                          <Info className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                    <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      {def ? `stations/${def.filename}` : 'Custom station'}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    aria-label={`Remove station ${station.label}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeleteStation(station.id);
-                    }}
-                    className="p-1 text-slate-300 dark:text-slate-600 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Station Assignments Body */}
-              <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-                {/* Assigned Agents */}
-                <div>
-                  <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mb-1">
-                    AI Agents
-                  </div>
-                  {assignedAgents.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
-                      Inherits workflow agents
-                    </p>
-                  ) : (
-                    <ul className="space-y-1">
-                      {assignedAgents.map((agent) => (
-                        <li
-                          key={agent.id}
-                          className="flex items-center justify-between gap-1.5 text-slate-700 dark:text-slate-200"
-                        >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <Bot className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
-                            <span className="truncate font-medium">{agent.name}</span>
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Remove agent ${agent.name} from ${station.label}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onRemoveFromStation(station.id, agent.id, 'agent');
-                            }}
-                            className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
-                          >
-                            <X className="w-3 h-3" aria-hidden="true" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                {/* Assigned Skills */}
-                <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
-                  <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mb-1">
-                    Skills
-                  </div>
-                  {assignedSkills.length === 0 ? (
-                    <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
-                      Drop skills here to assign
-                    </p>
-                  ) : (
-                    <ul className="space-y-1">
-                      {assignedSkills.map((skill) => (
-                        <li
-                          key={skill.id}
-                          className="flex items-center justify-between gap-1.5 text-slate-700 dark:text-slate-200"
-                        >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <Sparkles className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-                            <span className="truncate font-medium">{skill.name}</span>
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Remove skill ${skill.name} from ${station.label}`}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onRemoveFromStation(station.id, skill.id, 'skill');
-                            }}
-                            className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
-                          >
-                            <X className="w-3 h-3" aria-hidden="true" />
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </div>
-
-                {isDropTarget && (
-                  <div className="pt-1.5 border-t border-blue-200 dark:border-blue-800 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-                    Release to assign{' '}
-                    {draggingDefinition ? draggingDefinition.name : 'definition'} to{' '}
-                    {station.label}
-                  </div>
-                )}
-              </div>
-            </div>
+              station={station}
+              definition={def}
+              assignedAgents={assignedAgents}
+              assignedSkills={assignedSkills}
+              orderNum={stageIndexByStationId.get(station.id) || 0}
+              isSelected={selectedStationId === station.id}
+              isHighlighted={highlightedStationId === station.id}
+              isDropTarget={
+                dropTargetStationId === station.id || touchDropTargetStationId === station.id
+              }
+              isDraggingAssignable={isDraggingAssignable}
+              isConnectTargetCandidate={
+                Boolean(clickConnectSourceId) && clickConnectSourceId !== station.id
+              }
+              isWireSourceActive={
+                clickConnectSourceId === station.id || wireDrag?.sourceId === station.id
+              }
+              isDraggingNode={nodeDrag?.stationId === station.id}
+              draggingDefinition={draggingDefinition}
+              lintSeverity={lintReport.stationSeverity[station.id]}
+              onDragEnter={handleStationDragEnter}
+              onDragOver={handleStationDragOver}
+              onDragLeave={handleStationDragLeave}
+              onDrop={handleStationDrop}
+              onClickStation={handleClickStation}
+              onInputPortClick={handleInputPortClick}
+              onStartWireFromOutput={handleStartWireFromOutput}
+              onStartNodeDrag={handleStartNodeDrag}
+              onDeleteStation={onDeleteStation}
+              onRemoveFromStation={onRemoveFromStation}
+              onOpenDiagnostics={handleOpenDiagnostics}
+            />
           );
         })}
 
         {/* Edge Labels Layer (rendered above nodes so labels never clip behind cards) */}
-        {edges.map((edge) => {
-          const summary = formatEdgeSummary(edge);
-          if (!summary) return null;
-          const source = stationMap.get(edge.sourceId);
-          const target = stationMap.get(edge.targetId);
-          if (!source || !target) return null;
-
-          const x1 = source.x + STATION_CARD_WIDTH;
-          const y1 = source.y + PORT_OFFSET_Y;
-          const x2 = target.x;
-          const y2 = target.y + PORT_OFFSET_Y;
-          const { labelX, labelY } = buildEdgeGeometry(x1, y1, x2, y2);
-          const isSelected = selectedEdgeId === edge.id;
-          const cond = edge.conditionType || 'default';
-
-          let badgeClasses =
-            'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-slate-400 dark:hover:border-slate-500';
-          if (isSelected) {
-            badgeClasses =
-              'bg-blue-50 dark:bg-blue-950 border-blue-600 dark:border-blue-400 text-blue-800 dark:text-blue-200 font-medium';
-          } else if (cond === 'on-pass') {
-            badgeClasses =
-              'bg-emerald-50 dark:bg-emerald-950/90 border-emerald-300 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200';
-          } else if (cond === 'on-fail') {
-            badgeClasses =
-              'bg-red-50 dark:bg-red-950/90 border-red-300 dark:border-red-700 text-red-800 dark:text-red-200';
-          } else if (cond === 'retry') {
-            badgeClasses =
-              'bg-amber-50 dark:bg-amber-950/90 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200';
-          } else if (edge.requiresApproval) {
-            badgeClasses =
-              'bg-blue-50/90 dark:bg-blue-950/80 border-blue-300 dark:border-blue-700 text-blue-800 dark:text-blue-200';
-          }
-
-          return (
-            <button
-              key={`label-${edge.id}`}
-              type="button"
-              data-testid={`edge-label-${edge.id}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectEdge(edge.id);
-                onSelectStation(null);
-              }}
-              style={{
-                transform: `translate(${labelX}px, ${labelY}px) translate(-50%, -50%)`,
-              }}
-              className={`absolute top-0 left-0 inline-flex items-center gap-1 px-2 py-0.5 rounded border font-mono text-[10.5px] whitespace-nowrap transition-colors shadow-2xs ${badgeClasses}`}
-            >
-              {cond === 'retry' && (
-                <RotateCcw className="w-3 h-3 shrink-0" aria-hidden="true" />
-              )}
-              {edge.requiresApproval && (
-                <ShieldCheck className="w-3 h-3 shrink-0" aria-hidden="true" />
-              )}
-              <span>{summary}</span>
-            </button>
-          );
-        })}
+        <CanvasEdgeLabels
+          edges={edges}
+          stationMap={stationMap}
+          selectedEdgeId={selectedEdgeId}
+          onSelectEdge={onSelectEdge}
+          onSelectStation={onSelectStation}
+        />
       </div>
 
       {/* Diagnostics & Shortcuts Popovers */}
@@ -1187,209 +813,31 @@ export function PipelineCanvas({
       )}
 
       {/* Responsive Bottom Canvas Controls Bar */}
-      <div className="absolute bottom-3 inset-x-3 xl:inset-x-4 xl:bottom-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
-        {/* Left group: Mobile Drawer Triggers + Desktop Undo/Redo & Diagnostics */}
-        <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
-          {(onOpenLibraryDrawer || onOpenInspectorDrawer) && (
-            <div className="xl:hidden flex items-center gap-1.5">
-              {onOpenLibraryDrawer && (
-                <button
-                  type="button"
-                  onClick={onOpenLibraryDrawer}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md shadow-sm transition-colors whitespace-nowrap"
-                >
-                  <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                  Library
-                </button>
-              )}
-              {onOpenInspectorDrawer && (
-                <button
-                  type="button"
-                  onClick={onOpenInspectorDrawer}
-                  className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md shadow-sm transition-colors whitespace-nowrap"
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-                  <span className="hidden xs:inline">
-                    {selectedStationId
-                      ? 'Inspect'
-                      : selectedEdgeId
-                        ? 'Edge'
-                        : 'Settings'}
-                  </span>
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Undo / Redo + Diagnostics cluster */}
-          <div className="flex items-center gap-0.5 sm:gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md shadow-xs">
-            <button
-              type="button"
-              disabled={!canUndo}
-              onClick={onUndo}
-              aria-label={undoLabel ? `Undo: ${undoLabel}` : 'Undo'}
-              title={undoLabel ? `Undo: ${undoLabel} (Ctrl+Z)` : 'Nothing to undo (Ctrl+Z)'}
-              className="min-w-[30px] min-h-[30px] sm:min-w-0 sm:min-h-0 p-1.5 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:hover:bg-transparent rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Undo2 className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              disabled={!canRedo}
-              onClick={onRedo}
-              aria-label={redoLabel ? `Redo: ${redoLabel}` : 'Redo'}
-              title={redoLabel ? `Redo: ${redoLabel} (Ctrl+Shift+Z)` : 'Nothing to redo (Ctrl+Shift+Z)'}
-              className="min-w-[30px] min-h-[30px] sm:min-w-0 sm:min-h-0 p-1.5 inline-flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:hover:bg-transparent rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Redo2 className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
-            <div className="w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" aria-hidden="true" />
-            <button
-              type="button"
-              data-testid="diagnostics-toggle"
-              aria-expanded={diagnosticsOpen}
-              aria-label={`Pipeline diagnostics: ${lintReport.errorCount} errors, ${lintReport.warningCount} warnings, ${lintReport.infoCount} info`}
-              title="Toggle pipeline diagnostics"
-              onClick={() => onToggleDiagnostics()}
-              className={`min-h-[30px] sm:min-h-0 inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                diagnosticsOpen
-                  ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              {lintReport.errorCount === 0 &&
-              lintReport.warningCount === 0 &&
-              lintReport.infoCount === 0 ? (
-                <>
-                  <CheckCircle2
-                    className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0"
-                    aria-hidden="true"
-                  />
-                  <span className="hidden sm:inline font-mono tabular-nums text-[11px] text-emerald-700 dark:text-emerald-400">
-                    0 issues
-                  </span>
-                </>
-              ) : (
-                <>
-                  {lintReport.errorCount > 0 && (
-                    <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[11px] font-semibold text-red-600 dark:text-red-400">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      {lintReport.errorCount}
-                    </span>
-                  )}
-                  {lintReport.warningCount > 0 && (
-                    <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      {lintReport.warningCount}
-                    </span>
-                  )}
-                  {lintReport.infoCount > 0 && (
-                    <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[11px] font-semibold text-sky-600 dark:text-sky-400">
-                      <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      {lintReport.infoCount}
-                    </span>
-                  )}
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* Right group: Zoom / Fit / Layout / Clear / Shortcuts */}
-        <div className="flex items-center gap-0.5 sm:gap-1 p-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-md shadow-xs pointer-events-auto">
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.1).toFixed(2))))}
-            aria-label="Zoom out"
-            title="Zoom out (-)"
-            className="hidden sm:inline-flex p-1.5 items-center justify-center text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
-          >
-            <Minus className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-          <span className="hidden sm:inline-block px-1.5 font-mono tabular-nums text-xs text-slate-700 dark:text-slate-300 min-w-[44px] text-center">
-            {Math.round(zoom * 100)}%
-          </span>
-          <button
-            type="button"
-            onClick={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
-            aria-label="Zoom in"
-            title="Zoom in (=)"
-            className="hidden sm:inline-flex p-1.5 items-center justify-center text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-          <div className="hidden sm:block w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" aria-hidden="true" />
-          <button
-            type="button"
-            onClick={handleFitView}
-            aria-label="Fit pipeline to view"
-            title="Fit to view (0)"
-            className="min-h-[30px] sm:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors whitespace-nowrap"
-          >
-            <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">Fit</span>
-          </button>
-          {onToggleSnapToGrid && (
-            <button
-              type="button"
-              data-testid="snap-grid-toggle"
-              aria-pressed={snapToGridEnabled}
-              onClick={onToggleSnapToGrid}
-              aria-label={snapToGridEnabled ? 'Disable snap to grid' : 'Enable snap to grid'}
-              title={
-                snapToGridEnabled
-                  ? 'Snap to 24px grid enabled (G)'
-                  : 'Snap to 24px grid disabled (G)'
-              }
-              className={`min-h-[30px] sm:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap ${
-                snapToGridEnabled
-                  ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200'
-                  : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-              }`}
-            >
-              <Grid2x2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden lg:inline">Snap</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onAutoLayout}
-            aria-label="Auto-layout stations"
-            title="Auto-layout stations left to right"
-            className="min-h-[30px] sm:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors whitespace-nowrap"
-          >
-            <LayoutGrid className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden md:inline">Auto-layout</span>
-          </button>
-          <div className="hidden sm:block w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" aria-hidden="true" />
-          <button
-            type="button"
-            onClick={onClearCanvas}
-            aria-label="Clear canvas"
-            title="Remove all stations and edges from canvas"
-            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded transition-colors whitespace-nowrap"
-          >
-            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-            Clear
-          </button>
-          <div className="hidden sm:block w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" aria-hidden="true" />
-          <button
-            type="button"
-            data-testid="shortcuts-toggle"
-            aria-expanded={shortcutsOpen}
-            aria-label="Keyboard shortcuts"
-            title="Keyboard shortcuts (?)"
-            onClick={() => onToggleShortcuts()}
-            className={`hidden sm:inline-flex items-center justify-center p-1.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-              shortcutsOpen
-                ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
-                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <Keyboard className="w-3.5 h-3.5" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
+      <CanvasToolbar
+        zoom={zoom}
+        selectedStationId={selectedStationId}
+        selectedEdgeId={selectedEdgeId}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        undoLabel={undoLabel}
+        redoLabel={redoLabel}
+        lintReport={lintReport}
+        diagnosticsOpen={diagnosticsOpen}
+        shortcutsOpen={shortcutsOpen}
+        snapToGridEnabled={snapToGridEnabled}
+        onOpenLibraryDrawer={onOpenLibraryDrawer}
+        onOpenInspectorDrawer={onOpenInspectorDrawer}
+        onUndo={onUndo}
+        onRedo={onRedo}
+        onToggleDiagnostics={onToggleDiagnostics}
+        onToggleShortcuts={onToggleShortcuts}
+        onZoomOut={() => setZoom((z) => Math.max(0.35, Number((z - 0.1).toFixed(2))))}
+        onZoomIn={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
+        onFitView={handleFitView}
+        onToggleSnapToGrid={onToggleSnapToGrid}
+        onAutoLayout={onAutoLayout}
+        onClearCanvas={onClearCanvas}
+      />
     </div>
   );
 }

@@ -1,4 +1,15 @@
-import type { PipelineState } from '../types/pipeline';
+import type {
+  MarkdownDefinition,
+  McpServerConfig,
+  PipelineState,
+} from '../types/pipeline';
+import { mergeMcpServers, normalizeMcpServer } from './mcpConfig';
+import {
+  CURRENT_WORKSPACE_SCHEMA_VERSION,
+  mergeSharedDefinitions,
+  migrateWorkspacePayload,
+  normalizeDefinitionsList,
+} from './workspaceMigrations';
 
 export interface SavedWorkflowRecord {
   id: string;
@@ -7,8 +18,12 @@ export interface SavedWorkflowRecord {
 }
 
 export interface WorkspaceCollection {
-  version: 1;
+  version: 2;
   activeWorkflowId: string;
+  /** Shared workspace library of markdown definitions across all workflows. */
+  definitions: MarkdownDefinition[];
+  /** Shared workspace library of MCP server configurations across all workflows. */
+  mcpServers: McpServerConfig[];
   workflows: SavedWorkflowRecord[];
 }
 
@@ -16,19 +31,69 @@ export function generateWorkflowRecordId(): string {
   return `wf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+/**
+ * Ensures every workflow record points to the same canonical shared `definitions`
+ * and `mcpServers` arrays, pruning any deleted MCP references cleanly.
+ */
+function hydrateWorkspaceRecords(
+  workflows: SavedWorkflowRecord[],
+  definitions: MarkdownDefinition[],
+  mcpServers: McpServerConfig[],
+): SavedWorkflowRecord[] {
+  const validMcpIds = new Set(mcpServers.map((s) => s.id));
+  const validDefIds = new Set(definitions.map((d) => d.id));
+
+  return workflows.map((rec) => {
+    const wf = rec.state.workflow;
+    const filteredMcpIds = (wf.mcpServerIds || []).filter((id) => validMcpIds.has(id));
+    const filteredGlobalAgents = wf.globalAgentIds.filter((id) => validDefIds.has(id));
+    const filteredGlobalSkills = wf.globalSkillIds.filter((id) => validDefIds.has(id));
+    const templateId =
+      wf.workflowTemplateId && validDefIds.has(wf.workflowTemplateId)
+        ? wf.workflowTemplateId
+        : null;
+
+    return {
+      ...rec,
+      state: {
+        ...rec.state,
+        workflow: {
+          ...wf,
+          globalAgentIds: filteredGlobalAgents,
+          globalSkillIds: filteredGlobalSkills,
+          workflowTemplateId: templateId,
+          mcpServerIds: filteredMcpIds,
+        },
+        definitions,
+        mcpServers,
+      },
+    };
+  });
+}
+
 export function createInitialWorkspace(
   initialState: PipelineState,
   nowIso: string = new Date().toISOString(),
   id: string = 'wf-default',
 ): WorkspaceCollection {
+  const definitions = normalizeDefinitionsList(initialState.definitions || []);
+  const mcpServers = (initialState.mcpServers || []).map(normalizeMcpServer);
+  const hydratedState: PipelineState = {
+    ...initialState,
+    definitions,
+    mcpServers,
+  };
+
   return {
-    version: 1,
+    version: CURRENT_WORKSPACE_SCHEMA_VERSION,
     activeWorkflowId: id,
+    definitions,
+    mcpServers,
     workflows: [
       {
         id,
         updatedAt: nowIso,
-        state: initialState,
+        state: hydratedState,
       },
     ],
   };
@@ -43,27 +108,43 @@ export function getActiveWorkflowRecord(
   );
 }
 
+/**
+ * Updates the active workflow AND propagates any edits to `definitions` or `mcpServers`
+ * across the shared workspace library so all workflows stay in sync.
+ */
 export function upsertActiveWorkflowState(
   workspace: WorkspaceCollection,
   nextState: PipelineState,
   nowIso: string = new Date().toISOString(),
 ): WorkspaceCollection {
+  const sharedDefs = nextState.definitions;
+  const sharedMcp = (nextState.mcpServers || []).map(normalizeMcpServer);
+
   const exists = workspace.workflows.some((w) => w.id === workspace.activeWorkflowId);
   if (!exists) {
     const id = generateWorkflowRecordId();
+    const rawWorkflows = [{ id, updatedAt: nowIso, state: nextState }, ...workspace.workflows];
     return {
-      version: 1,
+      version: CURRENT_WORKSPACE_SCHEMA_VERSION,
       activeWorkflowId: id,
-      workflows: [{ id, updatedAt: nowIso, state: nextState }, ...workspace.workflows],
+      definitions: sharedDefs,
+      mcpServers: sharedMcp,
+      workflows: hydrateWorkspaceRecords(rawWorkflows, sharedDefs, sharedMcp),
     };
   }
+
+  const updatedWorkflows = workspace.workflows.map((w) =>
+    w.id === workspace.activeWorkflowId
+      ? { ...w, updatedAt: nowIso, state: nextState }
+      : w,
+  );
+
   return {
-    ...workspace,
-    workflows: workspace.workflows.map((w) =>
-      w.id === workspace.activeWorkflowId
-        ? { ...w, updatedAt: nowIso, state: nextState }
-        : w,
-    ),
+    version: CURRENT_WORKSPACE_SCHEMA_VERSION,
+    activeWorkflowId: workspace.activeWorkflowId,
+    definitions: sharedDefs,
+    mcpServers: sharedMcp,
+    workflows: hydrateWorkspaceRecords(updatedWorkflows, sharedDefs, sharedMcp),
   };
 }
 
@@ -73,17 +154,40 @@ export function addWorkflowToWorkspace(
   nowIso: string = new Date().toISOString(),
   customId?: string,
 ): { workspace: WorkspaceCollection; record: SavedWorkflowRecord } {
-  const record: SavedWorkflowRecord = {
-    id: customId || generateWorkflowRecordId(),
-    updatedAt: nowIso,
-    state,
-  };
+  const sharedDefs = mergeSharedDefinitions(
+    workspace.definitions || [],
+    state.definitions || [],
+  );
+  const sharedMcp = mergeMcpServers(
+    workspace.mcpServers || [],
+    state.mcpServers || [],
+  );
+
+  const newRecordId = customId || generateWorkflowRecordId();
+  const rawWorkflows: SavedWorkflowRecord[] = [
+    {
+      id: newRecordId,
+      updatedAt: nowIso,
+      state: {
+        ...state,
+        definitions: sharedDefs,
+        mcpServers: sharedMcp,
+      },
+    },
+    ...workspace.workflows,
+  ];
+
+  const hydrated = hydrateWorkspaceRecords(rawWorkflows, sharedDefs, sharedMcp);
+  const record = hydrated[0];
+
   return {
     record,
     workspace: {
-      version: 1,
+      version: CURRENT_WORKSPACE_SCHEMA_VERSION,
       activeWorkflowId: record.id,
-      workflows: [record, ...workspace.workflows],
+      definitions: sharedDefs,
+      mcpServers: sharedMcp,
+      workflows: hydrated,
     },
   };
 }
@@ -122,9 +226,17 @@ export function duplicateWorkspaceWorkflow(
     counter += 1;
   }
 
-  const clonedState: PipelineState = JSON.parse(JSON.stringify(source.state));
-  clonedState.workflow.title = nextTitle;
-  clonedState.workflow.slug = `${source.state.workflow.slug}-copy`;
+  const clonedState: PipelineState = {
+    workflow: {
+      ...JSON.parse(JSON.stringify(source.state.workflow)),
+      title: nextTitle,
+      slug: `${source.state.workflow.slug}-copy`,
+    },
+    definitions: workspace.definitions,
+    mcpServers: workspace.mcpServers,
+    stations: JSON.parse(JSON.stringify(source.state.stations)),
+    edges: JSON.parse(JSON.stringify(source.state.edges)),
+  };
 
   const { workspace: nextWorkspace, record } = addWorkflowToWorkspace(
     workspace,
@@ -150,20 +262,32 @@ export function deleteWorkspaceWorkflow(
       ? remaining[0].id
       : workspace.activeWorkflowId;
   return {
-    version: 1,
+    ...workspace,
     activeWorkflowId: nextActive,
     workflows: remaining,
   };
 }
 
+/**
+ * Serializes a v2 workspace backup with a deduplicated root library (`definitions` & `mcpServers`)
+ * and lean per-workflow graphs (`workflow`, `stations`, `edges`).
+ */
 export function serializeWorkspaceBackup(workspace: WorkspaceCollection): string {
   return JSON.stringify(
     {
       format: 'pipespec-workspace',
-      version: 1,
+      version: CURRENT_WORKSPACE_SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
       activeWorkflowId: workspace.activeWorkflowId,
-      workflows: workspace.workflows,
+      definitions: workspace.definitions,
+      mcpServers: workspace.mcpServers,
+      workflows: workspace.workflows.map((w) => ({
+        id: w.id,
+        updatedAt: w.updatedAt,
+        workflow: w.state.workflow,
+        stations: w.state.stations,
+        edges: w.state.edges,
+      })),
     },
     null,
     2,
@@ -175,37 +299,14 @@ export function parseWorkspaceBackup(
 ): { workspace: WorkspaceCollection } | { error: string } {
   try {
     const parsed = JSON.parse(rawJson);
-    if (
-      parsed &&
-      Array.isArray(parsed.workflows) &&
-      parsed.workflows.length > 0 &&
-      parsed.workflows.every(
-        (w: unknown) =>
-          typeof w === 'object' &&
-          w !== null &&
-          typeof (w as SavedWorkflowRecord).id === 'string' &&
-          typeof (w as SavedWorkflowRecord).state === 'object' &&
-          (w as SavedWorkflowRecord).state !== null &&
-          Array.isArray((w as SavedWorkflowRecord).state.stations) &&
-          Array.isArray((w as SavedWorkflowRecord).state.edges) &&
-          Array.isArray((w as SavedWorkflowRecord).state.definitions),
-      )
-    ) {
-      const workflows = parsed.workflows as SavedWorkflowRecord[];
-      const activeId =
-        typeof parsed.activeWorkflowId === 'string' &&
-        workflows.some((w) => w.id === parsed.activeWorkflowId)
-          ? parsed.activeWorkflowId
-          : workflows[0].id;
-      return {
-        workspace: {
-          version: 1,
-          activeWorkflowId: activeId,
-          workflows,
-        },
-      };
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.workflows)) {
+      return { error: 'File is not a valid PipeSpec workspace backup.' };
     }
-    return { error: 'File is not a valid PipeSpec workspace backup.' };
+    const migrated = migrateWorkspacePayload(parsed);
+    if (!migrated) {
+      return { error: 'File is not a valid PipeSpec workspace backup.' };
+    }
+    return { workspace: migrated };
   } catch {
     return { error: 'Could not parse workspace backup JSON.' };
   }
