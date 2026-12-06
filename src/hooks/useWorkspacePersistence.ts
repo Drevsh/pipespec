@@ -1,19 +1,35 @@
 import { useEffect, useRef } from 'react';
 import { createInitialPipelineState } from '../data/starterLibrary';
-import type { ExportHarnessPreset } from '../types/pipeline';
+import type {
+  CanvasStation,
+  ExportHarnessPreset,
+  PipelineEdge,
+  PipelineState,
+  WorkflowConfig,
+} from '../types/pipeline';
 import { isValidHarnessPreset } from '../utils/harnessPresets';
 import { migrateWorkspacePayload } from '../utils/workspaceMigrations';
-import {
-  createInitialWorkspace,
-  serializeWorkspaceBackup,
-  type WorkspaceCollection,
-} from '../utils/workspaceStore';
+import { getActiveWorkflowRecord, type SavedWorkflowRecord } from '../utils/workspaceStore';
 
 const LEGACY_STORAGE_KEY = 'pipespec_pipeline_state_v1';
-const WORKSPACE_STORAGE_KEY = 'pipespec_workspace_v2';
+const LEGACY_WORKSPACE_STORAGE_KEY = 'pipespec_workspace_v2';
+const CURRENT_WORKFLOW_STORAGE_KEY = 'pipespec_current_workflow_v3';
 const THEME_STORAGE_KEY = 'pipespec_theme';
 const HARNESS_STORAGE_KEY = 'pipespec_export_harness';
 const PANEL_LAYOUT_STORAGE_KEY = 'pipespec_panel_layout_v1';
+
+/**
+ * Local browser persistence now covers ONLY the user's current working workflow
+ * (`workflow`, `stations`, `edges`) — shared agents, skills, stations, policies,
+ * MCP servers, and published workflows live in the shared Firestore database.
+ */
+export interface LocalCurrentWorkflowDraft {
+  id: string;
+  updatedAt: string;
+  workflow: WorkflowConfig;
+  stations: CanvasStation[];
+  edges: PipelineEdge[];
+}
 
 export function loadInitialPanelLayout(): { left: boolean; right: boolean } {
   try {
@@ -58,44 +74,118 @@ export function loadInitialTheme(): 'light' | 'dark' {
   return 'light';
 }
 
-export function loadSavedWorkspace(): WorkspaceCollection {
+function serializeCurrentWorkflowDraft(
+  activeWorkflowId: string,
+  state: PipelineState,
+): string {
+  const draft: LocalCurrentWorkflowDraft = {
+    id: activeWorkflowId || 'wf-local-draft',
+    updatedAt: new Date().toISOString(),
+    workflow: state.workflow,
+    stations: state.stations,
+    edges: state.edges,
+  };
+  return JSON.stringify(draft);
+}
+
+/**
+ * Loads ONLY the single current working workflow from localStorage.
+ * Migrates seamlessly from older v2/v1 keys if present, keeping only the active workflow.
+ */
+export function loadLocalCurrentWorkflow(): SavedWorkflowRecord {
+  const starter = createInitialPipelineState();
+
   try {
-    const rawWorkspace = localStorage.getItem(WORKSPACE_STORAGE_KEY);
-    if (rawWorkspace) {
-      const migrated = migrateWorkspacePayload(JSON.parse(rawWorkspace));
-      if (migrated) {
-        return migrated;
+    const rawCurrent = localStorage.getItem(CURRENT_WORKFLOW_STORAGE_KEY);
+    if (rawCurrent) {
+      const parsed = JSON.parse(rawCurrent) as Partial<LocalCurrentWorkflowDraft>;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        parsed.workflow &&
+        Array.isArray(parsed.stations) &&
+        Array.isArray(parsed.edges)
+      ) {
+        return {
+          id: typeof parsed.id === 'string' && parsed.id ? parsed.id : 'wf-local-draft',
+          updatedAt:
+            typeof parsed.updatedAt === 'string' && parsed.updatedAt
+              ? parsed.updatedAt
+              : new Date().toISOString(),
+          state: {
+            workflow: parsed.workflow,
+            stations: parsed.stations,
+            edges: parsed.edges,
+            definitions: starter.definitions,
+            mcpServers: starter.mcpServers,
+          },
+        };
       }
     }
 
-    // Seamless migration from legacy single-workflow localStorage key (v0)
+    // One-time migration: extract only the active workflow from legacy storage keys
+    const legacyWorkspaceRaw = localStorage.getItem(LEGACY_WORKSPACE_STORAGE_KEY);
+    if (legacyWorkspaceRaw) {
+      const migrated = migrateWorkspacePayload(JSON.parse(legacyWorkspaceRaw));
+      if (migrated) {
+        const active = getActiveWorkflowRecord(migrated);
+        return {
+          id: active.id,
+          updatedAt: active.updatedAt,
+          state: {
+            workflow: active.state.workflow,
+            stations: active.state.stations,
+            edges: active.state.edges,
+            definitions: starter.definitions,
+            mcpServers: starter.mcpServers,
+          },
+        };
+      }
+    }
+
     const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (legacyRaw) {
       const migrated = migrateWorkspacePayload(JSON.parse(legacyRaw));
       if (migrated) {
-        return migrated;
+        const active = getActiveWorkflowRecord(migrated);
+        return {
+          id: active.id,
+          updatedAt: active.updatedAt,
+          state: {
+            workflow: active.state.workflow,
+            stations: active.state.stations,
+            edges: active.state.edges,
+            definitions: starter.definitions,
+            mcpServers: starter.mcpServers,
+          },
+        };
       }
     }
   } catch {
-    // fallback to starter workspace
+    // fallback to starter workflow
   }
-  return createInitialWorkspace(createInitialPipelineState());
+
+  return {
+    id: 'wf-default',
+    updatedAt: new Date().toISOString(),
+    state: starter,
+  };
 }
 
 /**
- * Persists theme, export harness, panel layout, and debounced (~250ms) compact v2
- * workspace payloads to `localStorage`, flushing immediately on page unload so no
- * edits are ever lost.
+ * Persists theme, export harness, panel layout, and ONLY the active current workflow
+ * (`workflow`, `stations`, `edges`) to `localStorage` with debounce + unload flush.
  */
 export function useWorkspacePersistence(params: {
-  workspace: WorkspaceCollection;
+  activeWorkflowId: string;
+  currentState: PipelineState;
   theme: 'light' | 'dark';
   exportHarness: ExportHarnessPreset;
   panelLayout: { left: boolean; right: boolean };
 }) {
-  const { workspace, theme, exportHarness, panelLayout } = params;
-  const latestWorkspaceRef = useRef(workspace);
-  latestWorkspaceRef.current = workspace;
+  const { activeWorkflowId, currentState, theme, exportHarness, panelLayout } = params;
+  const latestRef = useRef({ activeWorkflowId, currentState });
+  latestRef.current = { activeWorkflowId, currentState };
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
@@ -126,24 +216,32 @@ export function useWorkspacePersistence(params: {
     const timer = window.setTimeout(() => {
       try {
         localStorage.setItem(
-          WORKSPACE_STORAGE_KEY,
-          serializeWorkspaceBackup(latestWorkspaceRef.current),
+          CURRENT_WORKFLOW_STORAGE_KEY,
+          serializeCurrentWorkflowDraft(
+            latestRef.current.activeWorkflowId,
+            latestRef.current.currentState,
+          ),
         );
+        // Clean up legacy full-workspace keys so local storage only holds the current workflow
+        localStorage.removeItem(LEGACY_WORKSPACE_STORAGE_KEY);
+        localStorage.removeItem(LEGACY_STORAGE_KEY);
       } catch {
         // ignore storage quota failures
       }
     }, 250);
 
     return () => window.clearTimeout(timer);
-  }, [workspace]);
+  }, [activeWorkflowId, currentState]);
 
-  // Flush pending workspace changes immediately if the user reloads or closes the tab
   useEffect(() => {
     const flush = () => {
       try {
         localStorage.setItem(
-          WORKSPACE_STORAGE_KEY,
-          serializeWorkspaceBackup(latestWorkspaceRef.current),
+          CURRENT_WORKFLOW_STORAGE_KEY,
+          serializeCurrentWorkflowDraft(
+            latestRef.current.activeWorkflowId,
+            latestRef.current.currentState,
+          ),
         );
       } catch {
         // ignore storage quota failures

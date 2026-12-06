@@ -1,0 +1,140 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { PIPELINE_PRESETS } from '../data/starterLibrary';
+import {
+  buildMultiWorkflowExportManifest,
+  resolveRecommendedExportHarness,
+} from './multiWorkflowExporter';
+import type { SavedWorkflowRecord } from './workspaceStore';
+
+function makeRecord(
+  id: string,
+  presetIndex: number,
+  harness: 'opencode' | 'github-claude',
+  overrides?: { title?: string; slug?: string; description?: string; mcpServerIds?: string[] },
+): SavedWorkflowRecord {
+  const state = PIPELINE_PRESETS[presetIndex].build(harness);
+  if (overrides?.title) state.workflow.title = overrides.title;
+  if (overrides?.slug) state.workflow.slug = overrides.slug;
+  if (overrides?.description !== undefined) state.workflow.description = overrides.description;
+  if (overrides?.mcpServerIds) state.workflow.mcpServerIds = overrides.mcpServerIds;
+  return {
+    id,
+    updatedAt: '2026-12-06T00:00:00.000Z',
+    state,
+  };
+}
+
+test('single selected workflow delegates cleanly to canonical WORKFLOW.md bundle', () => {
+  const rec = makeRecord('wf-1', 0, 'opencode', {
+    title: 'Delivery Flow',
+    slug: 'delivery-flow',
+  });
+  const result = buildMultiWorkflowExportManifest([rec], { harness: 'opencode' });
+
+  assert.equal(result.summary.workflowCount, 1);
+  assert.equal(result.workflows[0].workflowId, 'delivery-flow');
+  assert.equal(result.workflows[0].markdownPath, 'WORKFLOW.md');
+  assert.ok(result.entries.some((e) => e.path === 'WORKFLOW.md'));
+  assert.ok(result.entries.some((e) => e.path === 'pipeline.json'));
+  assert.equal(result.harnessMismatches.length, 0);
+});
+
+test('merges and deduplicates stations, agents, skills, and MCP configs across multiple workflows', () => {
+  const wf1 = makeRecord('wf-1', 0, 'opencode', {
+    title: 'Feature Delivery',
+    slug: 'feature-delivery',
+    description: 'Ships product features from requirements through QA sign-off.',
+    mcpServerIds: ['mcp-filesystem', 'mcp-github'],
+  });
+  const wf2 = makeRecord('wf-2', 1, 'opencode', {
+    title: 'Research Pipeline',
+    slug: 'research-pipeline',
+    description: 'Synthesizes sources into verified technical briefings.',
+    mcpServerIds: ['mcp-github', 'mcp-context7'],
+  });
+
+  const result = buildMultiWorkflowExportManifest([wf1, wf2], {
+    harness: 'opencode',
+    includeBothCopilotAndOpenCodeMcp: true,
+  });
+
+  assert.equal(result.summary.workflowCount, 2);
+  assert.ok(result.entries.some((e) => e.path === 'WORKFLOW.md'));
+  assert.ok(!result.entries.some((e) => e.path === 'WORKFLOWS.md'));
+  assert.ok(result.entries.some((e) => e.path === 'workflows/feature-delivery.md'));
+  assert.ok(result.entries.some((e) => e.path === 'workflows/research-pipeline.md'));
+  assert.ok(result.entries.some((e) => e.path === 'pipelines.json'));
+
+  // All paths must be strictly unique (zero duplicate files)
+  const paths = result.entries.map((e) => e.path);
+  assert.equal(new Set(paths).size, paths.length);
+
+  // Shared agent (e.g. Pipeline Orchestrator / Systems Architect) should appear only once
+  const orchestratorPaths = paths.filter((p) => p.includes('pipeline-orchestrator'));
+  assert.equal(orchestratorPaths.length, 1);
+
+  // Merged MCP configs should include union of filesystem + github + context7 without duplicates
+  const opencodeJson = result.entries.find((e) => e.path === 'opencode.json');
+  assert.ok(opencodeJson, 'Expected opencode.json in merged bundle');
+  const parsedOc = JSON.parse(opencodeJson.content);
+  assert.deepEqual(Object.keys(parsedOc.mcp.servers).sort(), [
+    'context7',
+    'filesystem',
+    'github',
+  ]);
+
+  const vscodeMcp = result.entries.find((e) => e.path === '.vscode/mcp.json');
+  assert.ok(vscodeMcp, 'Expected .vscode/mcp.json in merged bundle');
+  const parsedVscode = JSON.parse(vscodeMcp.content);
+  assert.deepEqual(Object.keys(parsedVscode.servers).sort(), [
+    'context7',
+    'filesystem',
+    'github',
+  ]);
+
+  // Root WORKFLOW.md lists only the provided workflows and their descriptions
+  const indexEntry = result.entries.find((e) => e.path === 'WORKFLOW.md')!;
+  assert.ok(indexEntry.content.includes('Feature Delivery'));
+  assert.ok(indexEntry.content.includes('`feature-delivery`'));
+  assert.ok(indexEntry.content.includes('workflows/feature-delivery.md'));
+  assert.ok(
+    indexEntry.content.includes('Ships product features from requirements through QA sign-off.'),
+  );
+  assert.ok(indexEntry.content.includes('Research Pipeline'));
+  assert.ok(indexEntry.content.includes('`research-pipeline`'));
+  assert.ok(indexEntry.content.includes('workflows/research-pipeline.md'));
+  assert.ok(
+    indexEntry.content.includes('Synthesizes sources into verified technical briefings.'),
+  );
+  assert.ok(!indexEntry.content.includes('Merged Shared Definitions'));
+  assert.ok(!indexEntry.content.includes('### MCP Servers'));
+});
+
+test('deduplicates colliding workflow slugs cleanly and flags mixed-harness mismatches', () => {
+  const wf1 = makeRecord('wf-1', 0, 'opencode', {
+    title: 'Release Flow',
+    slug: 'release-flow',
+  });
+  const wf2 = makeRecord('wf-2', 0, 'github-claude', {
+    title: 'Release Flow GH',
+    slug: 'release-flow',
+  });
+
+  assert.equal(resolveRecommendedExportHarness([wf1, wf2]), 'generic');
+  assert.equal(resolveRecommendedExportHarness([wf1]), 'opencode');
+  assert.equal(resolveRecommendedExportHarness([wf2]), 'github-copilot');
+
+  const result = buildMultiWorkflowExportManifest([wf1, wf2], {
+    harness: 'opencode',
+  });
+
+  assert.deepEqual(
+    result.workflows.map((w) => w.workflowId),
+    ['release-flow', 'release-flow-2'],
+  );
+  assert.ok(result.entries.some((e) => e.path === 'workflows/release-flow.md'));
+  assert.ok(result.entries.some((e) => e.path === 'workflows/release-flow-2.md'));
+  assert.equal(result.harnessMismatches.length, 1);
+  assert.equal(result.harnessMismatches[0].workflowId, 'release-flow-2');
+});

@@ -74,6 +74,29 @@ export const STARTER_MCP_SERVERS: McpServerConfig[] = [
     }),
     tags: ['browser', 'qa'],
   },
+  {
+    id: 'mcp-mattermost',
+    key: 'mattermost',
+    name: 'Mattermost',
+    description:
+      'Connect to a deployed remote Mattermost MCP server to read channels, search threads, and post updates.',
+    opencodeJson: prettyJson({
+      type: 'remote',
+      url: 'https://mattermost.example.com/mcp',
+      oauth: false,
+      headers: {
+        Authorization: 'Bearer {env:MATTERMOST_TOKEN}',
+      },
+    }),
+    githubJson: prettyJson({
+      type: 'http',
+      url: 'https://mattermost.example.com/mcp',
+      headers: {
+        Authorization: 'Bearer ${input:mattermostToken}',
+      },
+    }),
+    tags: ['chat', 'remote', 'team'],
+  },
 ];
 
 export interface McpServerTemplate {
@@ -182,6 +205,31 @@ export const MCP_SERVER_TEMPLATES: McpServerTemplate[] = [
         args: ['-y', '@modelcontextprotocol/server-postgres', '${input:postgresUrl}'],
       }),
       tags: ['database', 'sql'],
+    },
+  },
+  {
+    id: 'tpl-mattermost',
+    label: 'Mattermost Remote',
+    config: {
+      key: 'mattermost',
+      name: 'Mattermost',
+      description: 'Connect to a deployed remote Mattermost MCP server.',
+      opencodeJson: prettyJson({
+        type: 'remote',
+        url: 'https://mattermost.example.com/mcp',
+        oauth: false,
+        headers: {
+          Authorization: 'Bearer {env:MATTERMOST_TOKEN}',
+        },
+      }),
+      githubJson: prettyJson({
+        type: 'http',
+        url: 'https://mattermost.example.com/mcp',
+        headers: {
+          Authorization: 'Bearer ${input:mattermostToken}',
+        },
+      }),
+      tags: ['chat', 'remote', 'team'],
     },
   },
 ];

@@ -1,0 +1,312 @@
+{
+  "entities": {
+    "MarkdownDefinition": {
+      "title": "MarkdownDefinition",
+      "description": "A publicly readable station, AI agent, skill, or workflow policy markdown definition contributed by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique definition identifier matching the Firestore document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the contributor who created this definition.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Catalog visibility scope.",
+          "enum": ["public"]
+        },
+        "kind": {
+          "type": "string",
+          "description": "Definition category.",
+          "enum": ["station", "agent", "skill", "workflow"]
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable name of the definition.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "filename": {
+          "type": "string",
+          "description": "Target markdown filename.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Short summary of the definition.",
+          "maxLength": 2000
+        },
+        "content": {
+          "type": "string",
+          "description": "Full markdown file body including YAML frontmatter.",
+          "maxLength": 100000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of up to 30 tag strings."
+        },
+        "inputs": {
+          "type": "array",
+          "description": "Bounded list of up to 50 input artifact names."
+        },
+        "outputs": {
+          "type": "array",
+          "description": "Bounded list of up to 50 output artifact names."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "visibility",
+        "kind",
+        "name",
+        "filename",
+        "description",
+        "content",
+        "tags",
+        "inputs",
+        "outputs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "McpServer": {
+      "title": "McpServer",
+      "description": "A publicly readable MCP server JSON configuration entry contributed by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique MCP server identifier matching the Firestore document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the contributor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Catalog visibility scope.",
+          "enum": ["public"]
+        },
+        "key": {
+          "type": "string",
+          "description": "Server key inserted into opencode.json / .vscode/mcp.json.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_.\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the MCP server.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Short description of the MCP server.",
+          "maxLength": 2000
+        },
+        "opencodeJson": {
+          "type": "string",
+          "description": "Raw JSON object snippet for OpenCode MCP config (empty if unset).",
+          "maxLength": 50000
+        },
+        "githubJson": {
+          "type": "string",
+          "description": "Raw JSON object snippet for GitHub Copilot MCP config (empty if unset).",
+          "maxLength": 50000
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of up to 30 tag strings."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "visibility",
+        "key",
+        "name",
+        "description",
+        "opencodeJson",
+        "githubJson",
+        "tags",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Workflow": {
+      "title": "Workflow",
+      "description": "A publicly readable shared AI pipeline workflow contributed by a signed-in user.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique workflow document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the contributor.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Catalog visibility scope.",
+          "enum": ["public"]
+        },
+        "title": {
+          "type": "string",
+          "description": "Workflow title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "slug": {
+          "type": "string",
+          "description": "Workflow slug / ID used for export filenames.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "description": {
+          "type": "string",
+          "description": "Workflow description used by harnesses and merged indexes.",
+          "maxLength": 2000
+        },
+        "executionNotes": {
+          "type": "string",
+          "description": "Additional execution notes emitted in WORKFLOW.md.",
+          "maxLength": 20000
+        },
+        "targetHarness": {
+          "type": "string",
+          "description": "Target AI harness for the workflow.",
+          "enum": ["opencode", "github-claude"]
+        },
+        "globalAgentIds": {
+          "type": "array",
+          "description": "Bounded list of up to 100 global agent definition IDs."
+        },
+        "globalSkillIds": {
+          "type": "array",
+          "description": "Bounded list of up to 100 global skill definition IDs."
+        },
+        "mcpServerIds": {
+          "type": "array",
+          "description": "Bounded list of up to 100 assigned MCP server IDs."
+        },
+        "workflowTemplateId": {
+          "type": "string",
+          "description": "Assigned workflow policy definition ID, or empty string if none.",
+          "maxLength": 128
+        },
+        "inlineDefinitions": {
+          "type": "boolean",
+          "description": "Whether WORKFLOW.md inlines full definition bodies."
+        },
+        "variables": {
+          "type": "array",
+          "description": "Bounded list of up to 100 workflow variable maps."
+        },
+        "stations": {
+          "type": "array",
+          "description": "Bounded list of up to 200 canvas station maps."
+        },
+        "edges": {
+          "type": "array",
+          "description": "Bounded list of up to 400 pipeline edge maps."
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last edit for display sorting.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "visibility",
+        "title",
+        "slug",
+        "description",
+        "executionNotes",
+        "targetHarness",
+        "globalAgentIds",
+        "globalSkillIds",
+        "mcpServerIds",
+        "workflowTemplateId",
+        "inlineDefinitions",
+        "variables",
+        "stations",
+        "edges",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/definitions/{definitionId}": {
+      "schema": { "$ref": "#/entities/MarkdownDefinition" },
+      "description": "Shared public library of stations, AI agents, skills, and workflow policies readable by anyone and writable only by verified signed-in contributors."
+    },
+    "/mcpServers/{serverId}": {
+      "schema": { "$ref": "#/entities/McpServer" },
+      "description": "Shared public library of MCP server configurations readable by anyone and writable only by verified signed-in contributors."
+    },
+    "/workflows/{workflowId}": {
+      "schema": { "$ref": "#/entities/Workflow" },
+      "description": "Shared public library of AI pipeline workflows readable by anyone and writable only by verified signed-in contributors."
+    }
+  }
+}

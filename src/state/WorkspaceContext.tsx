@@ -20,10 +20,14 @@ import {
 import { useEditorShortcuts } from '../hooks/useEditorShortcuts';
 import { useTouchDrag, type TouchDragState } from '../hooks/useTouchDrag';
 import {
+  useCloudWorkspaceSync,
+  type CloudSyncStatus,
+} from '../hooks/useCloudWorkspaceSync';
+import {
   loadInitialHarness,
   loadInitialPanelLayout,
   loadInitialTheme,
-  loadSavedWorkspace,
+  loadLocalCurrentWorkflow,
   useWorkspacePersistence,
 } from '../hooks/useWorkspacePersistence';
 import type {
@@ -80,22 +84,24 @@ import {
   type PipelineLintReport,
 } from '../utils/pipelineLinter';
 import {
+  analyzeStationUpload,
+  needsStationFrontmatterReview,
+} from '../utils/stationFrontmatter';
+import {
   autoLayoutStations,
   generateWorkflowMarkdown,
   snapToGrid,
 } from '../utils/workflowGenerator';
 import { normalizePipelineState } from '../utils/workspaceMigrations';
 import {
-  addWorkflowToWorkspace,
-  deleteWorkspaceWorkflow,
-  duplicateWorkspaceWorkflow,
+  generateWorkflowRecordId,
   getActiveWorkflowRecord,
   parseWorkspaceBackup,
   serializeWorkspaceBackup,
-  switchWorkspaceWorkflow,
-  upsertActiveWorkflowState,
+  type SavedWorkflowRecord,
   type WorkspaceCollection,
 } from '../utils/workspaceStore';
+import type { PublicCatalogData } from '../utils/firestoreWorkspaceService';
 import {
   createInitialEditorUiState,
   editorUiReducer,
@@ -145,6 +151,7 @@ export interface WorkspaceContextValue {
 
   // Definitions & MCP actions
   handleUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => Promise<void>;
+  handleCommitStationUploads: (definitions: MarkdownDefinition[]) => void;
   handleSaveDefinition: (def: MarkdownDefinition, isNew: boolean) => void;
   handleDeleteDefinition: (defId: string) => void;
   handleSaveMcpServer: (
@@ -191,6 +198,7 @@ export interface WorkspaceContextValue {
   handleUpdateWorkflow: (patch: Partial<WorkflowConfig>) => void;
   handleChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
   handleCreateNewWorkflow: (input: CreateWorkflowInput) => void;
+  handleRenameWorkflow: (workflowId: string, title: string, slug: string) => void;
   handleSwitchWorkflow: (workflowId: string) => void;
   handleDuplicateWorkflow: (workflowId: string) => void;
   handleDeleteWorkflow: (workflowId: string) => void;
@@ -204,6 +212,21 @@ export interface WorkspaceContextValue {
   ) => void;
   handleFocusLintTarget: (diagnostic: LintDiagnostic) => void;
   handleExecuteCommand: (action: CommandAction) => void;
+
+  // Shared public catalog & cloud database actions
+  cloudSyncStatus: CloudSyncStatus;
+  cloudError: string | null;
+  lastSyncedAt: string | null;
+  canContribute: boolean;
+  canEditDefinition: (defId: string) => boolean;
+  canDeleteDefinition: (defId: string) => boolean;
+  canEditMcpServer: (serverId: string) => boolean;
+  canDeleteMcpServer: (serverId: string) => boolean;
+  canEditWorkflow: (workflowId: string) => boolean;
+  canDeleteWorkflow: (workflowId: string) => boolean;
+  isWorkflowPublished: (workflowId: string) => boolean;
+  handlePublishWorkflow: (workflowId?: string) => Promise<void>;
+  handleReloadCatalog: () => Promise<void>;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -212,9 +235,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
   const [exportHarness, setExportHarness] =
     useState<ExportHarnessPreset>(loadInitialHarness);
-  const [workspace, setWorkspace] = useState<WorkspaceCollection>(loadSavedWorkspace);
+  const initialDraftRef = useRef<SavedWorkflowRecord | null>(null);
+  if (!initialDraftRef.current) {
+    initialDraftRef.current = loadLocalCurrentWorkflow();
+  }
+  const [activeWorkflowId, setActiveWorkflowId] = useState<string>(
+    () => initialDraftRef.current!.id,
+  );
+  const [activeUpdatedAt, setActiveUpdatedAt] = useState<string>(
+    () => initialDraftRef.current!.updatedAt,
+  );
   const [history, setHistory] = useState<HistoryState<PipelineState>>(() =>
-    createHistoryState(getActiveWorkflowRecord(workspace).state),
+    createHistoryState(initialDraftRef.current!.state),
   );
   const state = history.present;
 
@@ -266,22 +298,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const next = updater(prev.present);
         return commitHistoryChange(prev, next, label);
       });
+      setActiveUpdatedAt(new Date().toISOString());
     },
     [],
   );
 
-  // Sync present history state into the shared v2 workspace collection
-  useEffect(() => {
-    setWorkspace((prev) => {
-      const active = getActiveWorkflowRecord(prev);
-      if (active.state === state) return prev;
-      return upsertActiveWorkflowState(prev, state);
-    });
-  }, [state]);
-
-  // Debounced localStorage persistence for workspace + theme + harness + panel layout
+  // Persist ONLY the current working workflow + theme + harness + panel layout locally
   useWorkspacePersistence({
-    workspace,
+    activeWorkflowId,
+    currentState: state,
     theme,
     exportHarness,
     panelLayout: ui.panelLayout,
@@ -297,6 +322,71 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       dispatchUi({ type: 'CLEAR_NOTICE_IF_MATCH', notice: message });
     }, 3200);
   }, []);
+
+  // Hydrate shared public catalog definitions & MCP servers into the active editor state
+  // without discarding the user's current local workflow graph.
+  const handleCatalogLoaded = useCallback((catalog: PublicCatalogData) => {
+    setHistory((prev) => ({
+      ...prev,
+      present: {
+        ...prev.present,
+        definitions: catalog.definitions,
+        mcpServers: catalog.mcpServers,
+      },
+    }));
+  }, []);
+
+  const {
+    cloudSyncStatus,
+    cloudError,
+    lastSyncedAt,
+    canContribute,
+    remoteWorkflows,
+    canEditDefinition,
+    canDeleteDefinition,
+    canEditMcpServer,
+    canDeleteMcpServer,
+    canEditWorkflow,
+    canDeleteWorkflow,
+    isWorkflowPublished,
+    reloadCatalog: handleReloadCatalog,
+    persistDefinition,
+    persistDefinitionsBatch,
+    removeDefinition,
+    persistMcpServer,
+    removeMcpServer,
+    persistWorkflow,
+    removeWorkflow,
+  } = useCloudWorkspaceSync({
+    onCatalogLoaded: handleCatalogLoaded,
+    onNotify: showNotice,
+  });
+
+  // Derive workspace view combining the current local workflow + shared published workflows
+  const workspace = useMemo<WorkspaceCollection>(() => {
+    const currentRecord: SavedWorkflowRecord = {
+      id: activeWorkflowId,
+      updatedAt: activeUpdatedAt,
+      state,
+    };
+    const otherRemoteRecords = remoteWorkflows
+      .filter((rw) => rw.id !== activeWorkflowId)
+      .map((rw) => ({
+        ...rw,
+        state: {
+          ...rw.state,
+          definitions: state.definitions,
+          mcpServers: state.mcpServers || [],
+        },
+      }));
+    return {
+      version: 2,
+      activeWorkflowId,
+      definitions: state.definitions,
+      mcpServers: state.mcpServers || [],
+      workflows: [currentRecord, ...otherRemoteRecords],
+    };
+  }, [activeWorkflowId, activeUpdatedAt, state, remoteWorkflows]);
 
   const openModal = useCallback((modal: Exclude<ActiveModal, null>) => {
     dispatchUi({ type: 'OPEN_MODAL', modal });
@@ -464,10 +554,105 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [ui.selectedEdgeId, commitState],
   );
 
-  // Definition & MCP handlers
+  // Definition & MCP handlers (signed-in contributors persist to the shared Firestore catalog)
+  const handleCommitStationUploads = useCallback(
+    (definitions: MarkdownDefinition[]) => {
+      if (!canContribute) {
+        showNotice('Sign in with Google to upload stations to the shared database.');
+        closeModal();
+        return;
+      }
+      if (definitions.length === 0) {
+        closeModal();
+        return;
+      }
+
+      void persistDefinitionsBatch(definitions).then((saved) => {
+        if (!saved) return;
+        commitState(
+          (prev) => ({
+            ...prev,
+            definitions: [...definitions, ...prev.definitions],
+          }),
+          definitions.length === 1
+            ? `Upload ${definitions[0].name}`
+            : `Upload ${definitions.length} stations`,
+        );
+        closeModal();
+        showNotice(
+          definitions.length === 1
+            ? `Uploaded ${definitions[0].name} to shared database`
+            : `Uploaded ${definitions.length} stations to shared database`,
+        );
+      });
+    },
+    [canContribute, persistDefinitionsBatch, commitState, closeModal, showNotice],
+  );
+
   const handleUploadFiles = useCallback(
     async (files: FileList | File[], forcedKind: DefinitionKind) => {
+      if (!canContribute) {
+        showNotice(
+          'Sign in with Google to upload new stations, AI agents, skills, or workflow policies.',
+        );
+        return;
+      }
+
       const list = Array.from(files);
+
+      if (forcedKind === 'station') {
+        const drafts = [];
+        for (const file of list) {
+          try {
+            const text = await file.text();
+            if (!text.trim()) continue;
+            drafts.push(analyzeStationUpload(file.name, text));
+          } catch {
+            // skip unreadable file
+          }
+        }
+
+        if (drafts.length === 0) {
+          showNotice('No valid markdown files were found to import.');
+          return;
+        }
+
+        if (needsStationFrontmatterReview(drafts)) {
+          openModal({ type: 'station-upload-review', drafts });
+          return;
+        }
+
+        const completeStations = drafts.map((draft) =>
+          parseMarkdownDefinition(
+            draft.filename,
+            draft.rawContent,
+            'station',
+            undefined,
+            'station',
+          ),
+        );
+
+        const saved = await persistDefinitionsBatch(completeStations);
+        if (!saved) return;
+
+        commitState(
+          (prev) => ({
+            ...prev,
+            definitions: [...completeStations, ...prev.definitions],
+          }),
+          completeStations.length === 1
+            ? `Upload ${completeStations[0].name}`
+            : `Upload ${completeStations.length} stations`,
+        );
+
+        showNotice(
+          completeStations.length === 1
+            ? `Uploaded ${completeStations[0].name} to shared database`
+            : `Uploaded ${completeStations.length} stations to shared database`,
+        );
+        return;
+      }
+
       const imported: MarkdownDefinition[] = [];
       let validationIssueCount = 0;
 
@@ -499,6 +684,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const saved = await persistDefinitionsBatch(imported);
+      if (!saved) return;
+
       commitState(
         (prev) => ({
           ...prev,
@@ -511,8 +699,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
       const baseMessage =
         imported.length === 1
-          ? `Uploaded ${imported[0].name} as ${imported[0].kind}`
-          : `Uploaded ${imported.length} ${forcedKind} definitions`;
+          ? `Uploaded ${imported[0].name} to shared database`
+          : `Uploaded ${imported.length} ${forcedKind} definitions to shared database`;
 
       showNotice(
         validationIssueCount > 0
@@ -520,125 +708,193 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           : baseMessage,
       );
     },
-    [commitState, showNotice],
+    [canContribute, persistDefinitionsBatch, commitState, openModal, showNotice],
   );
 
   const handleSaveDefinition = useCallback(
     (def: MarkdownDefinition, isNew: boolean) => {
-      commitState(
-        (prev) => {
-          const definitions = isNew
-            ? [def, ...prev.definitions]
-            : prev.definitions.map((d) => (d.id === def.id ? def : d));
-          return { ...prev, definitions };
-        },
-        isNew ? `Add ${def.name}` : `Edit ${def.name}`,
-      );
-      closeModal();
-      showNotice(isNew ? `Added ${def.name} to library` : `Updated ${def.name}`);
+      if (!canContribute || (!isNew && !canEditDefinition(def.id))) {
+        showNotice(
+          !canContribute
+            ? 'Sign in with Google to save or edit shared library definitions.'
+            : 'Only the original contributor can edit this shared definition.',
+        );
+        return;
+      }
+
+      void persistDefinition(def).then((saved) => {
+        if (!saved) return;
+        commitState(
+          (prev) => {
+            const exists = prev.definitions.some((d) => d.id === def.id);
+            const definitions = exists
+              ? prev.definitions.map((d) => (d.id === def.id ? def : d))
+              : [def, ...prev.definitions];
+            return { ...prev, definitions };
+          },
+          isNew ? `Add ${def.name}` : `Edit ${def.name}`,
+        );
+        closeModal();
+        showNotice(
+          isNew
+            ? `Saved ${def.name} to shared database`
+            : `Updated ${def.name} in shared database`,
+        );
+      });
     },
-    [commitState, closeModal, showNotice],
+    [canContribute, canEditDefinition, persistDefinition, commitState, closeModal, showNotice],
   );
 
   const handleDeleteDefinition = useCallback(
     (defId: string) => {
+      if (!canDeleteDefinition(defId)) {
+        showNotice(
+          !canContribute
+            ? 'Sign in with Google to delete shared library definitions.'
+            : 'Only definitions you uploaded can be deleted from the shared database.',
+        );
+        return;
+      }
       const targetDef = state.definitions.find((d) => d.id === defId);
-      commitState(
-        (prev) => {
-          const remainingStationIds = new Set(
-            prev.stations.filter((s) => s.definitionId !== defId).map((s) => s.id),
-          );
-          return {
-            ...prev,
-            workflow: {
-              ...prev.workflow,
-              globalAgentIds: prev.workflow.globalAgentIds.filter((id) => id !== defId),
-              globalSkillIds: prev.workflow.globalSkillIds.filter((id) => id !== defId),
-              workflowTemplateId:
-                prev.workflow.workflowTemplateId === defId
-                  ? null
-                  : prev.workflow.workflowTemplateId,
-            },
-            definitions: prev.definitions.filter((d) => d.id !== defId),
-            stations: prev.stations
-              .filter((s) => s.definitionId !== defId)
-              .map((s) => ({
-                ...s,
-                agentIds: s.agentIds.filter((id) => id !== defId),
-                skillIds: s.skillIds.filter((id) => id !== defId),
-              })),
-            edges: prev.edges.filter(
-              (e) =>
-                remainingStationIds.has(e.sourceId) && remainingStationIds.has(e.targetId),
-            ),
-          };
-        },
-        targetDef ? `Delete ${targetDef.name}` : 'Delete definition',
-      );
-      closeModal();
-      showNotice('Deleted markdown definition from library');
+      void removeDefinition(defId).then((removed) => {
+        if (!removed) return;
+        commitState(
+          (prev) => {
+            const remainingStationIds = new Set(
+              prev.stations.filter((s) => s.definitionId !== defId).map((s) => s.id),
+            );
+            return {
+              ...prev,
+              workflow: {
+                ...prev.workflow,
+                globalAgentIds: prev.workflow.globalAgentIds.filter((id) => id !== defId),
+                globalSkillIds: prev.workflow.globalSkillIds.filter((id) => id !== defId),
+                workflowTemplateId:
+                  prev.workflow.workflowTemplateId === defId
+                    ? null
+                    : prev.workflow.workflowTemplateId,
+              },
+              definitions: prev.definitions.filter((d) => d.id !== defId),
+              stations: prev.stations
+                .filter((s) => s.definitionId !== defId)
+                .map((s) => ({
+                  ...s,
+                  agentIds: s.agentIds.filter((id) => id !== defId),
+                  skillIds: s.skillIds.filter((id) => id !== defId),
+                })),
+              edges: prev.edges.filter(
+                (e) =>
+                  remainingStationIds.has(e.sourceId) && remainingStationIds.has(e.targetId),
+              ),
+            };
+          },
+          targetDef ? `Delete ${targetDef.name}` : 'Delete definition',
+        );
+        closeModal();
+        showNotice('Deleted definition from shared database');
+      });
     },
-    [state.definitions, commitState, closeModal, showNotice],
+    [
+      canContribute,
+      canDeleteDefinition,
+      removeDefinition,
+      state.definitions,
+      commitState,
+      closeModal,
+      showNotice,
+    ],
   );
 
   const handleSaveMcpServer = useCallback(
     (server: McpServerConfig, isNew: boolean, assignToWorkflow: boolean) => {
-      commitState(
-        (prev) => {
-          const currentServers = prev.mcpServers || [];
-          const nextServers = isNew
-            ? [server, ...currentServers]
-            : currentServers.map((s) => (s.id === server.id ? server : s));
-          const currentAssigned = prev.workflow.mcpServerIds || [];
-          const nextAssigned = assignToWorkflow
-            ? currentAssigned.includes(server.id)
-              ? currentAssigned
-              : [...currentAssigned, server.id]
-            : currentAssigned.filter((id) => id !== server.id);
+      if (!canContribute || (!isNew && !canEditMcpServer(server.id))) {
+        showNotice(
+          !canContribute
+            ? 'Sign in with Google to save or edit shared MCP servers.'
+            : 'Only the original contributor can edit this shared MCP server.',
+        );
+        return;
+      }
 
-          return {
-            ...prev,
-            mcpServers: nextServers,
-            workflow: {
-              ...prev.workflow,
-              mcpServerIds: nextAssigned,
-            },
-          };
-        },
-        isNew ? `Add MCP server ${server.name}` : `Edit MCP server ${server.name}`,
-      );
-      closeModal();
-      showNotice(
-        isNew
-          ? `Added MCP server ${server.name}${assignToWorkflow ? ' and assigned to workflow' : ''}`
-          : `Updated MCP server ${server.name}`,
-      );
+      void persistMcpServer(server).then((saved) => {
+        if (!saved) return;
+        commitState(
+          (prev) => {
+            const currentServers = prev.mcpServers || [];
+            const exists = currentServers.some((s) => s.id === server.id);
+            const nextServers = exists
+              ? currentServers.map((s) => (s.id === server.id ? server : s))
+              : [server, ...currentServers];
+            const currentAssigned = prev.workflow.mcpServerIds || [];
+            const nextAssigned = assignToWorkflow
+              ? currentAssigned.includes(server.id)
+                ? currentAssigned
+                : [...currentAssigned, server.id]
+              : currentAssigned.filter((id) => id !== server.id);
+
+            return {
+              ...prev,
+              mcpServers: nextServers,
+              workflow: {
+                ...prev.workflow,
+                mcpServerIds: nextAssigned,
+              },
+            };
+          },
+          isNew ? `Add MCP server ${server.name}` : `Edit MCP server ${server.name}`,
+        );
+        closeModal();
+        showNotice(
+          isNew
+            ? `Saved MCP server ${server.name} to shared database${assignToWorkflow ? ' and assigned to workflow' : ''}`
+            : `Updated MCP server ${server.name} in shared database`,
+        );
+      });
     },
-    [commitState, closeModal, showNotice],
+    [canContribute, canEditMcpServer, persistMcpServer, commitState, closeModal, showNotice],
   );
 
   const handleDeleteMcpServer = useCallback(
     (serverId: string) => {
-      const target = (state.mcpServers || []).find((s) => s.id === serverId);
-      commitState(
-        (prev) => ({
-          ...prev,
-          mcpServers: (prev.mcpServers || []).filter((s) => s.id !== serverId),
-          workflow: {
-            ...prev.workflow,
-            mcpServerIds: (prev.workflow.mcpServerIds || []).filter(
-              (id) => id !== serverId,
-            ),
-          },
-        }),
-        target ? `Delete MCP server ${target.name}` : 'Delete MCP server',
-      );
-      closeModal();
-      if (target) {
-        showNotice(`Deleted MCP server ${target.name}`);
+      if (!canDeleteMcpServer(serverId)) {
+        showNotice(
+          !canContribute
+            ? 'Sign in with Google to delete shared MCP servers.'
+            : 'Only MCP servers you uploaded can be deleted from the shared database.',
+        );
+        return;
       }
+      const target = (state.mcpServers || []).find((s) => s.id === serverId);
+      void removeMcpServer(serverId).then((removed) => {
+        if (!removed) return;
+        commitState(
+          (prev) => ({
+            ...prev,
+            mcpServers: (prev.mcpServers || []).filter((s) => s.id !== serverId),
+            workflow: {
+              ...prev.workflow,
+              mcpServerIds: (prev.workflow.mcpServerIds || []).filter(
+                (id) => id !== serverId,
+              ),
+            },
+          }),
+          target ? `Delete MCP server ${target.name}` : 'Delete MCP server',
+        );
+        closeModal();
+        if (target) {
+          showNotice(`Deleted MCP server ${target.name} from shared database`);
+        }
+      });
     },
-    [state.mcpServers, commitState, closeModal, showNotice],
+    [
+      canContribute,
+      canDeleteMcpServer,
+      removeMcpServer,
+      state.mcpServers,
+      commitState,
+      closeModal,
+      showNotice,
+    ],
   );
 
   const handleToggleWorkflowMcp = useCallback(
@@ -1110,26 +1366,107 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ],
   );
 
-  // Workspace multi-workflow actions (now powered by shared root library!)
+  // Workflow & shared catalog actions (local workspace stores ONLY the current workflow)
+  const handlePublishWorkflow = useCallback(
+    async (workflowId?: string) => {
+      if (!canContribute) {
+        showNotice('Sign in with Google to save or publish workflows to the shared database.');
+        return;
+      }
+
+      const targetId = workflowId || activeWorkflowId;
+      const targetRecord =
+        targetId === activeWorkflowId
+          ? { id: activeWorkflowId, updatedAt: new Date().toISOString(), state }
+          : workspace.workflows.find((w) => w.id === targetId);
+
+      if (!targetRecord) return;
+
+      // If this workflow already belongs to another contributor, fork it under a fresh ID owned by the caller
+      const needsFork =
+        isWorkflowPublished(targetRecord.id) && !canEditWorkflow(targetRecord.id);
+      const recordToSave: SavedWorkflowRecord = needsFork
+        ? {
+            ...targetRecord,
+            id: generateWorkflowRecordId(),
+            updatedAt: new Date().toISOString(),
+          }
+        : {
+            ...targetRecord,
+            updatedAt: new Date().toISOString(),
+          };
+
+      const saved = await persistWorkflow(recordToSave);
+      if (!saved) return;
+
+      if (targetId === activeWorkflowId && recordToSave.id !== activeWorkflowId) {
+        setActiveWorkflowId(recordToSave.id);
+      }
+      setActiveUpdatedAt(recordToSave.updatedAt);
+      showNotice(
+        needsFork
+          ? `Published copy of "${recordToSave.state.workflow.title}" to shared database`
+          : `Saved "${recordToSave.state.workflow.title}" to shared database`,
+      );
+    },
+    [
+      canContribute,
+      activeWorkflowId,
+      state,
+      workspace.workflows,
+      isWorkflowPublished,
+      canEditWorkflow,
+      persistWorkflow,
+      showNotice,
+    ],
+  );
+
   const handleCreateNewWorkflow = useCallback(
     (input: CreateWorkflowInput) => {
       const label = getWorkflowHarnessLabel(input.targetHarness);
+      const effectiveSlug = slugify(input.slug || input.title);
+      const sharedDefs = state.definitions;
+      const sharedMcp = state.mcpServers || [];
       let nextState: PipelineState;
 
-      if (input.presetId === 'blank') {
-        const starterById = new Map(STARTER_DEFINITIONS.map((d) => [d.id, d]));
-        const existingIds = new Set(workspace.definitions.map((d) => d.id));
-        const mergedDefinitions = [
-          ...workspace.definitions,
-          ...STARTER_DEFINITIONS.filter((d) => !existingIds.has(d.id)).map((d) => ({
-            ...starterById.get(d.id)!,
-            tags: [...d.tags],
+      const sourceRecord = input.sourceWorkflowId
+        ? workspace.workflows.find((w) => w.id === input.sourceWorkflowId)
+        : undefined;
+
+      if (sourceRecord) {
+        const cloned: PipelineState = JSON.parse(JSON.stringify(sourceRecord.state));
+        const defById = new Map(sharedDefs.map((d) => [d.id, d]));
+        const keepCompatible = (defId: string) => {
+          const def = defById.get(defId);
+          if (!def) return false;
+          if (def.kind !== 'agent' && def.kind !== 'skill') return true;
+          return isDefinitionCompatibleWithHarness(def, input.targetHarness);
+        };
+
+        nextState = {
+          ...cloned,
+          workflow: {
+            ...cloned.workflow,
+            title: input.title,
+            slug: effectiveSlug,
+            description: input.description || cloned.workflow.description,
+            targetHarness: input.targetHarness,
+            globalAgentIds: cloned.workflow.globalAgentIds.filter(keepCompatible),
+            globalSkillIds: cloned.workflow.globalSkillIds.filter(keepCompatible),
+          },
+          definitions: sharedDefs,
+          mcpServers: sharedMcp,
+          stations: cloned.stations.map((s) => ({
+            ...s,
+            agentIds: s.agentIds.filter(keepCompatible),
+            skillIds: s.skillIds.filter(keepCompatible),
           })),
-        ];
+        };
+      } else if (input.presetId === 'blank') {
         nextState = {
           workflow: {
             title: input.title,
-            slug: slugify(input.title),
+            slug: effectiveSlug,
             description:
               input.description ||
               `Modular ${label} multi-agent workflow built with PipeSpec.`,
@@ -1142,8 +1479,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             inlineDefinitions: false,
             variables: [],
           },
-          definitions: mergedDefinitions,
-          mcpServers: mergeMcpServers(STARTER_MCP_SERVERS, workspace.mcpServers),
+          definitions: sharedDefs,
+          mcpServers: sharedMcp,
           stations: [],
           edges: [],
         };
@@ -1156,44 +1493,117 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           workflow: {
             ...built.workflow,
             title: input.title,
-            slug: slugify(input.title),
+            slug: effectiveSlug,
             description: input.description || built.workflow.description,
             targetHarness: input.targetHarness,
           },
-          mcpServers: mergeMcpServers(
-            built.mcpServers || STARTER_MCP_SERVERS,
-            workspace.mcpServers,
-          ),
+          definitions: sharedDefs,
+          mcpServers: sharedMcp,
         };
       }
 
-      const added = addWorkflowToWorkspace(
-        upsertActiveWorkflowState(workspace, state),
-        nextState,
-      );
-      setWorkspace(added.workspace);
-      setHistory(createHistoryState(added.record.state));
+      const newId = generateWorkflowRecordId();
+      const nowIso = new Date().toISOString();
+      setActiveWorkflowId(newId);
+      setActiveUpdatedAt(nowIso);
+      setHistory(createHistoryState(nextState));
       setExportHarness(getDefaultExportHarness(input.targetHarness));
       dispatchUi({
         type: 'SELECT_STATION',
-        stationId: added.record.state.stations[0]?.id ?? null,
+        stationId: nextState.stations[0]?.id ?? null,
       });
       closeModal();
       dispatchUi({ type: 'SET_VIEW', view: 'editor' });
-      showNotice(`Created ${label} workflow: ${input.title}`);
+      showNotice(
+        sourceRecord
+          ? `Opened new local workflow "${input.title}" from ${sourceRecord.state.workflow.title}`
+          : `Opened new ${label} workflow: ${input.title}`,
+      );
     },
-    [workspace, state, closeModal, showNotice],
+    [workspace.workflows, state.definitions, state.mcpServers, closeModal, showNotice],
+  );
+
+  const handleRenameWorkflow = useCallback(
+    (workflowId: string, nextTitle: string, nextSlug: string) => {
+      const cleanTitle = nextTitle.trim() || 'Untitled AI Pipeline';
+      const cleanSlug = slugify(nextSlug.trim() || cleanTitle);
+
+      if (workflowId === activeWorkflowId) {
+        commitState(
+          (prev) => ({
+            ...prev,
+            workflow: {
+              ...prev.workflow,
+              title: cleanTitle,
+              slug: cleanSlug,
+            },
+          }),
+          `Rename workflow to ${cleanTitle}`,
+        );
+        if (isWorkflowPublished(workflowId) && canEditWorkflow(workflowId)) {
+          void persistWorkflow({
+            id: workflowId,
+            updatedAt: new Date().toISOString(),
+            state: {
+              ...state,
+              workflow: { ...state.workflow, title: cleanTitle, slug: cleanSlug },
+            },
+          });
+        }
+        showNotice(`Updated workflow "${cleanTitle}" (${cleanSlug})`);
+        return;
+      }
+
+      if (!canEditWorkflow(workflowId)) {
+        showNotice('Only the contributor who published this workflow can rename it.');
+        return;
+      }
+
+      const target = workspace.workflows.find((w) => w.id === workflowId);
+      if (!target) return;
+      void persistWorkflow({
+        ...target,
+        updatedAt: new Date().toISOString(),
+        state: {
+          ...target.state,
+          workflow: {
+            ...target.state.workflow,
+            title: cleanTitle,
+            slug: cleanSlug,
+          },
+        },
+      }).then((saved) => {
+        if (saved) {
+          showNotice(`Updated shared workflow "${cleanTitle}" (${cleanSlug})`);
+        }
+      });
+    },
+    [
+      activeWorkflowId,
+      state,
+      workspace.workflows,
+      isWorkflowPublished,
+      canEditWorkflow,
+      persistWorkflow,
+      commitState,
+      showNotice,
+    ],
   );
 
   const handleSwitchWorkflow = useCallback(
     (workflowId: string) => {
-      if (workflowId === workspace.activeWorkflowId) return;
-      const synced = upsertActiveWorkflowState(workspace, state);
-      const nextWorkspace = switchWorkspaceWorkflow(synced, workflowId);
-      const targetRecord = getActiveWorkflowRecord(nextWorkspace);
+      if (workflowId === activeWorkflowId) return;
+      const targetRecord = workspace.workflows.find((w) => w.id === workflowId);
       if (!targetRecord) return;
-      setWorkspace(nextWorkspace);
-      setHistory(createHistoryState(targetRecord.state));
+      setActiveWorkflowId(targetRecord.id);
+      setActiveUpdatedAt(targetRecord.updatedAt);
+      setHistory(
+        createHistoryState({
+          ...targetRecord.state,
+          definitions: state.definitions,
+          mcpServers: state.mcpServers || [],
+        }),
+      );
       setExportHarness(
         getDefaultExportHarness(targetRecord.state.workflow.targetHarness || 'opencode'),
       );
@@ -1201,61 +1611,92 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         type: 'SELECT_STATION',
         stationId: targetRecord.state.stations[0]?.id ?? null,
       });
-      showNotice(`Switched to ${targetRecord.state.workflow.title || 'Untitled AI Pipeline'}`);
+      showNotice(`Loaded ${targetRecord.state.workflow.title || 'Untitled AI Pipeline'} into editor`);
     },
-    [workspace, state, showNotice],
+    [activeWorkflowId, workspace.workflows, state.definitions, state.mcpServers, showNotice],
   );
 
   const handleDuplicateWorkflow = useCallback(
     (workflowId: string) => {
-      const synced = upsertActiveWorkflowState(workspace, state);
-      const { workspace: nextWorkspace, record } = duplicateWorkspaceWorkflow(
-        synced,
-        workflowId,
-      );
-      if (!record) return;
-      setWorkspace(nextWorkspace);
-      setHistory(createHistoryState(record.state));
+      const source = workspace.workflows.find((w) => w.id === workflowId);
+      if (!source) return;
+      const baseTitle = source.state.workflow.title.replace(/\s*\(Copy(?:\s+\d+)?\)$/i, '');
+      const clonedState: PipelineState = {
+        workflow: {
+          ...JSON.parse(JSON.stringify(source.state.workflow)),
+          title: `${baseTitle} (Copy)`,
+          slug: `${source.state.workflow.slug}-copy`,
+        },
+        definitions: state.definitions,
+        mcpServers: state.mcpServers || [],
+        stations: JSON.parse(JSON.stringify(source.state.stations)),
+        edges: JSON.parse(JSON.stringify(source.state.edges)),
+      };
+      const newId = generateWorkflowRecordId();
+      setActiveWorkflowId(newId);
+      setActiveUpdatedAt(new Date().toISOString());
+      setHistory(createHistoryState(clonedState));
       setExportHarness(
-        getDefaultExportHarness(record.state.workflow.targetHarness || 'opencode'),
+        getDefaultExportHarness(clonedState.workflow.targetHarness || 'opencode'),
       );
       dispatchUi({
         type: 'SELECT_STATION',
-        stationId: record.state.stations[0]?.id ?? null,
+        stationId: clonedState.stations[0]?.id ?? null,
       });
-      showNotice(`Duplicated workflow as ${record.state.workflow.title}`);
+      showNotice(`Opened local copy: ${clonedState.workflow.title}`);
     },
-    [workspace, state, showNotice],
+    [workspace.workflows, state.definitions, state.mcpServers, showNotice],
   );
 
   const handleDeleteWorkflow = useCallback(
     (workflowId: string) => {
-      if (workspace.workflows.length <= 1) return;
-      const synced = upsertActiveWorkflowState(workspace, state);
-      const removed = synced.workflows.find((w) => w.id === workflowId);
-      const nextWorkspace = deleteWorkspaceWorkflow(synced, workflowId);
-      const nextActive = getActiveWorkflowRecord(nextWorkspace);
-      setWorkspace(nextWorkspace);
-      if (synced.activeWorkflowId === workflowId && nextActive) {
-        setHistory(createHistoryState(nextActive.state));
-        setExportHarness(
-          getDefaultExportHarness(nextActive.state.workflow.targetHarness || 'opencode'),
+      if (!canDeleteWorkflow(workflowId)) {
+        showNotice(
+          !canContribute
+            ? 'Sign in with Google to delete shared workflows.'
+            : 'Only workflows you published can be deleted from the shared database.',
         );
-        dispatchUi({
-          type: 'SELECT_STATION',
-          stationId: nextActive.state.stations[0]?.id ?? null,
-        });
+        return;
       }
-      if (removed) {
-        showNotice(`Deleted workflow "${removed.state.workflow.title}"`);
-      }
+      const target = workspace.workflows.find((w) => w.id === workflowId);
+      void removeWorkflow(workflowId).then((removed) => {
+        if (!removed) return;
+        if (activeWorkflowId === workflowId) {
+          const fallback = remoteWorkflows.find((w) => w.id !== workflowId);
+          if (fallback) {
+            setActiveWorkflowId(fallback.id);
+            setActiveUpdatedAt(fallback.updatedAt);
+            setHistory(
+              createHistoryState({
+                ...fallback.state,
+                definitions: state.definitions,
+                mcpServers: state.mcpServers || [],
+              }),
+            );
+          } else {
+            setActiveWorkflowId(generateWorkflowRecordId());
+          }
+        }
+        if (target) {
+          showNotice(`Deleted shared workflow "${target.state.workflow.title}"`);
+        }
+      });
     },
-    [workspace, state, showNotice],
+    [
+      canContribute,
+      canDeleteWorkflow,
+      removeWorkflow,
+      activeWorkflowId,
+      workspace.workflows,
+      remoteWorkflows,
+      state.definitions,
+      state.mcpServers,
+      showNotice,
+    ],
   );
 
   const handleExportWorkspaceBackup = useCallback(() => {
-    const synced = upsertActiveWorkflowState(workspace, state);
-    const json = serializeWorkspaceBackup(synced);
+    const json = serializeWorkspaceBackup(workspace);
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -1265,8 +1706,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     link.click();
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showNotice(`Backed up ${synced.workflows.length} workflow(s) to JSON`);
-  }, [workspace, state, showNotice]);
+    showNotice(`Exported current workflow backup to JSON`);
+  }, [workspace, showNotice]);
 
   const handleImportPipelineJson = useCallback(
     async (file: File) => {
@@ -1297,7 +1738,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             stationId: parsed.stations[0]?.id ?? null,
           });
           dispatchUi({ type: 'SET_VIEW', view: 'editor' });
-          showNotice(`Restored pipeline from ${file.name}`);
+          showNotice(`Loaded workflow from ${file.name} into local editor`);
         } else {
           showNotice('Invalid pipeline.json structure.');
         }
@@ -1314,10 +1755,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const text = await file.text();
         const parsedBackup = parseWorkspaceBackup(text);
         if ('workspace' in parsedBackup) {
-          const restoredWs = parsedBackup.workspace;
-          const active = getActiveWorkflowRecord(restoredWs);
-          setWorkspace(restoredWs);
-          setHistory(createHistoryState(active.state));
+          const active = getActiveWorkflowRecord(parsedBackup.workspace);
+          setActiveWorkflowId(generateWorkflowRecordId());
+          setActiveUpdatedAt(new Date().toISOString());
+          setHistory(
+            createHistoryState({
+              ...active.state,
+              definitions: state.definitions,
+              mcpServers: state.mcpServers || [],
+            }),
+          );
           setExportHarness(
             getDefaultExportHarness(active.state.workflow.targetHarness || 'opencode'),
           );
@@ -1326,9 +1773,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             stationId: active.state.stations[0]?.id ?? null,
           });
           dispatchUi({ type: 'SET_VIEW', view: 'editor' });
-          showNotice(
-            `Restored ${restoredWs.workflows.length} workflow(s) from ${file.name}`,
-          );
+          showNotice(`Loaded "${active.state.workflow.title}" from ${file.name}`);
           return;
         }
         await handleImportPipelineJson(file);
@@ -1336,7 +1781,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         showNotice('Could not read workspace backup file.');
       }
     },
-    [handleImportPipelineJson, showNotice],
+    [state.definitions, state.mcpServers, handleImportPipelineJson, showNotice],
   );
 
   const handleAutoLayout = useCallback(() => {
@@ -1366,18 +1811,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     (preset: PipelinePreset, targetHarness: WorkflowHarness = activeWorkflowHarness) => {
       const next = preset.build(targetHarness);
       commitState(
-        (prev) => {
-          const builtIds = new Set(next.definitions.map((d) => d.id));
-          const customDefs = prev.definitions.filter((d) => !builtIds.has(d.id));
-          return {
-            ...next,
-            definitions: [...customDefs, ...next.definitions],
-            mcpServers: mergeMcpServers(
-              next.mcpServers || STARTER_MCP_SERVERS,
-              prev.mcpServers || [],
-            ),
-          };
-        },
+        (prev) => ({
+          ...next,
+          definitions: prev.definitions,
+          mcpServers: prev.mcpServers || [],
+        }),
         `Load ${preset.name} (${getWorkflowHarnessLabel(targetHarness)})`,
       );
       setExportHarness(getDefaultExportHarness(targetHarness));
@@ -1395,10 +1833,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       targetHarness: WorkflowHarness,
     ) => {
       if (mode === 'restore-workspace' && bundle.workspaceBackup) {
-        const restoredWs = bundle.workspaceBackup;
-        const active = getActiveWorkflowRecord(restoredWs);
-        setWorkspace(restoredWs);
-        setHistory(createHistoryState(active.state));
+        const active = getActiveWorkflowRecord(bundle.workspaceBackup);
+        setActiveWorkflowId(generateWorkflowRecordId());
+        setActiveUpdatedAt(new Date().toISOString());
+        setHistory(
+          createHistoryState({
+            ...active.state,
+            definitions: state.definitions,
+            mcpServers: state.mcpServers || [],
+          }),
+        );
         setExportHarness(
           getDefaultExportHarness(active.state.workflow.targetHarness || 'opencode'),
         );
@@ -1407,46 +1851,60 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           stationId: active.state.stations[0]?.id ?? null,
         });
         dispatchUi({ type: 'SET_VIEW', view: 'editor' });
-        showNotice(
-          `Restored ${restoredWs.workflows.length} workflow(s) from ${bundle.sourceLabel}`,
-        );
+        showNotice(`Loaded "${active.state.workflow.title}" from ${bundle.sourceLabel}`);
         return;
       }
 
       if (mode === 'merge-library') {
+        if (!canContribute) {
+          showNotice(
+            'Sign in with Google to upload imported definitions or MCP servers to the shared library.',
+          );
+          return;
+        }
         const incomingMcp = bundle.mcpServers || [];
-        commitState(
-          (prev) => {
-            const nextDefs = mergeImportedDefinitions(prev.definitions, bundle.definitions);
-            const nextMcp = mergeMcpServers(prev.mcpServers || [], incomingMcp);
-            const importedMcpIds = incomingMcp
-              .map(
-                (inc) =>
-                  nextMcp.find(
-                    (s) => s.id === inc.id || s.key.toLowerCase() === inc.key.toLowerCase(),
-                  )?.id,
-              )
-              .filter((id): id is string => Boolean(id));
-            const mergedAssignedIds = Array.from(
-              new Set([...(prev.workflow.mcpServerIds || []), ...importedMcpIds]),
-            );
-            return {
-              ...prev,
-              definitions: nextDefs,
-              mcpServers: nextMcp,
-              workflow: {
-                ...prev.workflow,
-                mcpServerIds: mergedAssignedIds,
-              },
-            };
-          },
-          `Import ${bundle.definitions.length + incomingMcp.length} item(s)`,
-        );
-        const parts = [
-          bundle.definitions.length > 0 ? `${bundle.definitions.length} definition(s)` : null,
-          incomingMcp.length > 0 ? `${incomingMcp.length} MCP server(s)` : null,
-        ].filter(Boolean);
-        showNotice(`Imported ${parts.join(' and ')} into your active workflow`);
+        void (async () => {
+          if (bundle.definitions.length > 0) {
+            const ok = await persistDefinitionsBatch(bundle.definitions);
+            if (!ok) return;
+          }
+          for (const srv of incomingMcp) {
+            const ok = await persistMcpServer(srv);
+            if (!ok) return;
+          }
+          commitState(
+            (prev) => {
+              const nextDefs = mergeImportedDefinitions(prev.definitions, bundle.definitions);
+              const nextMcp = mergeMcpServers(prev.mcpServers || [], incomingMcp);
+              const importedMcpIds = incomingMcp
+                .map(
+                  (inc) =>
+                    nextMcp.find(
+                      (s) => s.id === inc.id || s.key.toLowerCase() === inc.key.toLowerCase(),
+                    )?.id,
+                )
+                .filter((id): id is string => Boolean(id));
+              const mergedAssignedIds = Array.from(
+                new Set([...(prev.workflow.mcpServerIds || []), ...importedMcpIds]),
+              );
+              return {
+                ...prev,
+                definitions: nextDefs,
+                mcpServers: nextMcp,
+                workflow: {
+                  ...prev.workflow,
+                  mcpServerIds: mergedAssignedIds,
+                },
+              };
+            },
+            `Upload ${bundle.definitions.length + incomingMcp.length} item(s)`,
+          );
+          const parts = [
+            bundle.definitions.length > 0 ? `${bundle.definitions.length} definition(s)` : null,
+            incomingMcp.length > 0 ? `${incomingMcp.length} MCP server(s)` : null,
+          ].filter(Boolean);
+          showNotice(`Uploaded ${parts.join(' and ')} to shared database`);
+        })();
         return;
       }
 
@@ -1458,23 +1916,35 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           state.mcpServers || [],
         ),
       );
-      const { workspace: updatedWs, record } = addWorkflowToWorkspace(
-        upsertActiveWorkflowState(workspace, state),
-        builtState,
+      const newId = generateWorkflowRecordId();
+      setActiveWorkflowId(newId);
+      setActiveUpdatedAt(new Date().toISOString());
+      setHistory(
+        createHistoryState({
+          ...builtState,
+          definitions: canContribute ? builtState.definitions : state.definitions,
+          mcpServers: canContribute ? builtState.mcpServers : state.mcpServers,
+        }),
       );
-      setWorkspace(updatedWs);
-      setHistory(createHistoryState(record.state));
       setExportHarness(getDefaultExportHarness(targetHarness));
       dispatchUi({
         type: 'SELECT_STATION',
-        stationId: record.state.stations[0]?.id ?? null,
+        stationId: builtState.stations[0]?.id ?? null,
       });
       dispatchUi({ type: 'SET_VIEW', view: 'editor' });
       showNotice(
-        `Imported "${record.state.workflow.title}" (${record.state.stations.length} stations, ${bundle.definitions.length} files)`,
+        `Loaded "${builtState.workflow.title}" into local editor (${builtState.stations.length} stations)`,
       );
     },
-    [workspace, state, commitState, showNotice],
+    [
+      canContribute,
+      persistDefinitionsBatch,
+      persistMcpServer,
+      state.definitions,
+      state.mcpServers,
+      commitState,
+      showNotice,
+    ],
   );
 
   const handleFocusLintTarget = useCallback(
@@ -1749,6 +2219,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleUndo,
     handleRedo,
     handleUploadFiles,
+    handleCommitStationUploads,
     handleSaveDefinition,
     handleDeleteDefinition,
     handleSaveMcpServer,
@@ -1776,6 +2247,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleUpdateWorkflow,
     handleChangeWorkflowHarness,
     handleCreateNewWorkflow,
+    handleRenameWorkflow,
     handleSwitchWorkflow,
     handleDuplicateWorkflow,
     handleDeleteWorkflow,
@@ -1785,6 +2257,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleCommitImport,
     handleFocusLintTarget,
     handleExecuteCommand,
+    cloudSyncStatus,
+    cloudError,
+    lastSyncedAt,
+    canContribute,
+    canEditDefinition,
+    canDeleteDefinition,
+    canEditMcpServer,
+    canDeleteMcpServer,
+    canEditWorkflow,
+    canDeleteWorkflow,
+    isWorkflowPublished,
+    handlePublishWorkflow,
+    handleReloadCatalog,
   };
 
   return (

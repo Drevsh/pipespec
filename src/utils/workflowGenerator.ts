@@ -253,6 +253,7 @@ export function generateWorkflowMarkdown(
 
   // YAML Frontmatter
   lines.push('---');
+  lines.push(`id: "${slug}"`);
   lines.push(`name: "${title.replace(/"/g, '\\"')}"`);
   lines.push(`slug: "${slug}"`);
   lines.push(`type: workflow`);

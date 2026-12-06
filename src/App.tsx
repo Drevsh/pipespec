@@ -1,9 +1,11 @@
 import { AppModals } from './components/AppModals';
 import { EditorWorkspace } from './components/EditorWorkspace';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LibraryManagerView } from './components/LibraryManagerView';
-import { TemplatesView } from './components/TemplatesView';
 import { MobileBottomNav, TopBar } from './components/TopBar';
 import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
+import { WorkflowsView } from './components/WorkflowsView';
+import { AuthProvider, useAuth } from './state/AuthContext';
 import { useWorkspace, WorkspaceProvider } from './state/WorkspaceContext';
 
 function AppShell() {
@@ -12,19 +14,39 @@ function AppShell() {
     toggleTheme,
     exportHarness,
     setExportHarness,
+    workspace,
     state,
     ui,
     dispatchUi,
     activeWorkflowHarness,
     generatedMarkdown,
     openModal,
+    showNotice,
     handleUploadFiles,
     handleDeleteDefinition,
     handleDeleteMcpServer,
     handleToggleWorkflowMcp,
     handleUpdateWorkflow,
+    handleSwitchWorkflow,
+    handleRenameWorkflow,
+    handleDuplicateWorkflow,
+    handleDeleteWorkflow,
     handleLoadPreset,
+    cloudSyncStatus,
+    cloudError,
+    lastSyncedAt,
+    canContribute,
+    canEditDefinition,
+    canDeleteDefinition,
+    canEditMcpServer,
+    canDeleteMcpServer,
+    canEditWorkflow,
+    canDeleteWorkflow,
+    isWorkflowPublished,
+    handlePublishWorkflow,
+    handleReloadCatalog,
   } = useWorkspace();
+  const { signInWithGoogle } = useAuth();
 
   return (
     <div className="h-[100dvh] w-full overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -35,6 +57,11 @@ function AppShell() {
         onSelectView={(view) => dispatchUi({ type: 'SET_VIEW', view })}
         onOpenImport={() => openModal({ type: 'import' })}
         onOpenExport={() => openModal({ type: 'export' })}
+        cloudSyncStatus={cloudSyncStatus}
+        cloudError={cloudError}
+        lastSyncedAt={lastSyncedAt}
+        onPublishCurrentWorkflow={() => handlePublishWorkflow()}
+        onReloadCatalog={handleReloadCatalog}
       />
 
       {ui.activeView === 'editor' && <EditorWorkspace />}
@@ -62,36 +89,66 @@ function AppShell() {
           mcpServers={state.mcpServers || []}
           workflowMcpServerIds={state.workflow.mcpServerIds || []}
           activeWorkflowHarness={activeWorkflowHarness}
+          canContribute={canContribute}
+          canEditDefinition={canEditDefinition}
+          canDeleteDefinition={canDeleteDefinition}
+          canEditMcpServer={canEditMcpServer}
+          canDeleteMcpServer={canDeleteMcpServer}
+          onRequestSignIn={() => void signInWithGoogle()}
           onUploadFiles={handleUploadFiles}
-          onCreateNew={(inferredKind) =>
-            openModal({ type: 'definition', definition: null, defaultKind: inferredKind })
-          }
+          onCreateNew={(inferredKind) => {
+            if (!canContribute) {
+              showNotice('Sign in with Google to add new stations, agents, skills, or policies.');
+              return;
+            }
+            openModal({ type: 'definition', definition: null, defaultKind: inferredKind });
+          }}
           onEditDefinition={(definition) =>
             openModal({ type: 'definition', definition, defaultKind: definition.kind })
           }
           onDeleteDefinition={handleDeleteDefinition}
-          onCreateMcpServer={() => openModal({ type: 'mcp', server: null })}
+          onCreateMcpServer={() => {
+            if (!canContribute) {
+              showNotice('Sign in with Google to add a new MCP server configuration.');
+              return;
+            }
+            openModal({ type: 'mcp', server: null });
+          }}
           onEditMcpServer={(server) => openModal({ type: 'mcp', server })}
           onDeleteMcpServer={handleDeleteMcpServer}
           onToggleWorkflowMcp={handleToggleWorkflowMcp}
         />
       )}
 
-      {ui.activeView === 'templates' && (
-        <TemplatesView
+      {ui.activeView === 'workflows' && (
+        <WorkflowsView
+          workspace={workspace}
+          activeState={state}
           activeHarness={activeWorkflowHarness}
+          canContribute={canContribute}
+          canEditWorkflow={canEditWorkflow}
+          canDeleteWorkflow={canDeleteWorkflow}
+          isWorkflowPublished={isWorkflowPublished}
+          onPublishWorkflow={handlePublishWorkflow}
+          onRequestSignIn={() => void signInWithGoogle()}
+          onSwitchWorkflow={(workflowId) => {
+            handleSwitchWorkflow(workflowId);
+            dispatchUi({ type: 'SET_VIEW', view: 'editor' });
+          }}
+          onRenameWorkflow={handleRenameWorkflow}
+          onDuplicateWorkflow={handleDuplicateWorkflow}
+          onDeleteWorkflow={handleDeleteWorkflow}
           onLoadPreset={handleLoadPreset}
-          onOpenNewWorkflow={(
-            initialPresetId = 'blank',
-            initialHarness = activeWorkflowHarness,
-          ) =>
+          onOpenNewWorkflow={(opts) =>
             openModal({
               type: 'new-workflow',
-              initialHarness,
-              initialPresetId,
+              initialHarness: opts?.initialHarness ?? activeWorkflowHarness,
+              initialPresetId: opts?.initialPresetId ?? 'blank',
+              initialSourceWorkflowId: opts?.initialSourceWorkflowId,
             })
           }
           onOpenImport={() => openModal({ type: 'import' })}
+          onNotify={showNotice}
         />
       )}
 
@@ -107,8 +164,12 @@ function AppShell() {
 
 export default function App() {
   return (
-    <WorkspaceProvider>
-      <AppShell />
-    </WorkspaceProvider>
+    <ErrorBoundary>
+      <AuthProvider>
+        <WorkspaceProvider>
+          <AppShell />
+        </WorkspaceProvider>
+      </AuthProvider>
+    </ErrorBoundary>
   );
 }

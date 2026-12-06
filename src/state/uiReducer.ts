@@ -6,6 +6,7 @@ import type {
   WorkflowHarness,
 } from '../types/pipeline';
 import type { McpConfigTarget } from '../utils/mcpConfig';
+import type { StationUploadDraft } from '../utils/stationFrontmatter';
 
 export type ActiveModal =
   | null
@@ -23,6 +24,11 @@ export type ActiveModal =
       type: 'new-workflow';
       initialHarness: WorkflowHarness;
       initialPresetId: string | 'blank';
+      initialSourceWorkflowId?: string;
+    }
+  | {
+      type: 'station-upload-review';
+      drafts: StationUploadDraft[];
     }
   | { type: 'export' }
   | { type: 'import' }

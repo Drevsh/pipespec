@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   CheckCircle2,
+  Eye,
   Pencil,
   Server,
   Trash2,
@@ -20,6 +21,8 @@ interface McpServersSectionProps {
   workflowMcpServerIds: string[];
   activeWorkflowHarness: WorkflowHarness;
   selectedTag: string | null;
+  canEditMcpServer?: (serverId: string) => boolean;
+  canDeleteMcpServer?: (serverId: string) => boolean;
   onToggleTag: (tag: string) => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
   onEditMcpServer?: (server: McpServerConfig) => void;
@@ -31,6 +34,8 @@ export function McpServersSection({
   workflowMcpServerIds,
   activeWorkflowHarness,
   selectedTag,
+  canEditMcpServer,
+  canDeleteMcpServer,
   onToggleTag,
   onToggleWorkflowMcp,
   onEditMcpServer,
@@ -171,11 +176,20 @@ export function McpServersSection({
                         onClick={() => onEditMcpServer(srv)}
                         className="inline-flex items-center gap-1 min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md"
                       >
-                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                        Edit
+                        {!canEditMcpServer || canEditMcpServer(srv.id) ? (
+                          <>
+                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                            Edit
+                          </>
+                        ) : (
+                          <>
+                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            View
+                          </>
+                        )}
                       </button>
                     )}
-                    {onDeleteMcpServer && (
+                    {onDeleteMcpServer && (!canDeleteMcpServer || canDeleteMcpServer(srv.id)) && (
                       <button
                         type="button"
                         onClick={() => onDeleteMcpServer(srv.id)}
@@ -371,11 +385,20 @@ export function McpServersSection({
                             onClick={() => onEditMcpServer(srv)}
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
                           >
-                            <Pencil className="w-3 h-3" aria-hidden="true" />
-                            Edit
+                            {!canEditMcpServer || canEditMcpServer(srv.id) ? (
+                              <>
+                                <Pencil className="w-3 h-3" aria-hidden="true" />
+                                Edit
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="w-3 h-3" aria-hidden="true" />
+                                View
+                              </>
+                            )}
                           </button>
                         )}
-                        {onDeleteMcpServer && (
+                        {onDeleteMcpServer && (!canDeleteMcpServer || canDeleteMcpServer(srv.id)) && (
                           <button
                             type="button"
                             onClick={() => onDeleteMcpServer(srv.id)}

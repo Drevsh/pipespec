@@ -5,9 +5,11 @@ import { ExportModal } from './ExportModal';
 import { ImportModal } from './ImportModal';
 import { McpServerModal } from './McpServerModal';
 import { NewWorkflowModal } from './NewWorkflowModal';
+import { StationUploadReviewModal } from './StationUploadReviewModal';
 
 export function AppModals() {
   const {
+    workspace,
     state,
     ui,
     exportHarness,
@@ -18,6 +20,7 @@ export function AppModals() {
     openModal,
     closeModal,
     handleCreateNewWorkflow,
+    handleCommitStationUploads,
     handleSaveDefinition,
     handleDeleteDefinition,
     handleSaveMcpServer,
@@ -25,18 +28,51 @@ export function AppModals() {
     handleUpdateWorkflow,
     handleCommitImport,
     handleExecuteCommand,
+    canContribute,
+    canEditDefinition,
+    canDeleteDefinition,
+    canEditMcpServer,
+    canDeleteMcpServer,
   } = useWorkspace();
 
   const modal = ui.activeModal;
+
+  const defReadOnly =
+    modal?.type === 'definition' &&
+    Boolean(modal.definition) &&
+    !canEditDefinition(modal.definition!.id);
+  const defCanDelete =
+    modal?.type === 'definition' &&
+    Boolean(modal.definition) &&
+    canDeleteDefinition(modal.definition!.id);
+
+  const mcpReadOnly =
+    modal?.type === 'mcp' &&
+    Boolean(modal.server) &&
+    !canEditMcpServer(modal.server!.id);
+  const mcpCanDelete =
+    modal?.type === 'mcp' &&
+    Boolean(modal.server) &&
+    canDeleteMcpServer(modal.server!.id);
 
   return (
     <>
       {modal?.type === 'new-workflow' && (
         <NewWorkflowModal
           definitions={state.definitions}
+          existingWorkflows={workspace.workflows}
           initialHarness={modal.initialHarness}
           initialPresetId={modal.initialPresetId}
+          initialSourceWorkflowId={modal.initialSourceWorkflowId}
           onCreate={handleCreateNewWorkflow}
+          onClose={closeModal}
+        />
+      )}
+
+      {modal?.type === 'station-upload-review' && (
+        <StationUploadReviewModal
+          initialDrafts={modal.drafts}
+          onCommit={handleCommitStationUploads}
           onClose={closeModal}
         />
       )}
@@ -46,8 +82,14 @@ export function AppModals() {
           initialDefinition={modal.definition}
           defaultKind={modal.defaultKind}
           workflowHarness={activeWorkflowHarness}
+          readOnly={defReadOnly}
+          readOnlyReason={
+            !canContribute
+              ? 'Read-only preview. Sign in with Google to upload new definitions or edit items you contributed.'
+              : 'Read-only preview. Built-in or other contributors’ shared definitions cannot be modified directly.'
+          }
           onSave={handleSaveDefinition}
-          onDelete={handleDeleteDefinition}
+          onDelete={defCanDelete ? handleDeleteDefinition : undefined}
           onClose={closeModal}
         />
       )}
@@ -63,8 +105,14 @@ export function AppModals() {
               ? (state.workflow.mcpServerIds || []).includes(modal.server.id)
               : true
           }
+          readOnly={mcpReadOnly}
+          readOnlyReason={
+            !canContribute
+              ? 'Read-only preview. Sign in with Google to add new MCP servers or edit servers you contributed.'
+              : 'Read-only preview. Built-in or other contributors’ shared MCP servers cannot be modified directly.'
+          }
           onSave={handleSaveMcpServer}
-          onDelete={handleDeleteMcpServer}
+          onDelete={mcpCanDelete ? handleDeleteMcpServer : undefined}
           onClose={closeModal}
         />
       )}

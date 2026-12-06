@@ -27,7 +27,7 @@ export type CommandAction =
   | { type: 'new-workflow' }
   | { type: 'open-import' }
   | { type: 'open-export' }
-  | { type: 'navigate'; view: 'editor' | 'markdown' | 'library' | 'templates' }
+  | { type: 'navigate'; view: 'editor' | 'markdown' | 'library' | 'workflows' }
   | { type: 'auto-layout' }
   | { type: 'fit-view' }
   | { type: 'undo' }
@@ -361,11 +361,11 @@ export function buildPaletteCommands(input: BuildCommandsInput): PaletteCommand[
       action: { type: 'navigate', view: 'library' },
     },
     {
-      id: 'ws-view-templates',
+      id: 'ws-view-workflows',
       group: 'workspace',
-      label: 'Go to Templates gallery',
-      keywords: ['view', 'templates', 'presets'],
-      action: { type: 'navigate', view: 'templates' },
+      label: 'Go to Workflow hub',
+      keywords: ['view', 'workflow', 'workflows', 'templates', 'presets', 'merge', 'download'],
+      action: { type: 'navigate', view: 'workflows' },
     },
     {
       id: 'ws-toggle-theme',

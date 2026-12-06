@@ -13,6 +13,7 @@ import {
   summarizeMcpServerTarget,
 } from '../../utils/mcpConfig';
 import { getWorkflowHarnessLabel } from '../../utils/frontmatterValidator';
+import { slugify } from '../../utils/markdownParser';
 import { sanitizeVariableKey } from '../../utils/workflowVariables';
 
 interface WorkflowSettingsViewProps {
@@ -131,15 +132,47 @@ export function WorkflowSettingsView({
             htmlFor="workflow-title-input"
             className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
           >
-            Pipeline Name
+            Workflow Name
           </label>
           <input
             id="workflow-title-input"
             type="text"
             value={workflow.title}
-            onChange={(e) => onUpdateWorkflow({ title: e.target.value })}
+            onChange={(e) => {
+              const nextTitle = e.target.value;
+              const prevAutoSlug = slugify(workflow.title || '');
+              const shouldAutoSyncSlug = !workflow.slug.trim() || workflow.slug === prevAutoSlug;
+              onUpdateWorkflow(
+                shouldAutoSyncSlug
+                  ? { title: nextTitle, slug: slugify(nextTitle) }
+                  : { title: nextTitle },
+              );
+            }}
             className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
           />
+        </div>
+
+        <div>
+          <label
+            htmlFor="workflow-slug-input"
+            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+          >
+            Workflow ID
+          </label>
+          <input
+            id="workflow-slug-input"
+            type="text"
+            value={workflow.slug}
+            onChange={(e) => onUpdateWorkflow({ slug: e.target.value })}
+            onBlur={() =>
+              onUpdateWorkflow({ slug: slugify(workflow.slug || workflow.title) })
+            }
+            placeholder="e.g. feature-delivery-pipeline"
+            className="w-full px-3 py-1.5 font-mono text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
+          />
+          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            Used as the workflow identifier and filename (<code className="font-mono">workflows/{slugify(workflow.slug || workflow.title)}.md</code>) in merged exports.
+          </p>
         </div>
 
         <div>

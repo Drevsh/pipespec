@@ -1,20 +1,37 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, Check, Layers, PlusSquare, Terminal, X } from 'lucide-react';
+import {
+  ArrowRight,
+  Check,
+  Copy,
+  Layers,
+  PlusSquare,
+  Terminal,
+  X,
+} from 'lucide-react';
 import { PIPELINE_PRESETS } from '../data/starterLibrary';
 import type { MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
-import { isDefinitionCompatibleWithHarness } from '../utils/frontmatterValidator';
+import {
+  getWorkflowHarnessLabel,
+  isDefinitionCompatibleWithHarness,
+} from '../utils/frontmatterValidator';
+import { slugify } from '../utils/markdownParser';
+import type { SavedWorkflowRecord } from '../utils/workspaceStore';
 
 export interface CreateWorkflowInput {
   title: string;
+  slug: string;
   description: string;
   targetHarness: WorkflowHarness;
   presetId: string | 'blank';
+  sourceWorkflowId?: string;
 }
 
 interface NewWorkflowModalProps {
   definitions: MarkdownDefinition[];
+  existingWorkflows?: SavedWorkflowRecord[];
   initialHarness: WorkflowHarness;
   initialPresetId?: string | 'blank';
+  initialSourceWorkflowId?: string;
   onCreate: (input: CreateWorkflowInput) => void;
   onClose: () => void;
 }
@@ -39,21 +56,58 @@ const HARNESS_OPTIONS: {
   },
 ];
 
+type StartChoice =
+  | { kind: 'blank' }
+  | { kind: 'preset'; presetId: string }
+  | { kind: 'workflow'; workflowId: string };
+
 export function NewWorkflowModal({
   definitions,
+  existingWorkflows = [],
   initialHarness,
   initialPresetId = 'blank',
+  initialSourceWorkflowId,
   onCreate,
   onClose,
 }: NewWorkflowModalProps) {
-  const [targetHarness, setTargetHarness] = useState<WorkflowHarness>(initialHarness);
-  const [presetId, setPresetId] = useState<string | 'blank'>(initialPresetId);
+  const initialSource = initialSourceWorkflowId
+    ? existingWorkflows.find((w) => w.id === initialSourceWorkflowId)
+    : undefined;
+
+  const [targetHarness, setTargetHarness] = useState<WorkflowHarness>(
+    initialSource?.state.workflow.targetHarness || initialHarness,
+  );
+  const [startChoice, setStartChoice] = useState<StartChoice>(() => {
+    if (initialSource) {
+      return { kind: 'workflow', workflowId: initialSource.id };
+    }
+    if (initialPresetId && initialPresetId !== 'blank') {
+      return { kind: 'preset', presetId: initialPresetId };
+    }
+    return { kind: 'blank' };
+  });
+
   const [title, setTitle] = useState(() => {
+    if (initialSource) {
+      return `${initialSource.state.workflow.title} v2`;
+    }
     if (initialPresetId === 'blank') return 'Untitled AI Pipeline';
     return PIPELINE_PRESETS.find((p) => p.id === initialPresetId)?.name || 'Untitled AI Pipeline';
   });
+  const [slug, setSlug] = useState(() => {
+    if (initialSource) {
+      return slugify(`${initialSource.state.workflow.slug || initialSource.state.workflow.title}-v2`);
+    }
+    if (initialPresetId === 'blank') return 'untitled-ai-pipeline';
+    const presetName =
+      PIPELINE_PRESETS.find((p) => p.id === initialPresetId)?.name || 'Untitled AI Pipeline';
+    return slugify(presetName);
+  });
   const [titleTouched, setTitleTouched] = useState(false);
-  const [description, setDescription] = useState('');
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [description, setDescription] = useState(
+    initialSource?.state.workflow.description || '',
+  );
 
   const harnessStats = useMemo(() => {
     const countFor = (harness: WorkflowHarness) => ({
@@ -70,25 +124,44 @@ export function NewWorkflowModal({
     };
   }, [definitions]);
 
-  const handleSelectPreset = (nextPresetId: string | 'blank') => {
-    setPresetId(nextPresetId);
+  const applySuggestedNameAndSlug = (nextName: string) => {
     if (!titleTouched) {
-      if (nextPresetId === 'blank') {
-        setTitle('Untitled AI Pipeline');
-      } else {
-        const found = PIPELINE_PRESETS.find((p) => p.id === nextPresetId);
-        if (found) setTitle(found.name);
+      setTitle(nextName);
+      if (!slugTouched) {
+        setSlug(slugify(nextName));
+      }
+    }
+  };
+
+  const handleSelectChoice = (choice: StartChoice) => {
+    setStartChoice(choice);
+    if (choice.kind === 'blank') {
+      applySuggestedNameAndSlug('Untitled AI Pipeline');
+    } else if (choice.kind === 'preset') {
+      const found = PIPELINE_PRESETS.find((p) => p.id === choice.presetId);
+      if (found) applySuggestedNameAndSlug(found.name);
+    } else {
+      const found = existingWorkflows.find((w) => w.id === choice.workflowId);
+      if (found) {
+        applySuggestedNameAndSlug(`${found.state.workflow.title} v2`);
+        if (!description.trim() && found.state.workflow.description) {
+          setDescription(found.state.workflow.description);
+        }
       }
     }
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanTitle = title.trim() || 'Untitled AI Pipeline';
+    const cleanSlug = slugify(slug.trim() || cleanTitle);
     onCreate({
-      title: title.trim() || 'Untitled AI Pipeline',
+      title: cleanTitle,
+      slug: cleanSlug,
       description: description.trim(),
       targetHarness,
-      presetId,
+      presetId: startChoice.kind === 'preset' ? startChoice.presetId : 'blank',
+      sourceWorkflowId: startChoice.kind === 'workflow' ? startChoice.workflowId : undefined,
     });
   };
 
@@ -114,7 +187,7 @@ export function NewWorkflowModal({
               Create New Workflow
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Choose the target AI harness. Only conforming agents and skills will be shown and assignable.
+              Give your workflow a name and ID, choose the target harness, and start blank, from a template, or from a previous workflow.
             </p>
           </div>
           <button
@@ -184,26 +257,53 @@ export function NewWorkflowModal({
             </div>
           </fieldset>
 
-          {/* Step 2: Workflow Details */}
+          {/* Step 2: Workflow Identity (Name & ID) */}
           <div className="space-y-3">
-            <div>
-              <label
-                htmlFor="new-workflow-title"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-              >
-                Workflow Name
-              </label>
-              <input
-                id="new-workflow-title"
-                type="text"
-                value={title}
-                onChange={(e) => {
-                  setTitle(e.target.value);
-                  setTitleTouched(true);
-                }}
-                placeholder="e.g. PR Review & Release Pipeline"
-                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label
+                  htmlFor="new-workflow-title"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Workflow Name
+                </label>
+                <input
+                  id="new-workflow-title"
+                  type="text"
+                  value={title}
+                  onChange={(e) => {
+                    const nextTitle = e.target.value;
+                    setTitle(nextTitle);
+                    setTitleTouched(true);
+                    if (!slugTouched) {
+                      setSlug(slugify(nextTitle));
+                    }
+                  }}
+                  placeholder="e.g. PR Review & Release Pipeline"
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="new-workflow-slug"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Workflow ID
+                </label>
+                <input
+                  id="new-workflow-slug"
+                  type="text"
+                  value={slug}
+                  onChange={(e) => {
+                    setSlug(e.target.value);
+                    setSlugTouched(true);
+                  }}
+                  onBlur={() => setSlug(slugify(slug || title))}
+                  placeholder="e.g. pr-review-release"
+                  className="w-full px-3 py-2 font-mono text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
+                />
+              </div>
             </div>
 
             <div>
@@ -224,8 +324,8 @@ export function NewWorkflowModal({
             </div>
           </div>
 
-          {/* Step 3: Starting Structure */}
-          <fieldset className="space-y-2">
+          {/* Step 3: Starting Structure (Blank, Templates, or Previous Workflows) */}
+          <fieldset className="space-y-2.5">
             <legend className="text-xs font-semibold text-slate-900 dark:text-slate-100">
               Starting Canvas
             </legend>
@@ -233,11 +333,11 @@ export function NewWorkflowModal({
               <button
                 type="button"
                 role="radio"
-                aria-checked={presetId === 'blank'}
+                aria-checked={startChoice.kind === 'blank'}
                 data-testid="new-workflow-start-blank"
-                onClick={() => handleSelectPreset('blank')}
+                onClick={() => handleSelectChoice({ kind: 'blank' })}
                 className={`w-full text-left px-3.5 py-2.5 rounded-md border flex items-center justify-between gap-3 transition-colors ${
-                  presetId === 'blank'
+                  startChoice.kind === 'blank'
                     ? 'border-blue-600 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30'
                     : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800'
                 }`}
@@ -253,13 +353,14 @@ export function NewWorkflowModal({
                     </div>
                   </div>
                 </div>
-                {presetId === 'blank' && (
+                {startChoice.kind === 'blank' && (
                   <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
                 )}
               </button>
 
               {PIPELINE_PRESETS.map((preset) => {
-                const selected = presetId === preset.id;
+                const selected =
+                  startChoice.kind === 'preset' && startChoice.presetId === preset.id;
                 return (
                   <button
                     key={preset.id}
@@ -267,7 +368,7 @@ export function NewWorkflowModal({
                     role="radio"
                     aria-checked={selected}
                     data-testid={`new-workflow-start-${preset.id}`}
-                    onClick={() => handleSelectPreset(preset.id)}
+                    onClick={() => handleSelectChoice({ kind: 'preset', presetId: preset.id })}
                     className={`w-full text-left px-3.5 py-2.5 rounded-md border flex items-center justify-between gap-3 transition-colors ${
                       selected
                         ? 'border-blue-600 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30'
@@ -278,7 +379,7 @@ export function NewWorkflowModal({
                       <Layers className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          {preset.name}
+                          Template: {preset.name}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                           Pre-wired with {targetHarness === 'opencode' ? 'OpenCode' : 'GitHub / Claude'}-conforming agents &amp; skills.
@@ -291,6 +392,49 @@ export function NewWorkflowModal({
                   </button>
                 );
               })}
+
+              {existingWorkflows.length > 0 && (
+                <div className="pt-2 space-y-1.5">
+                  <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                    Or clone from a previous workflow
+                  </div>
+                  {existingWorkflows.map((wf) => {
+                    const selected =
+                      startChoice.kind === 'workflow' && startChoice.workflowId === wf.id;
+                    const wfSlug = slugify(wf.state.workflow.slug || wf.state.workflow.title);
+                    return (
+                      <button
+                        key={wf.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-testid={`new-workflow-from-existing-${wfSlug}`}
+                        onClick={() => handleSelectChoice({ kind: 'workflow', workflowId: wf.id })}
+                        className={`w-full text-left px-3.5 py-2.5 rounded-md border flex items-center justify-between gap-3 transition-colors ${
+                          selected
+                            ? 'border-blue-600 dark:border-blue-500 bg-blue-50/50 dark:bg-blue-950/30'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/40 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Copy className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {wf.state.workflow.title}
+                            </div>
+                            <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 truncate">
+                              {wfSlug} · {getWorkflowHarnessLabel(wf.state.workflow.targetHarness || 'opencode')} · {wf.state.stations.length} stations
+                            </div>
+                          </div>
+                        </div>
+                        {selected && (
+                          <Check className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </fieldset>
 

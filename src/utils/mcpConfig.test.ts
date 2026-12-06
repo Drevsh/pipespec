@@ -12,10 +12,12 @@ import {
   generateCopilotMcpJson,
   generateOpenCodeMcpJson,
   isMcpConfigFilename,
+  MCP_SERVER_TEMPLATES,
   mergeMcpServers,
   normalizeMcpServer,
   parseMcpConfigJson,
   sanitizeMcpServerKey,
+  STARTER_MCP_SERVERS,
   validateGithubMcpJson,
   validateMcpServer,
   validateOpenCodeMcpJson,
@@ -281,4 +283,42 @@ test('normalizeMcpServer migrates legacy structured servers and cross-converters
   const convertedToOc = convertGithubJsonToOpenCodeJson(DUAL_SERVERS[1].githubJson!);
   assert.ok(convertedToOc);
   assert.equal(validateOpenCodeMcpJson(convertedToOc).valid, true);
+});
+
+test('built-in Mattermost MCP server starter and template validate as remote MCP configs', () => {
+  const starter = STARTER_MCP_SERVERS.find((s) => s.key === 'mattermost');
+  assert.ok(starter, 'Expected mattermost in STARTER_MCP_SERVERS');
+  const template = MCP_SERVER_TEMPLATES.find((t) => t.config.key === 'mattermost');
+  assert.ok(template, 'Expected mattermost in MCP_SERVER_TEMPLATES');
+
+  const evaluation = evaluateMcpServer(starter);
+  assert.equal(evaluation.supportsOpenCode, true);
+  assert.equal(evaluation.supportsGithub, true);
+  assert.equal(evaluation.opencode.valid, true);
+  assert.equal(evaluation.opencode.warnings.length, 0);
+  assert.equal(evaluation.github.valid, true);
+  assert.equal(evaluation.github.warnings.length, 0);
+
+  const ocExport = JSON.parse(generateOpenCodeMcpJson([starter]));
+  assert.equal(ocExport.mcp.servers.mattermost.type, 'remote');
+  assert.ok(ocExport.mcp.servers.mattermost.url.startsWith('https://'));
+  assert.equal(ocExport.mcp.servers.mattermost.oauth, false);
+  assert.equal(
+    ocExport.mcp.servers.mattermost.headers.Authorization,
+    'Bearer {env:MATTERMOST_TOKEN}',
+  );
+
+  const cpExport = JSON.parse(generateCopilotMcpJson([starter]));
+  assert.equal(cpExport.servers.mattermost.type, 'http');
+  assert.ok(cpExport.servers.mattermost.url.startsWith('https://'));
+  assert.equal(
+    cpExport.servers.mattermost.headers.Authorization,
+    'Bearer ${input:mattermostToken}',
+  );
+  assert.ok(
+    cpExport.inputs.some(
+      (i: { id: string; password?: boolean }) => i.id === 'mattermostToken' && i.password === true,
+    ),
+    'Expected mattermostToken password input in Copilot .vscode/mcp.json',
+  );
 });

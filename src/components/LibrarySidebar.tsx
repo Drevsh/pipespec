@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Eye,
   FileCode2,
   Globe,
   GripVertical,
@@ -48,6 +49,9 @@ interface LibrarySidebarProps {
   workflowTemplateId: string | null;
   selectedStation?: CanvasStation | null;
   stationUsageCounts?: Record<string, number>;
+  canContribute?: boolean;
+  canEditDefinition?: (defId: string) => boolean;
+  canEditMcpServer?: (serverId: string) => boolean;
   onToggleStationAssignment?: (def: MarkdownDefinition) => void;
   onClearSelectedStation?: () => void;
   onCollapseSidebar?: () => void;
@@ -136,6 +140,9 @@ export function LibrarySidebar({
   workflowTemplateId,
   selectedStation = null,
   stationUsageCounts = {},
+  canContribute = true,
+  canEditDefinition,
+  canEditMcpServer,
   onToggleStationAssignment,
   onClearSelectedStation,
   onCollapseSidebar,
@@ -255,6 +262,10 @@ export function LibrarySidebar({
   }, [compatibleDefinitions]);
 
   const triggerUploadForKind = (kind: DefinitionKind) => {
+    if (!canContribute) {
+      onUploadFiles([], kind);
+      return;
+    }
     setUploadKind(kind);
     window.setTimeout(() => {
       fileInputRef.current?.click();
@@ -475,7 +486,7 @@ export function LibrarySidebar({
                   key={section.kind}
                   data-testid={`library-section-${section.kind}`}
                   onDragOver={(e) => {
-                    if (Array.from(e.dataTransfer.types).includes('Files')) {
+                    if (canContribute && Array.from(e.dataTransfer.types).includes('Files')) {
                       e.preventDefault();
                       setDropSectionKind(section.kind);
                     }
@@ -531,8 +542,16 @@ export function LibrarySidebar({
                         type="button"
                         onClick={() => triggerUploadForKind(section.kind)}
                         aria-label={`Upload ${section.singular.toLowerCase()} markdown files`}
-                        title={`Upload ${section.singular} .md`}
-                        className="inline-flex items-center justify-center w-6 h-6 rounded text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        title={
+                          canContribute
+                            ? `Upload ${section.singular} .md`
+                            : `Sign in with Google to upload ${section.singular} .md`
+                        }
+                        className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                          canContribute
+                            ? 'text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                            : 'text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400'
+                        }`}
                       >
                         <Upload className="w-3 h-3" aria-hidden="true" />
                       </button>
@@ -540,8 +559,16 @@ export function LibrarySidebar({
                         type="button"
                         onClick={() => onCreateNew(section.kind)}
                         aria-label={`New ${section.singular.toLowerCase()}`}
-                        title={`New ${section.singular}`}
-                        className="inline-flex items-center justify-center w-6 h-6 rounded text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                        title={
+                          canContribute
+                            ? `New ${section.singular}`
+                            : `Sign in with Google to add a new ${section.singular}`
+                        }
+                        className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                          canContribute
+                            ? 'text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60'
+                            : 'text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400'
+                        }`}
                       >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
@@ -643,11 +670,23 @@ export function LibrarySidebar({
                                       <button
                                         type="button"
                                         onClick={() => onEditDefinition(def)}
-                                        aria-label={`Edit markdown for ${def.name}`}
-                                        title={`Edit ${def.filename}`}
+                                        aria-label={
+                                          !canEditDefinition || canEditDefinition(def.id)
+                                            ? `Edit markdown for ${def.name}`
+                                            : `View markdown for ${def.name}`
+                                        }
+                                        title={
+                                          !canEditDefinition || canEditDefinition(def.id)
+                                            ? `Edit ${def.filename}`
+                                            : `Inspect ${def.filename}`
+                                        }
                                         className="p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 rounded transition-colors opacity-70 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                                       >
-                                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                                        {!canEditDefinition || canEditDefinition(def.id) ? (
+                                          <Pencil className="w-3 h-3" aria-hidden="true" />
+                                        ) : (
+                                          <Eye className="w-3 h-3" aria-hidden="true" />
+                                        )}
                                       </button>
                                     </div>
                                   </div>
@@ -804,8 +843,16 @@ export function LibrarySidebar({
                       data-testid="add-mcp-server-button"
                       onClick={onCreateMcpServer}
                       aria-label="Add MCP server"
-                      title="Add MCP server"
-                      className="inline-flex items-center justify-center w-6 h-6 rounded text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0"
+                      title={
+                        canContribute
+                          ? 'Add MCP server'
+                          : 'Sign in with Google to add an MCP server'
+                      }
+                      className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0 ${
+                        canContribute
+                          ? 'text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60'
+                          : 'text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400'
+                      }`}
                     >
                       <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
@@ -879,11 +926,23 @@ export function LibrarySidebar({
                                     <button
                                       type="button"
                                       onClick={() => onEditMcpServer(server)}
-                                      aria-label={`Edit MCP server ${server.name}`}
-                                      title={`Edit ${server.key}`}
+                                      aria-label={
+                                        !canEditMcpServer || canEditMcpServer(server.id)
+                                          ? `Edit MCP server ${server.name}`
+                                          : `View MCP server ${server.name}`
+                                      }
+                                      title={
+                                        !canEditMcpServer || canEditMcpServer(server.id)
+                                          ? `Edit ${server.key}`
+                                          : `Inspect ${server.key}`
+                                      }
                                       className="p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 rounded transition-colors opacity-70 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0"
                                     >
-                                      <Pencil className="w-3 h-3" aria-hidden="true" />
+                                      {!canEditMcpServer || canEditMcpServer(server.id) ? (
+                                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                                      ) : (
+                                        <Eye className="w-3 h-3" aria-hidden="true" />
+                                      )}
                                     </button>
                                   )}
                                 </div>

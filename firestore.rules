@@ -1,0 +1,337 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Primitive Helpers (Phase 3)
+    // =========================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidMcpKey(key) {
+      return key is string && key.size() >= 1 && key.size() <= 128 && key.matches('^[a-zA-Z0-9_.\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // Pillar 5: Total Array Guarding helpers
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list &&
+        arr.size() <= maxLen &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 200));
+    }
+
+    function isBoundedMapList(arr, maxLen) {
+      return arr is list &&
+        arr.size() <= maxLen &&
+        (arr.size() == 0 || arr[0] is map);
+    }
+
+    // =========================================================================
+    // Pillar 2: Validation Blueprints (Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidMarkdownDefinition(data, definitionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'visibility',
+          'kind',
+          'name',
+          'filename',
+          'description',
+          'content',
+          'tags',
+          'inputs',
+          'outputs',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'visibility',
+          'kind',
+          'name',
+          'filename',
+          'description',
+          'content',
+          'tags',
+          'inputs',
+          'outputs',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == definitionId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.visibility == 'public' &&
+        data.kind in ['station', 'agent', 'skill', 'workflow'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.filename is string && data.filename.size() >= 1 && data.filename.size() <= 200 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.content is string && data.content.size() <= 100000 &&
+        isBoundedStringList(data.tags, 30) &&
+        isBoundedStringList(data.inputs, 50) &&
+        isBoundedStringList(data.outputs, 50) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMcpServer(data, serverId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'visibility',
+          'key',
+          'name',
+          'description',
+          'opencodeJson',
+          'githubJson',
+          'tags',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'visibility',
+          'key',
+          'name',
+          'description',
+          'opencodeJson',
+          'githubJson',
+          'tags',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == serverId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.visibility == 'public' &&
+        isValidMcpKey(data.key) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.opencodeJson is string && data.opencodeJson.size() <= 50000 &&
+        data.githubJson is string && data.githubJson.size() <= 50000 &&
+        isBoundedStringList(data.tags, 30) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkflow(data, workflowId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'visibility',
+          'title',
+          'slug',
+          'description',
+          'executionNotes',
+          'targetHarness',
+          'globalAgentIds',
+          'globalSkillIds',
+          'mcpServerIds',
+          'workflowTemplateId',
+          'inlineDefinitions',
+          'variables',
+          'stations',
+          'edges',
+          'clientUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'visibility',
+          'title',
+          'slug',
+          'description',
+          'executionNotes',
+          'targetHarness',
+          'globalAgentIds',
+          'globalSkillIds',
+          'mcpServerIds',
+          'workflowTemplateId',
+          'inlineDefinitions',
+          'variables',
+          'stations',
+          'edges',
+          'clientUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == workflowId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.visibility == 'public' &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        isValidId(data.slug) &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.executionNotes is string && data.executionNotes.size() <= 20000 &&
+        data.targetHarness in ['opencode', 'github-claude'] &&
+        isBoundedStringList(data.globalAgentIds, 100) &&
+        isBoundedStringList(data.globalSkillIds, 100) &&
+        isBoundedStringList(data.mcpServerIds, 100) &&
+        data.workflowTemplateId is string &&
+        (data.workflowTemplateId == '' || isValidId(data.workflowTemplateId)) &&
+        data.inlineDefinitions is bool &&
+        isBoundedMapList(data.variables, 100) &&
+        isBoundedMapList(data.stations, 200) &&
+        isBoundedMapList(data.edges, 400) &&
+        data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // Public-Read / Verified-Contributor-Write Shared Catalog Collections
+    // =========================================================================
+
+    match /definitions/{definitionId} {
+      allow get: if isValidId(definitionId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isVerifiedUser() &&
+        isValidId(definitionId) &&
+        isValidMarkdownDefinition(incoming(), definitionId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(definitionId) &&
+        isValidMarkdownDefinition(incoming(), definitionId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().visibility == existing().visibility &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Edit definition content and metadata
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind',
+            'name',
+            'filename',
+            'description',
+            'content',
+            'tags',
+            'inputs',
+            'outputs',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(definitionId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    match /mcpServers/{serverId} {
+      allow get: if isValidId(serverId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isVerifiedUser() &&
+        isValidId(serverId) &&
+        isValidMcpServer(incoming(), serverId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(serverId) &&
+        isValidMcpServer(incoming(), serverId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().visibility == existing().visibility &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Edit MCP server JSON configuration and metadata
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'key',
+            'name',
+            'description',
+            'opencodeJson',
+            'githubJson',
+            'tags',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(serverId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    match /workflows/{workflowId} {
+      allow get: if isValidId(workflowId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isVerifiedUser() &&
+        isValidId(workflowId) &&
+        isValidWorkflow(incoming(), workflowId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(workflowId) &&
+        isValidWorkflow(incoming(), workflowId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().visibility == existing().visibility &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update published workflow metadata, assignments, variables, stations, and edges
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title',
+            'slug',
+            'description',
+            'executionNotes',
+            'targetHarness',
+            'globalAgentIds',
+            'globalSkillIds',
+            'mcpServerIds',
+            'workflowTemplateId',
+            'inlineDefinitions',
+            'variables',
+            'stations',
+            'edges',
+            'clientUpdatedAt',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(workflowId) &&
+        existing().ownerId == request.auth.uid;
+    }
+  }
+}

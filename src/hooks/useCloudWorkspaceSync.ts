@@ -1,0 +1,457 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { isQuotaExceededError } from '../firebase';
+import { useAuth } from '../state/AuthContext';
+import type { MarkdownDefinition, McpServerConfig } from '../types/pipeline';
+import {
+  deleteDefinitionFromCatalog,
+  deleteMcpServerFromCatalog,
+  deleteWorkflowFromCatalog,
+  loadPublicCatalogFromFirestore,
+  saveDefinitionsBatchToCatalog,
+  saveDefinitionToCatalog,
+  saveMcpServerToCatalog,
+  saveWorkflowToCatalog,
+  type PublicCatalogData,
+} from '../utils/firestoreWorkspaceService';
+import type { SavedWorkflowRecord } from '../utils/workspaceStore';
+
+export type CloudSyncStatus =
+  | 'loading'
+  | 'ready'
+  | 'saving'
+  | 'error'
+  | 'quota-exceeded';
+
+export interface CatalogOwnershipMaps {
+  definitions: Record<string, string>;
+  mcpServers: Record<string, string>;
+  workflows: Record<string, string>;
+}
+
+export interface PublicCatalogSyncState {
+  cloudSyncStatus: CloudSyncStatus;
+  cloudError: string | null;
+  lastSyncedAt: string | null;
+  canContribute: boolean;
+  catalogOwners: CatalogOwnershipMaps;
+  remoteWorkflows: SavedWorkflowRecord[];
+  canEditDefinition: (defId: string) => boolean;
+  canDeleteDefinition: (defId: string) => boolean;
+  canEditMcpServer: (serverId: string) => boolean;
+  canDeleteMcpServer: (serverId: string) => boolean;
+  canEditWorkflow: (workflowId: string) => boolean;
+  canDeleteWorkflow: (workflowId: string) => boolean;
+  isWorkflowPublished: (workflowId: string) => boolean;
+  reloadCatalog: () => Promise<void>;
+  persistDefinition: (def: MarkdownDefinition) => Promise<boolean>;
+  persistDefinitionsBatch: (defs: MarkdownDefinition[]) => Promise<boolean>;
+  removeDefinition: (defId: string) => Promise<boolean>;
+  persistMcpServer: (server: McpServerConfig) => Promise<boolean>;
+  removeMcpServer: (serverId: string) => Promise<boolean>;
+  persistWorkflow: (record: SavedWorkflowRecord) => Promise<boolean>;
+  removeWorkflow: (workflowId: string) => Promise<boolean>;
+}
+
+function extractReadableError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  try {
+    const parsed = JSON.parse(raw) as { error?: string };
+    if (parsed && typeof parsed.error === 'string') {
+      return parsed.error;
+    }
+  } catch {
+    // plain error string
+  }
+  return raw;
+}
+
+export function useCloudWorkspaceSync(params: {
+  onCatalogLoaded: (catalog: PublicCatalogData) => void;
+  onNotify: (message: string) => void;
+}): PublicCatalogSyncState {
+  const { onCatalogLoaded, onNotify } = params;
+  const { user } = useAuth();
+  const uid = user?.uid ?? null;
+  const canContribute = Boolean(user && user.emailVerified);
+
+  const [cloudSyncStatus, setCloudSyncStatus] = useState<CloudSyncStatus>('loading');
+  const [cloudError, setCloudError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [remoteWorkflows, setRemoteWorkflows] = useState<SavedWorkflowRecord[]>([]);
+  const [catalogOwners, setCatalogOwners] = useState<CatalogOwnershipMaps>({
+    definitions: {},
+    mcpServers: {},
+    workflows: {},
+  });
+
+  const onCatalogLoadedRef = useRef(onCatalogLoaded);
+  const onNotifyRef = useRef(onNotify);
+  const ownersRef = useRef(catalogOwners);
+  onCatalogLoadedRef.current = onCatalogLoaded;
+  onNotifyRef.current = onNotify;
+  ownersRef.current = catalogOwners;
+
+  const handleError = useCallback((error: unknown) => {
+    if (isQuotaExceededError(error)) {
+      setCloudSyncStatus('quota-exceeded');
+      setCloudError(
+        'Daily free-tier Firestore quota exceeded. Quotas reset daily at midnight Pacific.',
+      );
+      onNotifyRef.current('Firestore daily quota exceeded. Quotas reset at midnight Pacific.');
+    } else {
+      const readable = extractReadableError(error);
+      setCloudSyncStatus('error');
+      setCloudError(readable);
+      onNotifyRef.current(`Database sync failed: ${readable}`);
+    }
+  }, []);
+
+  const fetchCatalog = useCallback(
+    async (announce: boolean) => {
+      setCloudSyncStatus('loading');
+      setCloudError(null);
+      try {
+        const data = await loadPublicCatalogFromFirestore();
+        setCatalogOwners({
+          definitions: data.ownerByDefId,
+          mcpServers: data.ownerByMcpId,
+          workflows: data.ownerByWorkflowId,
+        });
+        setRemoteWorkflows(data.workflows);
+        onCatalogLoadedRef.current(data);
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        if (announce) {
+          onNotifyRef.current(
+            `Refreshed shared catalog (${data.remoteCounts.workflows} shared workflows, ${data.remoteCounts.definitions} uploaded definitions)`,
+          );
+        }
+      } catch (error) {
+        handleError(error);
+      }
+    },
+    [handleError],
+  );
+
+  // Load shared public catalog on initial mount for ALL visitors (signed in or signed out)
+  useEffect(() => {
+    void fetchCatalog(false);
+  }, [fetchCatalog]);
+
+  const reloadCatalog = useCallback(async () => {
+    await fetchCatalog(true);
+  }, [fetchCatalog]);
+
+  const canEditDefinition = useCallback(
+    (defId: string) => {
+      if (!canContribute || !uid) return false;
+      const owner = catalogOwners.definitions[defId];
+      return !owner || owner === uid;
+    },
+    [canContribute, uid, catalogOwners.definitions],
+  );
+
+  const canDeleteDefinition = useCallback(
+    (defId: string) => {
+      if (!canContribute || !uid) return false;
+      return catalogOwners.definitions[defId] === uid;
+    },
+    [canContribute, uid, catalogOwners.definitions],
+  );
+
+  const canEditMcpServer = useCallback(
+    (serverId: string) => {
+      if (!canContribute || !uid) return false;
+      const owner = catalogOwners.mcpServers[serverId];
+      return !owner || owner === uid;
+    },
+    [canContribute, uid, catalogOwners.mcpServers],
+  );
+
+  const canDeleteMcpServer = useCallback(
+    (serverId: string) => {
+      if (!canContribute || !uid) return false;
+      return catalogOwners.mcpServers[serverId] === uid;
+    },
+    [canContribute, uid, catalogOwners.mcpServers],
+  );
+
+  const canEditWorkflow = useCallback(
+    (workflowId: string) => {
+      if (!canContribute || !uid) return false;
+      const owner = catalogOwners.workflows[workflowId];
+      return !owner || owner === uid;
+    },
+    [canContribute, uid, catalogOwners.workflows],
+  );
+
+  const canDeleteWorkflow = useCallback(
+    (workflowId: string) => {
+      if (!canContribute || !uid) return false;
+      return catalogOwners.workflows[workflowId] === uid;
+    },
+    [canContribute, uid, catalogOwners.workflows],
+  );
+
+  const isWorkflowPublished = useCallback(
+    (workflowId: string) => Boolean(catalogOwners.workflows[workflowId]),
+    [catalogOwners.workflows],
+  );
+
+  const persistDefinition = useCallback(
+    async (def: MarkdownDefinition): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to save or upload library definitions.');
+        return false;
+      }
+      const existingOwner = ownersRef.current.definitions[def.id];
+      if (existingOwner && existingOwner !== uid) {
+        onNotifyRef.current('Only the original contributor can overwrite this shared item.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        const savedId = await saveDefinitionToCatalog(uid, def, Boolean(existingOwner));
+        setCatalogOwners((prev) => ({
+          ...prev,
+          definitions: { ...prev.definitions, [savedId]: uid },
+        }));
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const persistDefinitionsBatch = useCallback(
+    async (defs: MarkdownDefinition[]): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to upload stations, agents, skills, or policies.');
+        return false;
+      }
+      const existingIds = new Set(Object.keys(ownersRef.current.definitions));
+      const blocked = defs.find(
+        (d) => ownersRef.current.definitions[d.id] && ownersRef.current.definitions[d.id] !== uid,
+      );
+      if (blocked) {
+        onNotifyRef.current(`Cannot overwrite "${blocked.name}" — owned by another contributor.`);
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        const savedIds = await saveDefinitionsBatchToCatalog(uid, defs, existingIds);
+        setCatalogOwners((prev) => {
+          const nextDefs = { ...prev.definitions };
+          for (const id of savedIds) nextDefs[id] = uid;
+          return { ...prev, definitions: nextDefs };
+        });
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const removeDefinition = useCallback(
+    async (defId: string): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to delete shared library definitions.');
+        return false;
+      }
+      const owner = ownersRef.current.definitions[defId];
+      if (!owner) {
+        onNotifyRef.current('Built-in starter definitions cannot be removed from the shared library.');
+        return false;
+      }
+      if (owner !== uid) {
+        onNotifyRef.current('Only the original contributor can delete this shared definition.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        await deleteDefinitionFromCatalog(defId);
+        setCatalogOwners((prev) => {
+          const nextDefs = { ...prev.definitions };
+          delete nextDefs[defId];
+          return { ...prev, definitions: nextDefs };
+        });
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const persistMcpServer = useCallback(
+    async (server: McpServerConfig): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to save or add MCP server configurations.');
+        return false;
+      }
+      const existingOwner = ownersRef.current.mcpServers[server.id];
+      if (existingOwner && existingOwner !== uid) {
+        onNotifyRef.current('Only the original contributor can overwrite this shared MCP server.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        const savedId = await saveMcpServerToCatalog(uid, server, Boolean(existingOwner));
+        setCatalogOwners((prev) => ({
+          ...prev,
+          mcpServers: { ...prev.mcpServers, [savedId]: uid },
+        }));
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const removeMcpServer = useCallback(
+    async (serverId: string): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to delete shared MCP servers.');
+        return false;
+      }
+      const owner = ownersRef.current.mcpServers[serverId];
+      if (!owner) {
+        onNotifyRef.current('Built-in starter MCP servers cannot be removed from the shared library.');
+        return false;
+      }
+      if (owner !== uid) {
+        onNotifyRef.current('Only the original contributor can delete this shared MCP server.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        await deleteMcpServerFromCatalog(serverId);
+        setCatalogOwners((prev) => {
+          const nextMcp = { ...prev.mcpServers };
+          delete nextMcp[serverId];
+          return { ...prev, mcpServers: nextMcp };
+        });
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const persistWorkflow = useCallback(
+    async (record: SavedWorkflowRecord): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to publish workflows to the shared database.');
+        return false;
+      }
+      const existingOwner = ownersRef.current.workflows[record.id];
+      if (existingOwner && existingOwner !== uid) {
+        onNotifyRef.current('Only the original contributor can update this shared workflow.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        const savedId = await saveWorkflowToCatalog(uid, record, Boolean(existingOwner));
+        setCatalogOwners((prev) => ({
+          ...prev,
+          workflows: { ...prev.workflows, [savedId]: uid },
+        }));
+        setRemoteWorkflows((prev) => {
+          const nextRec = { ...record, id: savedId };
+          const exists = prev.some((w) => w.id === savedId);
+          return exists
+            ? prev.map((w) => (w.id === savedId ? nextRec : w))
+            : [nextRec, ...prev];
+        });
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const removeWorkflow = useCallback(
+    async (workflowId: string): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to delete shared workflows.');
+        return false;
+      }
+      const owner = ownersRef.current.workflows[workflowId];
+      if (!owner || owner !== uid) {
+        onNotifyRef.current('Only the original contributor can delete this shared workflow.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        await deleteWorkflowFromCatalog(workflowId);
+        setCatalogOwners((prev) => {
+          const nextWf = { ...prev.workflows };
+          delete nextWf[workflowId];
+          return { ...prev, workflows: nextWf };
+        });
+        setRemoteWorkflows((prev) => prev.filter((w) => w.id !== workflowId));
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  return {
+    cloudSyncStatus,
+    cloudError,
+    lastSyncedAt,
+    canContribute,
+    catalogOwners,
+    remoteWorkflows,
+    canEditDefinition,
+    canDeleteDefinition,
+    canEditMcpServer,
+    canDeleteMcpServer,
+    canEditWorkflow,
+    canDeleteWorkflow,
+    isWorkflowPublished,
+    reloadCatalog,
+    persistDefinition,
+    persistDefinitionsBatch,
+    removeDefinition,
+    persistMcpServer,
+    removeMcpServer,
+    persistWorkflow,
+    removeWorkflow,
+  };
+}

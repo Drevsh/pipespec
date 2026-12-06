@@ -20,6 +20,28 @@ export async function downloadPipelineZip(
   return filename;
 }
 
+export async function downloadMultiWorkflowZip(
+  workflowCount: number,
+  entries: ExportFileEntry[],
+  harness: ExportHarnessPreset = 'generic',
+  singleWorkflowId?: string,
+): Promise<string> {
+  const zip = new JSZip();
+  for (const entry of entries) {
+    zip.file(entry.path, entry.content);
+  }
+
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const suffix = getHarnessPresetMeta(harness).zipSuffix;
+  const stem =
+    workflowCount === 1 && singleWorkflowId
+      ? slugify(singleWorkflowId)
+      : `pipespec-${workflowCount}-workflows`;
+  const filename = `${stem}-${suffix}.zip`;
+  triggerBrowserDownload(blob, filename);
+  return filename;
+}
+
 export function downloadSingleMarkdown(filename: string, content: string): void {
   const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
   triggerBrowserDownload(blob, filename);

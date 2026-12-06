@@ -9,7 +9,10 @@ import {
   Workflow,
 } from 'lucide-react';
 
-export type WorkspaceView = 'editor' | 'markdown' | 'library' | 'templates';
+import type { CloudSyncStatus } from '../hooks/useCloudWorkspaceSync';
+import { CloudAccountMenu } from './CloudAccountMenu';
+
+export type WorkspaceView = 'editor' | 'markdown' | 'library' | 'workflows';
 
 interface TopBarProps {
   activeView: WorkspaceView;
@@ -18,6 +21,11 @@ interface TopBarProps {
   onSelectView: (view: WorkspaceView) => void;
   onOpenImport: () => void;
   onOpenExport: () => void;
+  cloudSyncStatus: CloudSyncStatus;
+  cloudError: string | null;
+  lastSyncedAt: string | null;
+  onPublishCurrentWorkflow: () => Promise<void>;
+  onReloadCatalog: () => Promise<void>;
 }
 
 const NAV_ITEMS: {
@@ -29,7 +37,7 @@ const NAV_ITEMS: {
   { id: 'editor', label: 'Editor', mobileLabel: 'Editor', Icon: Workflow },
   { id: 'markdown', label: 'Workflow.md', mobileLabel: 'Markdown', Icon: FileCode2 },
   { id: 'library', label: 'Library', mobileLabel: 'Library', Icon: FolderKanban },
-  { id: 'templates', label: 'Templates', mobileLabel: 'Templates', Icon: LayoutTemplate },
+  { id: 'workflows', label: 'Workflow', mobileLabel: 'Workflow', Icon: LayoutTemplate },
 ];
 
 export function TopBar({
@@ -39,6 +47,11 @@ export function TopBar({
   onSelectView,
   onOpenImport,
   onOpenExport,
+  cloudSyncStatus,
+  cloudError,
+  lastSyncedAt,
+  onPublishCurrentWorkflow,
+  onReloadCatalog,
 }: TopBarProps) {
   return (
     <header className="h-12 md:h-14 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-3 md:gap-8">
@@ -106,6 +119,14 @@ export function TopBar({
           <Upload className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Import</span>
         </button>
+
+        <CloudAccountMenu
+          cloudSyncStatus={cloudSyncStatus}
+          cloudError={cloudError}
+          lastSyncedAt={lastSyncedAt}
+          onPublishCurrentWorkflow={onPublishCurrentWorkflow}
+          onReloadCatalog={onReloadCatalog}
+        />
 
         <button
           type="button"

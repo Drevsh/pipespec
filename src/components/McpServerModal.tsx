@@ -34,6 +34,8 @@ interface McpServerModalProps {
   activeWorkflowHarness: WorkflowHarness;
   existingServers: McpServerConfig[];
   initiallyAssignedToWorkflow: boolean;
+  readOnly?: boolean;
+  readOnlyReason?: string;
   onSave: (server: McpServerConfig, isNew: boolean, assignToWorkflow: boolean) => void;
   onDelete?: (serverId: string) => void;
   onClose: () => void;
@@ -62,11 +64,14 @@ export function McpServerModal({
   activeWorkflowHarness,
   existingServers,
   initiallyAssignedToWorkflow,
+  readOnly = false,
+  readOnlyReason,
   onSave,
   onDelete,
   onClose,
 }: McpServerModalProps) {
   const isNew = !initialServer;
+  const isReadOnly = !isNew && readOnly;
   const normalizedInitial = useMemo(
     () => (initialServer ? normalizeMcpServer(initialServer) : null),
     [initialServer],
@@ -191,6 +196,7 @@ export function McpServerModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isReadOnly) return;
     setSubmitted(true);
     if (validationErrors.length > 0) return;
     onSave(draftServer, isNew, assignToWorkflow);
@@ -266,10 +272,14 @@ export function McpServerModal({
                 id="mcp-modal-title"
                 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
               >
-                {isNew ? 'Add MCP Server' : `Edit MCP Server: ${normalizedInitial?.name}`}
+                {isNew
+                  ? 'Add MCP Server'
+                  : isReadOnly
+                    ? `MCP Server: ${normalizedInitial?.name}`
+                    : `Edit MCP Server: ${normalizedInitial?.name}`}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                Paste raw JSON definitions inserted directly into{' '}
+                {isReadOnly ? 'Inspect' : 'Paste'} raw JSON definitions inserted directly into{' '}
                 <code className="font-mono text-[11px]">opencode.json</code> and/or{' '}
                 <code className="font-mono text-[11px]">.vscode/mcp.json</code>
               </p>
@@ -287,6 +297,16 @@ export function McpServerModal({
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+          {isReadOnly && (
+            <div
+              data-testid="mcp-readonly-banner"
+              className="px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-md"
+            >
+              {readOnlyReason ||
+                'Read-only preview. Sign in with Google to add new MCP servers or edit servers you contributed.'}
+            </div>
+          )}
+
           {/* Quick-fill starter templates */}
           {isNew && (
             <div className="space-y-1.5">
@@ -321,8 +341,10 @@ export function McpServerModal({
                 id="mcp-name-input"
                 data-testid="mcp-name-input"
                 type="text"
+                readOnly={isReadOnly}
                 value={name}
                 onChange={(e) => {
+                  if (isReadOnly) return;
                   const val = e.target.value;
                   setName(val);
                   if (!keyTouched) {
@@ -330,7 +352,7 @@ export function McpServerModal({
                   }
                 }}
                 placeholder="e.g. Linear Issues"
-                className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+                className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 read-only:bg-slate-50 dark:read-only:bg-slate-900/60"
               />
             </div>
 
@@ -345,13 +367,15 @@ export function McpServerModal({
                 id="mcp-key-input"
                 data-testid="mcp-key-input"
                 type="text"
+                readOnly={isReadOnly}
                 value={key}
                 onChange={(e) => {
+                  if (isReadOnly) return;
                   setKeyTouched(true);
                   setKey(e.target.value);
                 }}
                 placeholder="e.g. linear"
-                className="w-full px-3 py-1.5 font-mono text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+                className="w-full px-3 py-1.5 font-mono text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 read-only:bg-slate-50 dark:read-only:bg-slate-900/60"
               />
             </div>
           </div>
@@ -367,10 +391,13 @@ export function McpServerModal({
             <input
               id="mcp-desc-input"
               type="text"
+              readOnly={isReadOnly}
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                if (!isReadOnly) setDescription(e.target.value);
+              }}
               placeholder="What tools or resources this MCP server exposes to the workflow..."
-              className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+              className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 read-only:bg-slate-50 dark:read-only:bg-slate-900/60"
             />
           </div>
 
@@ -436,50 +463,55 @@ export function McpServerModal({
                     : `servers["${displayKey}"]`}
                 </label>
 
-                <div className="flex items-center gap-1.5">
-                  {canConvertFromOther && (
-                    <button
-                      type="button"
-                      data-testid="mcp-convert-json-button"
-                      onClick={handleConvertFromOtherTab}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-950 rounded transition-colors"
-                    >
-                      <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
-                      {activeTab === 'github' ? 'Convert from OpenCode' : 'Convert from GitHub'}
-                    </button>
-                  )}
-                  {activeJsonValue.trim() && (
-                    <>
+                {!isReadOnly && (
+                  <div className="flex items-center gap-1.5">
+                    {canConvertFromOther && (
                       <button
                         type="button"
-                        onClick={handleFormatActiveJson}
-                        disabled={Boolean(activeValidation.parseError)}
-                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-40 rounded transition-colors"
+                        data-testid="mcp-convert-json-button"
+                        onClick={handleConvertFromOtherTab}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-950 rounded transition-colors"
                       >
-                        <Sparkles className="w-3 h-3" aria-hidden="true" />
-                        Format
+                        <ArrowLeftRight className="w-3 h-3" aria-hidden="true" />
+                        {activeTab === 'github' ? 'Convert from OpenCode' : 'Convert from GitHub'}
                       </button>
-                      <button
-                        type="button"
-                        data-testid="mcp-clear-json-button"
-                        onClick={() => setActiveJsonValue('')}
-                        className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded transition-colors"
-                      >
-                        <Eraser className="w-3 h-3" aria-hidden="true" />
-                        Clear
-                      </button>
-                    </>
-                  )}
-                </div>
+                    )}
+                    {activeJsonValue.trim() && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={handleFormatActiveJson}
+                          disabled={Boolean(activeValidation.parseError)}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800 disabled:opacity-40 rounded transition-colors"
+                        >
+                          <Sparkles className="w-3 h-3" aria-hidden="true" />
+                          Format
+                        </button>
+                        <button
+                          type="button"
+                          data-testid="mcp-clear-json-button"
+                          onClick={() => setActiveJsonValue('')}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded transition-colors"
+                        >
+                          <Eraser className="w-3 h-3" aria-hidden="true" />
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
 
               <textarea
                 id="mcp-json-editor"
                 data-testid="mcp-json-editor"
                 rows={9}
+                readOnly={isReadOnly}
                 spellCheck={false}
                 value={activeJsonValue}
-                onChange={(e) => setActiveJsonValue(e.target.value)}
+                onChange={(e) => {
+                  if (!isReadOnly) setActiveJsonValue(e.target.value);
+                }}
                 placeholder={activeTab === 'opencode' ? OPENCODE_PLACEHOLDER : GITHUB_PLACEHOLDER}
                 className="w-full p-3 font-mono text-xs leading-relaxed bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 placeholder:text-slate-400/80 dark:placeholder:text-slate-600 focus:outline-none resize-y"
               />
@@ -553,25 +585,30 @@ export function McpServerModal({
               <input
                 id="mcp-tags-input"
                 type="text"
+                readOnly={isReadOnly}
                 value={tagsText}
-                onChange={(e) => setTagsText(e.target.value)}
+                onChange={(e) => {
+                  if (!isReadOnly) setTagsText(e.target.value);
+                }}
                 placeholder="e.g. git, remote, docs"
-                className="w-full px-3 py-1.5 font-mono text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600"
+                className="w-full px-3 py-1.5 font-mono text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-blue-600 read-only:bg-slate-50 dark:read-only:bg-slate-900/60"
               />
             </div>
 
-            <div className="pt-0.5 sm:pt-5 space-y-2">
-              <label className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
-                <input
-                  type="checkbox"
-                  data-testid="mcp-assign-workflow-checkbox"
-                  checked={assignToWorkflow}
-                  onChange={(e) => setAssignToWorkflow(e.target.checked)}
-                  className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                />
-                <span>Assign to active workflow ({activeHarnessLabel})</span>
-              </label>
-            </div>
+            {!isReadOnly && (
+              <div className="pt-0.5 sm:pt-5 space-y-2">
+                <label className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-testid="mcp-assign-workflow-checkbox"
+                    checked={assignToWorkflow}
+                    onChange={(e) => setAssignToWorkflow(e.target.checked)}
+                    className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+                  />
+                  <span>Assign to active workflow ({activeHarnessLabel})</span>
+                </label>
+              </div>
+            )}
           </div>
 
           {/* Active Workflow Harness Mismatch Warning */}
@@ -652,7 +689,7 @@ export function McpServerModal({
         {/* Footer */}
         <div className="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div>
-            {!isNew && onDelete && normalizedInitial && (
+            {!isNew && !isReadOnly && onDelete && normalizedInitial && (
               <button
                 type="button"
                 onClick={() => onDelete(normalizedInitial.id)}
@@ -669,15 +706,17 @@ export function McpServerModal({
               onClick={onClose}
               className="px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors"
             >
-              Cancel
+              {isReadOnly ? 'Close' : 'Cancel'}
             </button>
-            <button
-              type="submit"
-              data-testid="save-mcp-server-button"
-              className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
-            >
-              {isNew ? 'Add MCP Server' : 'Save Changes'}
-            </button>
+            {!isReadOnly && (
+              <button
+                type="submit"
+                data-testid="save-mcp-server-button"
+                className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
+              >
+                {isNew ? 'Add MCP Server' : 'Save Changes'}
+              </button>
+            )}
           </div>
         </div>
       </form>

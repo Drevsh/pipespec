@@ -2,10 +2,11 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  Eye,
+  Lock,
   Pencil,
   Plus,
   Search,
-  Server,
   Tag,
   Trash2,
   Upload,
@@ -24,10 +25,7 @@ import {
   isDefinitionCompatibleWithHarness,
   validateDefinitionFrontmatter,
 } from '../utils/frontmatterValidator';
-import {
-  checkMcpServerHarnessCompatibility,
-  summarizeMcpServerTarget,
-} from '../utils/mcpConfig';
+import { summarizeMcpServerTarget } from '../utils/mcpConfig';
 import { getTagColors } from '../utils/tagColors';
 import { McpServersSection } from '../features/library/McpServersSection';
 
@@ -36,6 +34,12 @@ interface LibraryManagerViewProps {
   mcpServers?: McpServerConfig[];
   workflowMcpServerIds?: string[];
   activeWorkflowHarness: WorkflowHarness;
+  canContribute?: boolean;
+  canEditDefinition?: (defId: string) => boolean;
+  canDeleteDefinition?: (defId: string) => boolean;
+  canEditMcpServer?: (serverId: string) => boolean;
+  canDeleteMcpServer?: (serverId: string) => boolean;
+  onRequestSignIn?: () => void;
   onUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => void;
   onCreateNew: (kind: DefinitionKind) => void;
   onEditDefinition: (def: MarkdownDefinition) => void;
@@ -58,6 +62,12 @@ export function LibraryManagerView({
   mcpServers = [],
   workflowMcpServerIds = [],
   activeWorkflowHarness,
+  canContribute = true,
+  canEditDefinition,
+  canDeleteDefinition,
+  canEditMcpServer,
+  canDeleteMcpServer,
+  onRequestSignIn,
   onUploadFiles,
   onCreateNew,
   onEditDefinition,
@@ -130,6 +140,7 @@ export function LibraryManagerView({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragActive(false);
+    if (!canContribute) return;
     if (isSubTab && e.dataTransfer.files?.length) {
       onUploadFiles(e.dataTransfer.files, filter);
     }
@@ -202,31 +213,58 @@ export function LibraryManagerView({
             <button
               type="button"
               data-testid="library-new-mcp-button"
-              onClick={onCreateMcpServer}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
+              onClick={canContribute ? onCreateMcpServer : onRequestSignIn || onCreateMcpServer}
+              title={
+                canContribute
+                  ? 'Add a new MCP server configuration'
+                  : 'Sign in with Google to add new MCP servers'
+              }
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                canContribute
+                  ? 'text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500'
+                  : 'text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
             >
-              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-              New MCP Server
+              {canContribute ? (
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              {canContribute ? 'New MCP Server' : 'Sign in to Add MCP'}
             </button>
           ) : (
             isSubTab && (
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => inputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
-                >
-                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                  Upload {KIND_DISPLAY[filter]} .md
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onCreateNew(filter)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
-                >
-                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  New {KIND_DISPLAY[filter]}
-                </button>
+                {canContribute ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => inputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+                    >
+                      <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                      Upload {KIND_DISPLAY[filter]} .md
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onCreateNew(filter)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
+                    >
+                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                      New {KIND_DISPLAY[filter]}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    data-testid="library-signin-to-upload-btn"
+                    onClick={onRequestSignIn || (() => onCreateNew(filter))}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+                  >
+                    <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                    Sign in to Upload {KIND_DISPLAY[filter]}
+                  </button>
+                )}
               </div>
             )
           )}
@@ -235,15 +273,40 @@ export function LibraryManagerView({
             type="file"
             accept=".md,.markdown,.txt"
             multiple
+            data-testid="library-upload-input"
+            aria-label="Upload markdown files to library"
             className="hidden"
             onChange={(e) => {
-              if (e.target.files?.length && isSubTab) {
+              if (e.target.files?.length && isSubTab && canContribute) {
                 onUploadFiles(e.target.files, filter);
                 e.target.value = '';
               }
             }}
           />
         </div>
+
+        {!canContribute && (
+          <div
+            data-testid="library-public-readonly-banner"
+            className="px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+              <span>
+                Everyone can browse and use shared agents, skills, stations, policies, and MCP servers. Sign in with Google to upload or publish new items.
+              </span>
+            </div>
+            {onRequestSignIn && (
+              <button
+                type="button"
+                onClick={onRequestSignIn}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap shrink-0"
+              >
+                Sign in with Google
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Sub-tab Filter + Search toolbar */}
         <div className="space-y-3">
@@ -353,29 +416,33 @@ export function LibraryManagerView({
             </span>
           </div>
         ) : isSubTab ? (
-          <div
-            onDragOver={(e) => {
-              e.preventDefault();
-              setDragActive(true);
-            }}
-            onDragLeave={() => setDragActive(false)}
-            onDrop={handleDrop}
-            className={`p-5 rounded-lg border border-dashed text-center transition-colors ${
-              dragActive
-                ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
-                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
-            }`}
-          >
-            <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              Drop <code className="font-mono">.md</code> files here to import as{' '}
-              <strong className="text-slate-900 dark:text-slate-100">{KIND_DISPLAY[filter]}s</strong> (type inferred automatically)
-            </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-              {filter === 'skill' || filter === 'agent'
-                ? 'Frontmatter is validated automatically against OpenCode and GitHub Copilot / Claude Code standards.'
-                : 'YAML frontmatter tags, inputs, outputs, and markdown headings are parsed automatically.'}
-            </p>
-          </div>
+          canContribute ? (
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={handleDrop}
+              className={`p-5 rounded-lg border border-dashed text-center transition-colors ${
+                dragActive
+                  ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
+              }`}
+            >
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Drop one or more <code className="font-mono">.md</code> files here to upload as{' '}
+                <strong className="text-slate-900 dark:text-slate-100">{KIND_DISPLAY[filter]}s</strong>
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                {filter === 'skill' || filter === 'agent'
+                  ? 'Frontmatter is validated automatically against OpenCode and GitHub Copilot / Claude Code standards.'
+                  : filter === 'station'
+                    ? 'Select or drop multiple stations at once — any missing frontmatter fields (tags, inputs, outputs) can be filled in before saving.'
+                    : 'YAML frontmatter tags, inputs, outputs, and markdown headings are parsed automatically.'}
+              </p>
+            </div>
+          ) : null
         ) : (
           <div className="px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between gap-3 flex-wrap">
             <span>
@@ -387,7 +454,7 @@ export function LibraryManagerView({
               <strong className="font-medium text-slate-900 dark:text-slate-100">Agents</strong>,{' '}
               <strong className="font-medium text-slate-900 dark:text-slate-100">Skills</strong>,{' '}
               <strong className="font-medium text-slate-900 dark:text-slate-100">Workflows</strong>, or{' '}
-              <strong className="font-medium text-slate-900 dark:text-slate-100">MCP Servers</strong> to manage definitions.
+              <strong className="font-medium text-slate-900 dark:text-slate-100">MCP Servers</strong> to browse definitions.
             </span>
           </div>
         )}
@@ -398,6 +465,8 @@ export function LibraryManagerView({
             workflowMcpServerIds={workflowMcpServerIds}
             activeWorkflowHarness={activeWorkflowHarness}
             selectedTag={selectedTag}
+            canEditMcpServer={canEditMcpServer}
+            canDeleteMcpServer={canDeleteMcpServer}
             onToggleTag={(tag) => setSelectedTag((c) => (c === tag ? null : tag))}
             onToggleWorkflowMcp={onToggleWorkflowMcp}
             onEditMcpServer={onEditMcpServer}
@@ -461,17 +530,28 @@ export function LibraryManagerView({
                     onClick={() => onEditDefinition(def)}
                     className="inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-md transition-colors"
                   >
-                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                    Edit
+                    {!canEditDefinition || canEditDefinition(def.id) ? (
+                      <>
+                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                        Edit
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                        View
+                      </>
+                    )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteDefinition(def.id)}
-                    aria-label={`Delete ${def.name}`}
-                    className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 rounded-md transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  </button>
+                  {(!canDeleteDefinition || canDeleteDefinition(def.id)) && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteDefinition(def.id)}
+                      aria-label={`Delete ${def.name}`}
+                      className="inline-flex items-center justify-center min-w-[38px] min-h-[38px] text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 border border-slate-200 dark:border-slate-700 rounded-md transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                 </div>
               </div>
             ))
@@ -540,17 +620,28 @@ export function LibraryManagerView({
                           onClick={() => onEditDefinition(def)}
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
                         >
-                          <Pencil className="w-3 h-3" aria-hidden="true" />
-                          Edit
+                          {!canEditDefinition || canEditDefinition(def.id) ? (
+                            <>
+                              <Pencil className="w-3 h-3" aria-hidden="true" />
+                              Edit
+                            </>
+                          ) : (
+                            <>
+                              <Eye className="w-3 h-3" aria-hidden="true" />
+                              View
+                            </>
+                          )}
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => onDeleteDefinition(def.id)}
-                          aria-label={`Delete ${def.name}`}
-                          className="inline-flex items-center p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
+                        {(!canDeleteDefinition || canDeleteDefinition(def.id)) && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteDefinition(def.id)}
+                            aria-label={`Delete ${def.name}`}
+                            className="inline-flex items-center p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

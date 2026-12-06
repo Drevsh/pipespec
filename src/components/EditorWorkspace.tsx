@@ -64,12 +64,32 @@ export function EditorWorkspace() {
     handleClearCanvas,
     handleLoadPreset,
     handleFocusLintTarget,
+    showNotice,
+    canContribute,
+    canEditDefinition,
+    canEditMcpServer,
   } = useWorkspace();
 
   const leftSidebarOpen = ui.panelLayout.left;
   const rightSidebarOpen = ui.panelLayout.right;
 
   const closeDrawer = () => dispatchUi({ type: 'SET_DRAWER', drawer: null });
+
+  const handleGuardedCreateNew = (inferredKind: DefinitionKind) => {
+    if (!canContribute) {
+      showNotice('Sign in with Google to add new stations, agents, skills, or policies.');
+      return;
+    }
+    openModal({ type: 'definition', definition: null, defaultKind: inferredKind });
+  };
+
+  const handleGuardedCreateMcpServer = () => {
+    if (!canContribute) {
+      showNotice('Sign in with Google to add a new MCP server configuration.');
+      return;
+    }
+    openModal({ type: 'mcp', server: null });
+  };
 
   const sharedLibraryProps = {
     definitions: state.definitions,
@@ -81,15 +101,17 @@ export function EditorWorkspace() {
     workflowTemplateId: state.workflow.workflowTemplateId,
     selectedStation,
     stationUsageCounts,
+    canContribute,
+    canEditDefinition,
+    canEditMcpServer,
     onToggleStationAssignment: handleToggleSelectedStationDefinition,
     onClearSelectedStation: () => dispatchUi({ type: 'SELECT_STATION', stationId: null }),
     onUploadFiles: handleUploadFiles,
-    onCreateNew: (inferredKind: DefinitionKind) =>
-      openModal({ type: 'definition', definition: null, defaultKind: inferredKind }),
+    onCreateNew: handleGuardedCreateNew,
     onEditDefinition: (definition: MarkdownDefinition) =>
       openModal({ type: 'definition', definition, defaultKind: definition.kind }),
     onToggleGlobalAssignment: handleToggleGlobalAssignment,
-    onCreateMcpServer: () => openModal({ type: 'mcp', server: null }),
+    onCreateMcpServer: handleGuardedCreateMcpServer,
     onEditMcpServer: (server: McpServerConfig) =>
       openModal({ type: 'mcp', server }),
     onToggleWorkflowMcpServer: handleToggleWorkflowMcp,
@@ -121,7 +143,7 @@ export function EditorWorkspace() {
     onEditDefinition: (definition: MarkdownDefinition) =>
       openModal({ type: 'definition', definition, defaultKind: definition.kind }),
     onToggleWorkflowMcp: handleToggleWorkflowMcp,
-    onCreateMcpServer: () => openModal({ type: 'mcp', server: null }),
+    onCreateMcpServer: handleGuardedCreateMcpServer,
     onEditMcpServer: (server: McpServerConfig) =>
       openModal({ type: 'mcp', server }),
   };
@@ -159,7 +181,7 @@ export function EditorWorkspace() {
           onAssignGlobal={handleAssignGlobal}
           onRemoveGlobal={handleRemoveGlobal}
           onToggleWorkflowMcp={handleToggleWorkflowMcp}
-          onCreateMcpServer={() => openModal({ type: 'mcp', server: null })}
+          onCreateMcpServer={handleGuardedCreateMcpServer}
           onOpenCommandPalette={() => openModal({ type: 'command-palette' })}
           onSelectWorkflowSettings={() => {
             dispatchUi({ type: 'CLEAR_SELECTION' });
