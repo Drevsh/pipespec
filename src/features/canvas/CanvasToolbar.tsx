@@ -89,7 +89,7 @@ export function CanvasToolbar({
   }, [confirmingClear]);
 
   return (
-    <div className="absolute bottom-3 inset-x-3 xl:inset-x-4 xl:bottom-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
+    <div data-canvas-overlay="true" className="absolute bottom-3 inset-x-3 xl:inset-x-4 xl:bottom-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
       {/* Left group: Mobile Drawer Triggers + Desktop Undo/Redo & Diagnostics */}
       <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto">
         {(onOpenLibraryDrawer || onOpenInspectorDrawer) && (

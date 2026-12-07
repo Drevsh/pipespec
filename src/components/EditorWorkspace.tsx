@@ -252,6 +252,22 @@ export function EditorWorkspace() {
           onRemoveFromStation={handleRemoveFromStation}
           onConnectStations={handleConnectStations}
           onDeleteStation={handleDeleteStation}
+          onDuplicateStation={handleDuplicateStation}
+          onDeleteEdge={handleDeleteEdge}
+          onOpenLibrary={() => {
+            if (window.innerWidth < 1280) {
+              dispatchUi({ type: 'SET_DRAWER', drawer: 'library' });
+            } else {
+              dispatchUi({ type: 'SET_PANEL_LAYOUT', patch: { left: true } });
+            }
+          }}
+          onOpenInspector={() => {
+            if (window.innerWidth < 1280) {
+              dispatchUi({ type: 'SET_DRAWER', drawer: 'inspector' });
+            } else {
+              dispatchUi({ type: 'SET_PANEL_LAYOUT', patch: { right: true } });
+            }
+          }}
           onAutoLayout={handleAutoLayout}
           onClearCanvas={handleClearCanvas}
           onLoadStarterTemplate={() =>

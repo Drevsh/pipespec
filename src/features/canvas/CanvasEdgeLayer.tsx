@@ -118,6 +118,7 @@ export function CanvasEdgePaths({
           <g key={edge.id} data-testid={`edge-${edge.id}`}>
             {/* Invisible thick hit target */}
             <path
+              data-edge-id={edge.id}
               d={pathD}
               fill="none"
               stroke="transparent"
@@ -220,6 +221,7 @@ export function CanvasEdgeLabels({
           <button
             key={`label-${edge.id}`}
             type="button"
+            data-edge-id={edge.id}
             data-testid={`edge-label-${edge.id}`}
             onClick={(e) => {
               e.stopPropagation();

@@ -40,6 +40,8 @@ export function ShortcutsPopover({ onClose }: ShortcutsPopoverProps) {
         { label: 'Toggle snap to 24px grid', keys: ['G'] },
         { label: 'Fit pipeline to view', keys: ['0'] },
         { label: 'Zoom in / out', keys: ['=', '-'] },
+        { label: 'Zoom at pointer', keys: ['Mouse wheel'] },
+        { label: 'Open context menu', keys: ['Right click'] },
         { label: 'Deselect or cancel connect', keys: ['Esc'] },
         { label: 'Toggle this reference', keys: ['?'] },
       ],
@@ -49,6 +51,7 @@ export function ShortcutsPopover({ onClose }: ShortcutsPopoverProps) {
   return (
     <div
       role="dialog"
+      data-canvas-overlay="true"
       aria-label="Canvas keyboard shortcuts"
       data-testid="shortcuts-popover"
       className="absolute bottom-14 sm:bottom-16 left-3 right-3 sm:left-auto sm:right-4 sm:w-[320px] z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl overflow-hidden pointer-events-auto"

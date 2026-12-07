@@ -47,6 +47,7 @@ export function DiagnosticsPopover({
   return (
     <div
       role="dialog"
+      data-canvas-overlay="true"
       aria-label="Pipeline diagnostics"
       data-testid="diagnostics-popover"
       className="absolute bottom-14 sm:bottom-16 left-3 right-3 sm:left-4 sm:right-auto sm:w-[410px] max-h-[60dvh] sm:max-h-[420px] z-30 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg shadow-xl flex flex-col overflow-hidden pointer-events-auto"

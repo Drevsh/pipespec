@@ -1,6 +1,23 @@
 export const STATION_CARD_WIDTH = 236;
 export const PORT_OFFSET_Y = 56;
 
+export function zoomAtPoint(
+  zoom: number,
+  pan: { x: number; y: number },
+  point: { x: number; y: number },
+  delta: number,
+): { zoom: number; pan: { x: number; y: number } } {
+  const nextZoom = Math.min(1.5, Math.max(0.35, zoom * Math.exp(-delta * 0.001)));
+  const ratio = nextZoom / zoom;
+  return {
+    zoom: nextZoom,
+    pan: {
+      x: point.x - (point.x - pan.x) * ratio,
+      y: point.y - (point.y - pan.y) * ratio,
+    },
+  };
+}
+
 export interface WireDragState {
   sourceId: string;
   startX: number;

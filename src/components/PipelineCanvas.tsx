@@ -13,6 +13,7 @@ import { ShortcutsPopover } from './ShortcutsPopover';
 import {
   PORT_OFFSET_Y,
   STATION_CARD_WIDTH,
+  zoomAtPoint,
   type WireDragState,
 } from '../features/canvas/canvasGeometry';
 import {
@@ -21,6 +22,7 @@ import {
 } from '../features/canvas/CanvasEdgeLayer';
 import { StationNodeCard } from '../features/canvas/StationNodeCard';
 import { CanvasToolbar } from '../features/canvas/CanvasToolbar';
+import { CanvasContextMenu, type CanvasMenuItem } from '../features/canvas/CanvasContextMenu';
 
 export { STATION_CARD_WIDTH };
 
@@ -38,6 +40,10 @@ interface PipelineCanvasProps {
   onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
   onConnectStations: (sourceId: string, targetId: string) => void;
   onDeleteStation: (stationId: string) => void;
+  onDuplicateStation: (stationId: string) => void;
+  onDeleteEdge: (edgeId: string) => void;
+  onOpenLibrary: () => void;
+  onOpenInspector: () => void;
   onAutoLayout: () => void;
   onClearCanvas: () => void;
   onLoadStarterTemplate: () => void;
@@ -103,6 +109,10 @@ export function PipelineCanvas({
   onRemoveFromStation,
   onConnectStations,
   onDeleteStation,
+  onDuplicateStation,
+  onDeleteEdge,
+  onOpenLibrary,
+  onOpenInspector,
   onAutoLayout,
   onClearCanvas,
   onLoadStarterTemplate,
@@ -149,6 +159,33 @@ export function PipelineCanvas({
   const [clickConnectSourceId, setClickConnectSourceId] = useState<string | null>(null);
   const [dropTargetStationId, setDropTargetStationId] = useState<string | null>(null);
   const [isCanvasDropActive, setIsCanvasDropActive] = useState(false);
+  const [contextMenu, setContextMenu] = useState<
+    | { kind: 'canvas'; x: number; y: number }
+    | { kind: 'station' | 'edge'; id: string; x: number; y: number }
+    | null
+  >(null);
+  const viewRef = useRef({ zoom, pan });
+  viewRef.current = { zoom, pan };
+
+  useEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+    const onWheel = (event: WheelEvent) => {
+      if ((event.target as Element).closest('[data-canvas-overlay]')) return;
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1);
+      const next = zoomAtPoint(viewRef.current.zoom, viewRef.current.pan, {
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      }, delta);
+      viewRef.current = next;
+      setZoom(next.zoom);
+      setPan(next.pan);
+    };
+    viewport.addEventListener('wheel', onWheel, { passive: false });
+    return () => viewport.removeEventListener('wheel', onWheel);
+  }, []);
 
   const defMap = useMemo(
     () => new Map(definitions.map((d) => [d.id, d])),
@@ -188,6 +225,7 @@ export function PipelineCanvas({
 
   // Pointer handlers on canvas viewport (supports mouse + touch pan & two-finger pinch zoom)
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
     if (activePointersRef.current.size === 2) {
@@ -543,11 +581,11 @@ export function PipelineCanvas({
 
     if (targetX !== null && targetY !== null) {
       setPan({
-        x: Math.round(rect.width / 2 - targetX * zoom),
-        y: Math.round(rect.height / 2 - targetY * zoom),
+        x: Math.round(rect.width / 2 - targetX * viewRef.current.zoom),
+        y: Math.round(rect.height / 2 - targetY * viewRef.current.zoom),
       });
     }
-  }, [focusRequest, stationMap, edges, zoom]);
+  }, [focusRequest, stationMap, edges]);
 
   useEffect(() => {
     if (!zoomCommand) return;
@@ -562,6 +600,7 @@ export function PipelineCanvas({
 
   const handleStartWireFromOutput = useCallback(
     (e: React.PointerEvent, station: CanvasStation) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.stopPropagation();
       const startX = station.x + STATION_CARD_WIDTH;
       const startY = station.y + PORT_OFFSET_Y;
@@ -579,6 +618,7 @@ export function PipelineCanvas({
 
   const handleStartNodeDrag = useCallback(
     (e: React.PointerEvent, station: CanvasStation) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       if ((e.target as HTMLElement).closest('button')) return;
       e.stopPropagation();
       onSelectStation(station.id);
@@ -628,15 +668,73 @@ export function PipelineCanvas({
     onToggleDiagnostics(true);
   }, [onToggleDiagnostics]);
 
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+  const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target as Element;
+    if (target.closest('[data-canvas-overlay]')) return;
+    const station = target.closest<HTMLElement>('[data-station-id]');
+    const edge = target.closest<HTMLElement>('[data-edge-id]');
+    const isBackground = target === event.currentTarget || target.getAttribute('data-canvas-bg') === 'true';
+    if (!station && !edge && !isBackground) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+    setClickConnectSourceId(null);
+    if (station?.dataset.stationId) {
+      const id = station.dataset.stationId;
+      onSelectStation(id);
+      onSelectEdge(null);
+      setContextMenu({ kind: 'station', id, ...position });
+    } else if (edge?.dataset.edgeId) {
+      const id = edge.dataset.edgeId;
+      onSelectEdge(id);
+      onSelectStation(null);
+      setContextMenu({ kind: 'edge', id, ...position });
+    } else {
+      onSelectStation(null);
+      onSelectEdge(null);
+      setContextMenu({ kind: 'canvas', ...position });
+    }
+  };
+
+  let menuItems: CanvasMenuItem[] = [];
+  if (contextMenu?.kind === 'canvas') {
+    menuItems = [
+      { label: 'Undo', action: () => onUndo?.(), disabled: !canUndo || !onUndo },
+      { label: 'Redo', action: () => onRedo?.(), disabled: !canRedo || !onRedo },
+      { label: 'Fit to view', action: handleFitView },
+      { label: 'Auto-layout', action: onAutoLayout, disabled: stations.length === 0 },
+      { label: snapToGridEnabled ? 'Disable snap to grid' : 'Enable snap to grid', action: () => onToggleSnapToGrid?.(), disabled: !onToggleSnapToGrid },
+      { label: 'Open station library', action: onOpenLibrary },
+    ];
+  } else if (contextMenu?.kind === 'station') {
+    const id = contextMenu.id;
+    menuItems = [
+      { label: 'Inspect station', action: onOpenInspector },
+      { label: 'Duplicate station', action: () => onDuplicateStation(id) },
+      { label: 'Start connection', action: () => setClickConnectSourceId(id) },
+      { label: 'View diagnostics', action: handleOpenDiagnostics },
+      { label: 'Delete station', action: () => onDeleteStation(id) },
+    ];
+  } else if (contextMenu?.kind === 'edge') {
+    const id = contextMenu.id;
+    menuItems = [
+      { label: 'Inspect connection', action: onOpenInspector },
+      { label: 'Delete connection', action: () => onDeleteEdge(id) },
+    ];
+  }
+
   return (
     <div
       ref={viewportRef}
+      tabIndex={-1}
       data-testid="pipeline-canvas"
       data-canvas-bg="true"
       onPointerDown={handleCanvasPointerDown}
       onPointerMove={handleCanvasPointerMove}
       onPointerUp={handleCanvasPointerUp}
       onPointerCancel={handleCanvasPointerUp}
+      onContextMenu={handleContextMenu}
       onDragOver={handleCanvasDragOver}
       onDragLeave={handleCanvasDragLeave}
       onDrop={handleCanvasDrop}
@@ -839,6 +937,15 @@ export function PipelineCanvas({
         onAutoLayout={onAutoLayout}
         onClearCanvas={onClearCanvas}
       />
+      {contextMenu && (
+        <CanvasContextMenu
+          key={`${contextMenu.kind}-${contextMenu.kind === 'canvas' ? '' : contextMenu.id}-${contextMenu.x}-${contextMenu.y}`}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          items={menuItems}
+          onClose={closeContextMenu}
+        />
+      )}
     </div>
   );
 }
