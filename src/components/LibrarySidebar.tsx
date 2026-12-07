@@ -692,74 +692,75 @@ export function LibrarySidebar({
                                   </div>
 
                                   {/* Row 2: Unboxed filename + compact actions */}
-                                  <div className="mt-1 flex items-center justify-between gap-2">
-                                    <span className="min-w-0 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
-                                      {def.filename}
-                                    </span>
-
-                                    {/* Compact Action Controls */}
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      {def.kind === 'station' ? (
-                                        <button
-                                          type="button"
-                                          onClick={() => onAddStationToCanvas(def)}
-                                          aria-label={`Add station ${def.name} to canvas`}
-                                          className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 whitespace-nowrap focus-visible:outline-none focus-visible:underline"
-                                        >
-                                          + Place
-                                        </button>
-                                      ) : (
-                                        <>
-                                          {canQuickAssignStation && (
-                                            <button
-                                              type="button"
-                                              data-testid={`quick-assign-${def.id}`}
-                                              aria-pressed={stationAssigned}
-                                              onClick={() => onToggleStationAssignment?.(def)}
-                                              aria-label={
-                                                stationAssigned
-                                                  ? `Remove ${def.name} from ${selectedStation?.label}`
-                                                  : `Assign ${def.name} to ${selectedStation?.label}`
-                                              }
-                                              className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                                                stationAssigned
-                                                  ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
-                                                  : 'text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50'
-                                              }`}
-                                            >
-                                              {stationAssigned ? (
-                                                <>
-                                                  <Check className="w-3 h-3" aria-hidden="true" />
-                                                  <span>Assigned</span>
-                                                </>
-                                              ) : (
-                                                <span>+ Station</span>
-                                              )}
-                                            </button>
-                                          )}
+                                  {def.kind === 'station' ? (
+                                    <div className="mt-1 flex items-center justify-between gap-2">
+                                      <span className="min-w-0 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                                        {def.filename}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => onAddStationToCanvas(def)}
+                                        aria-label={`Add station ${def.name} to canvas`}
+                                        className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:underline"
+                                      >
+                                        + Place
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <>
+                                      <div className="mt-0.5 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                                        {def.filename}
+                                      </div>
+                                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                                        {canQuickAssignStation && (
                                           <button
                                             type="button"
-                                            onClick={() => onToggleGlobalAssignment(def)}
-                                            aria-pressed={globalActive}
-                                            title={
-                                              globalActive
-                                                ? `Assigned globally — click to remove`
-                                                : `Assign to entire workflow`
+                                            data-testid={`quick-assign-${def.id}`}
+                                            aria-pressed={stationAssigned}
+                                            onClick={() => onToggleStationAssignment?.(def)}
+                                            aria-label={
+                                              stationAssigned
+                                                ? `Remove ${def.name} from ${selectedStation?.label}`
+                                                : `Assign ${def.name} to ${selectedStation?.label}`
                                             }
-                                            aria-label={`${globalActive ? 'Remove' : 'Assign'} ${def.name} ${globalActive ? 'from' : 'to'} whole workflow`}
-                                            className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                                              globalActive
-                                                ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800'
-                                                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                                            className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                                              stationAssigned
+                                                ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
+                                                : 'text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50'
                                             }`}
                                           >
-                                            <Globe className="w-3 h-3" aria-hidden="true" />
-                                            <span>{globalActive ? 'Global ✓' : 'Global'}</span>
+                                            {stationAssigned ? (
+                                              <>
+                                                <Check className="w-3 h-3" aria-hidden="true" />
+                                                <span>Assigned</span>
+                                              </>
+                                            ) : (
+                                              <span>+ Station</span>
+                                            )}
                                           </button>
-                                        </>
-                                      )}
-                                    </div>
-                                  </div>
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={() => onToggleGlobalAssignment(def)}
+                                          aria-pressed={globalActive}
+                                          title={
+                                            globalActive
+                                              ? `Assigned globally — click to remove`
+                                              : `Assign to entire workflow`
+                                          }
+                                          aria-label={`${globalActive ? 'Remove' : 'Assign'} ${def.name} ${globalActive ? 'from' : 'to'} whole workflow`}
+                                          className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                                            globalActive
+                                              ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800'
+                                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+                                          }`}
+                                        >
+                                          <Globe className="w-3 h-3" aria-hidden="true" />
+                                          <span>{globalActive ? 'Global ✓' : 'Global'}</span>
+                                        </button>
+                                      </div>
+                                    </>
+                                  )}
 
                                   {/* Clickable per-entry tags to filter library by tag */}
                                   {def.tags && def.tags.length > 0 && (

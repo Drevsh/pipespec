@@ -13,11 +13,16 @@ import {
 } from 'firebase/firestore';
 import { STARTER_DEFINITIONS } from '../data/starterLibrary';
 import { db, handleFirestoreError, OperationType } from '../firebase';
-import type { MarkdownDefinition, McpServerConfig } from '../types/pipeline';
+import type {
+  MarkdownDefinition,
+  McpServerConfig,
+  WorkflowCollection,
+} from '../types/pipeline';
 import {
   mergeCatalogWithStarters,
   serializeDefinitionForFirestore,
   serializeMcpServerForFirestore,
+  serializeWorkflowCollectionForFirestore,
   serializeWorkflowForFirestore,
 } from './firestoreSerializer';
 import { STARTER_MCP_SERVERS } from './mcpConfig';
@@ -30,24 +35,28 @@ export interface PublicCatalogData {
   definitions: MarkdownDefinition[];
   mcpServers: McpServerConfig[];
   workflows: SavedWorkflowRecord[];
+  workflowCollections: WorkflowCollection[];
   ownerByDefId: Record<string, string>;
   ownerByMcpId: Record<string, string>;
   ownerByWorkflowId: Record<string, string>;
+  ownerByCollectionId: Record<string, string>;
   remoteCounts: {
     definitions: number;
     mcpServers: number;
     workflows: number;
+    collections: number;
   };
 }
 
 /**
- * Loads all publicly readable shared definitions, MCP servers, and workflows
- * from Firestore. Available to every visitor regardless of sign-in state.
+ * Loads all publicly readable shared definitions, MCP servers, workflows, and
+ * workflow collections from Firestore. Available to every visitor regardless of sign-in state.
  */
 export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogData> {
   let remoteDefinitionDocs: Record<string, unknown>[] = [];
   let remoteMcpServerDocs: Record<string, unknown>[] = [];
   let remoteWorkflowDocs: Record<string, unknown>[] = [];
+  let remoteCollectionDocs: Record<string, unknown>[] = [];
 
   try {
     const snap = await getDocs(
@@ -88,12 +97,26 @@ export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogDat
     handleFirestoreError(error, OperationType.LIST, 'workflows');
   }
 
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, 'workflowCollections'),
+        where('visibility', '==', 'public'),
+        limit(COLLECTION_QUERY_LIMIT),
+      ),
+    );
+    remoteCollectionDocs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'workflowCollections');
+  }
+
   const merged = mergeCatalogWithStarters({
     starterDefinitions: STARTER_DEFINITIONS,
     starterMcpServers: STARTER_MCP_SERVERS,
     remoteDefinitionDocs,
     remoteMcpServerDocs,
     remoteWorkflowDocs,
+    remoteCollectionDocs,
   });
 
   return {
@@ -102,6 +125,7 @@ export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogDat
       definitions: remoteDefinitionDocs.length,
       mcpServers: remoteMcpServerDocs.length,
       workflows: remoteWorkflowDocs.length,
+      collections: remoteCollectionDocs.length,
     },
   };
 }
@@ -294,6 +318,54 @@ export async function deleteWorkflowFromCatalog(workflowId: string): Promise<voi
   const path = `workflows/${workflowId}`;
   try {
     await deleteDoc(doc(db, 'workflows', workflowId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveWorkflowCollectionToCatalog(
+  uid: string,
+  collectionItem: WorkflowCollection,
+  existsInCatalog: boolean,
+): Promise<string> {
+  const payload = serializeWorkflowCollectionForFirestore(collectionItem, uid);
+  const path = `workflowCollections/${payload.id}`;
+  const ref = doc(db, 'workflowCollections', payload.id);
+
+  if (existsInCatalog) {
+    try {
+      await updateDoc(ref, {
+        name: payload.name,
+        slug: payload.slug,
+        description: payload.description,
+        workflowIds: payload.workflowIds,
+        extraMcpServerIds: payload.extraMcpServerIds,
+        extraSkillIds: payload.extraSkillIds,
+        preferredHarness: payload.preferredHarness,
+        clientUpdatedAt: payload.clientUpdatedAt,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    try {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+  return payload.id;
+}
+
+export async function deleteWorkflowCollectionFromCatalog(collectionId: string): Promise<void> {
+  const path = `workflowCollections/${collectionId}`;
+  try {
+    await deleteDoc(doc(db, 'workflowCollections', collectionId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

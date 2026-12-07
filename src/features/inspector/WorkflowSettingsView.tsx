@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Braces, Pencil, Plus, Server, Trash2 } from 'lucide-react';
+import { AlertTriangle, Braces, Info, Pencil, Plus, Server, Trash2 } from 'lucide-react';
 import type {
   MarkdownDefinition,
   McpServerConfig,
@@ -95,8 +95,15 @@ export function WorkflowSettingsView({
           Workflow Metadata
         </h3>
         <div>
-          <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
             Target AI Harness
+            <span
+              title={`Only ${harnessLabel}-conforming agents and skills are shown and assignable. Switching removes incompatible assignments.`}
+              aria-label={`Only ${harnessLabel}-conforming agents and skills are shown and assignable. Switching removes incompatible assignments.`}
+              className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help"
+            >
+              <Info className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
           </span>
           <div
             role="radiogroup"
@@ -123,9 +130,6 @@ export function WorkflowSettingsView({
               );
             })}
           </div>
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Only {harnessLabel}-conforming agents and skills are shown and assignable. Switching removes incompatible assignments.
-          </p>
         </div>
         <div>
           <label
@@ -155,9 +159,16 @@ export function WorkflowSettingsView({
         <div>
           <label
             htmlFor="workflow-slug-input"
-            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
           >
             Workflow ID
+            <span
+              title={`Used as the workflow identifier and filename (workflows/${slugify(workflow.slug || workflow.title)}.md) in merged exports.`}
+              aria-label={`Used as the workflow identifier and filename (workflows/${slugify(workflow.slug || workflow.title)}.md) in merged exports.`}
+              className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help"
+            >
+              <Info className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
           </label>
           <input
             id="workflow-slug-input"
@@ -170,9 +181,6 @@ export function WorkflowSettingsView({
             placeholder="e.g. feature-delivery-pipeline"
             className="w-full px-3 py-1.5 font-mono text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
           />
-          <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-            Used as the workflow identifier and filename (<code className="font-mono">workflows/{slugify(workflow.slug || workflow.title)}.md</code>) in merged exports.
-          </p>
         </div>
 
         <div>
@@ -473,6 +481,13 @@ export function WorkflowSettingsView({
           <h4 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
             <Server className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
             Workflow MCP Servers
+            <span
+              title="Assigned servers are exported as local opencode.json and .vscode/mcp.json configs."
+              aria-label="Assigned servers are exported as local opencode.json and .vscode/mcp.json configs."
+              className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help"
+            >
+              <Info className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
           </h4>
           {onCreateMcpServer && (
             <button
@@ -486,11 +501,6 @@ export function WorkflowSettingsView({
             </button>
           )}
         </div>
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          Assigned servers are exported as local{' '}
-          <code className="font-mono">opencode.json</code> and{' '}
-          <code className="font-mono">.vscode/mcp.json</code> configs.
-        </p>
         {mcpServers.length === 0 ? (
           <p className="text-xs text-slate-400 dark:text-slate-500">
             No MCP servers configured yet. Click + Add Server to configure one.

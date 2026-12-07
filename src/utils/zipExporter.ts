@@ -25,6 +25,7 @@ export async function downloadMultiWorkflowZip(
   entries: ExportFileEntry[],
   harness: ExportHarnessPreset = 'generic',
   singleWorkflowId?: string,
+  customStem?: string,
 ): Promise<string> {
   const zip = new JSZip();
   for (const entry of entries) {
@@ -33,8 +34,9 @@ export async function downloadMultiWorkflowZip(
 
   const blob = await zip.generateAsync({ type: 'blob' });
   const suffix = getHarnessPresetMeta(harness).zipSuffix;
-  const stem =
-    workflowCount === 1 && singleWorkflowId
+  const stem = customStem?.trim()
+    ? slugify(customStem)
+    : workflowCount === 1 && singleWorkflowId
       ? slugify(singleWorkflowId)
       : `pipespec-${workflowCount}-workflows`;
   const filename = `${stem}-${suffix}.zip`;

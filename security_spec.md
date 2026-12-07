@@ -2,11 +2,11 @@
 
 ## 1. Data Invariants & Access Model
 
-1. **Public Read Catalog (Zero PII)**: `/definitions/{definitionId}`, `/mcpServers/{serverId}`, and `/workflows/{workflowId}` store publicly usable stations, AI agents, skills, workflow policies, MCP server configs, and workflows. Zero PII (no email, phone, or address) is stored in any document.
+1. **Public Read Catalog (Zero PII)**: `/definitions/{definitionId}`, `/mcpServers/{serverId}`, `/workflows/{workflowId}`, and `/workflowCollections/{collectionId}` store publicly usable stations, AI agents, skills, workflow policies, MCP server configs, workflows, and curated workflow collections. Zero PII (no email, phone, or address) is stored in any document.
 2. **Explicit Visibility Gate**: Every catalog document must have `visibility == 'public'`. Both `allow get` and `allow list` explicitly evaluate `existing().visibility == 'public'` (no blanket `allow read: if true;`), requiring client queries to filter with `where('visibility', '==', 'public')`.
-3. **Verified Authenticated Writes Only**: Unauthenticated visitors cannot create, update, or delete any document. Creating a new definition, MCP server, or workflow requires `request.auth != null && request.auth.token.email_verified == true` and `incoming().ownerId == request.auth.uid`.
+3. **Verified Authenticated Writes Only**: Unauthenticated visitors cannot create, update, or delete any document. Creating a new definition, MCP server, workflow, or workflow collection requires `request.auth != null && request.auth.token.email_verified == true` and `incoming().ownerId == request.auth.uid`.
 4. **Contributor Ownership on Update & Delete**: Only the original verified contributor (`existing().ownerId == request.auth.uid`) can update or delete an existing catalog entry. `ownerId`, `id`, `visibility`, and `createdAt` are strictly immutable.
-5. **Strict Keys, Path Hardening, Volumetric Bounds, and Temporal Integrity**: Every collection enforces `isValidId()` on single-doc operations, exact `keys().hasAll(...) && keys().hasOnly(...)`, action-based `affectedKeys().hasOnly(...)` on update, bounded strings/arrays, and `request.time` server timestamps.
+5. **Strict Keys, Path Hardening, Volumetric Bounds, and Temporal Integrity**: Every collection enforces `isValidId()` on single-doc operations, exact `keys().hasAll(...) && keys().hasOnly(...)`, action-based `affectedKeys().hasOnly(...)` on update, bounded strings/arrays (including required non-empty `name` and `workflowIds` on workflow collections), and `request.time` server timestamps.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must All Return PERMISSION_DENIED)
 
@@ -24,3 +24,6 @@
 | 10 | **Client Timestamp Spoofing** | `/mcpServers/mcp-1` | `CREATE` with client-forged `createdAt` instead of `request.time` | Temporal Integrity |
 | 11 | **Value Poisoning on Allowed Key** | `/definitions/def-1` | `UPDATE` changing `kind` to `"invalid-kind"` or oversized `name` | Pillar 2 / Anti-Update-Gap |
 | 12 | **Array Exhaustion / Type Poisoning** | `/definitions/def-1` | `CREATE` with `tags: [12345]` or `tags` length > 30 | Pillar 5 / Total Array Guarding |
+| 13 | **Empty Collection Name or Workflows** | `/workflowCollections/col-1` | `CREATE` with `name: ""` or `workflowIds: []` or invalid `preferredHarness` | Pillar 2 & 5 / Collection Schema |
+| 14 | **Cross-User Collection Hijack** | `/workflowCollections/col-1` | `UPDATE` or `DELETE` on `alice`'s collection as verified `bob` | Contributor Ownership |
+| 15 | **Collection Extra Attachment Poisoning** | `/workflowCollections/col-1` | `CREATE`/`UPDATE` with invalid IDs or >100 items in `extraMcpServerIds` or `extraSkillIds` | Pillar 5 / Total Array Guarding |

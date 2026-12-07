@@ -186,9 +186,6 @@ export function NewWorkflowModal({
             >
               Create New Workflow
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Give your workflow a name and ID, choose the target harness, and start blank, from a template, or from a previous workflow.
-            </p>
           </div>
           <button
             type="button"
@@ -217,6 +214,7 @@ export function NewWorkflowModal({
                     role="radio"
                     aria-checked={selected}
                     data-testid={`new-workflow-harness-${option.id}`}
+                    title={option.subtitle}
                     onClick={() => setTargetHarness(option.id)}
                     className={`text-left p-3.5 rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                       selected
@@ -242,10 +240,7 @@ export function NewWorkflowModal({
                         </span>
                       )}
                     </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-400">
-                      {option.subtitle}
-                    </p>
-                    <div className="mt-2 font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                    <div className="mt-1.5 font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
                       {option.paths}
                     </div>
                     <div className="mt-2 pt-2 border-t border-slate-200/70 dark:border-slate-700/70 font-mono tabular-nums text-[11px] font-medium text-slate-700 dark:text-slate-300">
@@ -344,13 +339,8 @@ export function NewWorkflowModal({
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <PlusSquare className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                      Blank Canvas
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Start fresh with an empty graph while keeping your markdown library.
-                    </div>
+                  <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                    Blank Canvas
                   </div>
                 </div>
                 {startChoice.kind === 'blank' && (
@@ -377,13 +367,8 @@ export function NewWorkflowModal({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Layers className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-                      <div className="min-w-0">
-                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                          Template: {preset.name}
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          Pre-wired with {targetHarness === 'opencode' ? 'OpenCode' : 'GitHub / Claude'}-conforming agents &amp; skills.
-                        </div>
+                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                        Template: {preset.name}
                       </div>
                     </div>
                     {selected && (

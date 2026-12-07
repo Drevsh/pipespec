@@ -12,6 +12,7 @@ import {
 } from 'react';
 import type { ImportCommitMode } from '../components/ImportModal';
 import type { CreateWorkflowInput } from '../components/NewWorkflowModal';
+import type { WorkflowCollectionInput } from '../components/WorkflowCollectionModal';
 import {
   PIPELINE_PRESETS,
   STARTER_DEFINITIONS,
@@ -38,6 +39,7 @@ import type {
   McpServerConfig,
   PipelineEdge,
   PipelineState,
+  WorkflowCollection,
   WorkflowConfig,
   WorkflowHarness,
 } from '../types/pipeline';
@@ -101,6 +103,7 @@ import {
   type SavedWorkflowRecord,
   type WorkspaceCollection,
 } from '../utils/workspaceStore';
+import { generateWorkflowCollectionId } from '../utils/firestoreSerializer';
 import type { PublicCatalogData } from '../utils/firestoreWorkspaceService';
 import {
   createInitialEditorUiState,
@@ -218,14 +221,19 @@ export interface WorkspaceContextValue {
   cloudError: string | null;
   lastSyncedAt: string | null;
   canContribute: boolean;
+  workflowCollections: WorkflowCollection[];
   canEditDefinition: (defId: string) => boolean;
   canDeleteDefinition: (defId: string) => boolean;
   canEditMcpServer: (serverId: string) => boolean;
   canDeleteMcpServer: (serverId: string) => boolean;
   canEditWorkflow: (workflowId: string) => boolean;
   canDeleteWorkflow: (workflowId: string) => boolean;
+  canEditCollection: (collectionId: string) => boolean;
+  canDeleteCollection: (collectionId: string) => boolean;
   isWorkflowPublished: (workflowId: string) => boolean;
   handlePublishWorkflow: (workflowId?: string) => Promise<void>;
+  handleSaveWorkflowCollection: (input: WorkflowCollectionInput) => Promise<boolean>;
+  handleDeleteWorkflowCollection: (collectionId: string) => Promise<void>;
   handleReloadCatalog: () => Promise<void>;
 }
 
@@ -342,12 +350,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     lastSyncedAt,
     canContribute,
     remoteWorkflows,
+    workflowCollections,
     canEditDefinition,
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
     canEditWorkflow,
     canDeleteWorkflow,
+    canEditCollection,
+    canDeleteCollection,
     isWorkflowPublished,
     reloadCatalog: handleReloadCatalog,
     persistDefinition,
@@ -357,6 +368,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     removeMcpServer,
     persistWorkflow,
     removeWorkflow,
+    persistWorkflowCollection,
+    removeWorkflowCollection,
   } = useCloudWorkspaceSync({
     onCatalogLoaded: handleCatalogLoaded,
     onNotify: showNotice,
@@ -1421,6 +1434,108 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const handleSaveWorkflowCollection = useCallback(
+    async (input: WorkflowCollectionInput): Promise<boolean> => {
+      if (!canContribute) {
+        showNotice('Sign in with Google to save workflow collections.');
+        return false;
+      }
+
+      const cleanName = input.name.trim();
+      if (!cleanName) {
+        showNotice('Collection name is required.');
+        return false;
+      }
+
+      const uniqueWorkflowIds = Array.from(new Set(input.workflowIds.filter(Boolean)));
+      if (uniqueWorkflowIds.length === 0) {
+        showNotice('Select at least one workflow for the collection.');
+        return false;
+      }
+
+      if (input.id && !canEditCollection(input.id)) {
+        showNotice('Only the creator of this collection can edit it.');
+        return false;
+      }
+
+      // If the active local draft workflow is included and not yet published, publish it first
+      // so teammates downloading this collection receive all workflows in the bundle.
+      const resolvedWorkflowIds = [...uniqueWorkflowIds];
+      if (
+        resolvedWorkflowIds.includes(activeWorkflowId) &&
+        !isWorkflowPublished(activeWorkflowId)
+      ) {
+        const draftRecord: SavedWorkflowRecord = {
+          id: activeWorkflowId,
+          updatedAt: new Date().toISOString(),
+          state,
+        };
+        const publishedDraft = await persistWorkflow(draftRecord);
+        if (!publishedDraft) return false;
+        setActiveUpdatedAt(draftRecord.updatedAt);
+      }
+
+      const uniqueExtraMcpIds = Array.from(
+        new Set((input.extraMcpServerIds || []).filter(Boolean)),
+      );
+      const uniqueExtraSkillIds = Array.from(
+        new Set((input.extraSkillIds || []).filter(Boolean)),
+      );
+
+      const nowIso = new Date().toISOString();
+      const collectionRecord: WorkflowCollection = {
+        id: input.id || generateWorkflowCollectionId(),
+        name: cleanName,
+        slug: slugify(cleanName),
+        description: input.description.trim(),
+        workflowIds: resolvedWorkflowIds,
+        extraMcpServerIds: uniqueExtraMcpIds,
+        extraSkillIds: uniqueExtraSkillIds,
+        preferredHarness: input.preferredHarness,
+        updatedAt: nowIso,
+      };
+
+      const saved = await persistWorkflowCollection(collectionRecord);
+      if (!saved) return false;
+
+      showNotice(
+        input.id
+          ? `Updated collection "${cleanName}"`
+          : `Saved collection "${cleanName}" (${resolvedWorkflowIds.length} ${resolvedWorkflowIds.length === 1 ? 'workflow' : 'workflows'})`,
+      );
+      return true;
+    },
+    [
+      canContribute,
+      canEditCollection,
+      activeWorkflowId,
+      isWorkflowPublished,
+      state,
+      persistWorkflow,
+      persistWorkflowCollection,
+      showNotice,
+    ],
+  );
+
+  const handleDeleteWorkflowCollection = useCallback(
+    async (collectionId: string): Promise<void> => {
+      if (!canDeleteCollection(collectionId)) {
+        showNotice(
+          !canContribute
+            ? 'Sign in with Google to delete workflow collections.'
+            : 'Only collections you created can be deleted.',
+        );
+        return;
+      }
+      const target = workflowCollections.find((c) => c.id === collectionId);
+      const removed = await removeWorkflowCollection(collectionId);
+      if (removed && target) {
+        showNotice(`Deleted collection "${target.name}"`);
+      }
+    },
+    [canContribute, canDeleteCollection, workflowCollections, removeWorkflowCollection, showNotice],
+  );
+
   const handleCreateNewWorkflow = useCallback(
     (input: CreateWorkflowInput) => {
       const label = getWorkflowHarnessLabel(input.targetHarness);
@@ -2261,14 +2376,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     cloudError,
     lastSyncedAt,
     canContribute,
+    workflowCollections,
     canEditDefinition,
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
     canEditWorkflow,
     canDeleteWorkflow,
+    canEditCollection,
+    canDeleteCollection,
     isWorkflowPublished,
     handlePublishWorkflow,
+    handleSaveWorkflowCollection,
+    handleDeleteWorkflowCollection,
     handleReloadCatalog,
   };
 

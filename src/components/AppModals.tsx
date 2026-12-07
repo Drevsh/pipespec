@@ -85,8 +85,8 @@ export function AppModals() {
           readOnly={defReadOnly}
           readOnlyReason={
             !canContribute
-              ? 'Read-only preview. Sign in with Google to upload new definitions or edit items you contributed.'
-              : 'Read-only preview. Built-in or other contributors’ shared definitions cannot be modified directly.'
+              ? 'Read-only — sign in to edit your own items.'
+              : 'Read-only — only the contributor can edit this item.'
           }
           onSave={handleSaveDefinition}
           onDelete={defCanDelete ? handleDeleteDefinition : undefined}
@@ -108,8 +108,8 @@ export function AppModals() {
           readOnly={mcpReadOnly}
           readOnlyReason={
             !canContribute
-              ? 'Read-only preview. Sign in with Google to add new MCP servers or edit servers you contributed.'
-              : 'Read-only preview. Built-in or other contributors’ shared MCP servers cannot be modified directly.'
+              ? 'Read-only — sign in to edit your own items.'
+              : 'Read-only — only the contributor can edit this item.'
           }
           onSave={handleSaveMcpServer}
           onDelete={mcpCanDelete ? handleDeleteMcpServer : undefined}

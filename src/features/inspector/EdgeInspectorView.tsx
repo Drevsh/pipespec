@@ -1,4 +1,4 @@
-import { ArrowRight, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
+import { ArrowRight, Info, RotateCcw, ShieldCheck, Trash2 } from 'lucide-react';
 import type {
   CanvasStation,
   EdgeConditionType,
@@ -43,8 +43,15 @@ export function EdgeInspectorView({
       </div>
 
       <div>
-        <span className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
           Transition Type
+          <span
+            title="Retry Loops allow bounded feedback back to an earlier station without causing a cycle error."
+            aria-label="Retry Loops allow bounded feedback back to an earlier station without causing a cycle error."
+            className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help"
+          >
+            <Info className="w-3.5 h-3.5" aria-hidden="true" />
+          </span>
         </span>
         <div
           role="radiogroup"
@@ -59,6 +66,11 @@ export function EdgeInspectorView({
                 type="button"
                 role="radio"
                 aria-checked={active}
+                title={
+                  opt.id === 'retry'
+                    ? 'Retry Loops allow bounded feedback back to an earlier station without causing a cycle error.'
+                    : undefined
+                }
                 onClick={() =>
                   onUpdateEdge(edge.id, {
                     conditionType: opt.id,
@@ -77,9 +89,6 @@ export function EdgeInspectorView({
             );
           })}
         </div>
-        <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-          Retry Loops allow bounded feedback back to an earlier station without causing a cycle error.
-        </p>
       </div>
 
       {edge.conditionType === 'retry' && (
@@ -131,29 +140,21 @@ export function EdgeInspectorView({
           placeholder="e.g. spec.md approved, tests passing"
           className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
         />
-        <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-          Rendered on the pipeline graph and included in WORKFLOW.md handoff rules.
-        </p>
       </div>
 
       <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-        <label className="flex items-start gap-2.5 cursor-pointer">
+        <label className="flex items-center gap-2.5 cursor-pointer">
           <input
             type="checkbox"
             checked={Boolean(edge.requiresApproval)}
             onChange={(e) =>
               onUpdateEdge(edge.id, { requiresApproval: e.target.checked })
             }
-            className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+            className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
           />
-          <span className="min-w-0">
-            <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
-              <ShieldCheck className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
-              Human Approval Gate
-            </span>
-            <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Require explicit human sign-off before advancing to the next station.
-            </span>
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+            <ShieldCheck className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+            Human Approval Gate
           </span>
         </label>
 

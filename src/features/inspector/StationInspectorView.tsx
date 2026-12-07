@@ -178,11 +178,7 @@ export function StationInspectorView({
 
           {contract.declaredInputs.length === 0 && contract.declaredOutputs.length === 0 ? (
             <p className="text-xs text-slate-400 dark:text-slate-500">
-              No inputs or outputs declared in frontmatter. Click{' '}
-              <span className="font-medium text-slate-600 dark:text-slate-300">
-                Edit Source .md
-              </span>{' '}
-              to declare artifact contracts.
+              No inputs or outputs declared.
             </p>
           ) : (
             <div className="space-y-2 text-xs">

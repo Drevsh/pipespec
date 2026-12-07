@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   Eye,
+  Info,
   Lock,
   Pencil,
   Plus,
@@ -21,7 +22,6 @@ import type {
 } from '../types/pipeline';
 import { getExportFolder } from '../utils/markdownParser';
 import {
-  getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
   validateDefinitionFrontmatter,
 } from '../utils/frontmatterValidator';
@@ -200,14 +200,20 @@ export function LibraryManagerView({
   return (
     <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
             <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
               Markdown Library
             </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1">
-              Organize stations, AI agents, skills, workflow policies, and MCP servers with OpenCode &amp; GitHub Copilot export support.
-            </p>
+            {isMcpTab && (
+              <span
+                title="MCP servers assigned to the active workflow are automatically packaged into local opencode.json (OpenCode) and .vscode/mcp.json (GitHub Copilot) files on download."
+                aria-label="MCP servers assigned to the active workflow are automatically packaged into local opencode.json and .vscode/mcp.json files on download."
+                className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help"
+              >
+                <Info className="w-4 h-4" aria-hidden="true" />
+              </span>
+            )}
           </div>
           {isMcpTab && onCreateMcpServer ? (
             <button
@@ -232,8 +238,7 @@ export function LibraryManagerView({
               )}
               {canContribute ? 'New MCP Server' : 'Sign in to Add MCP'}
             </button>
-          ) : (
-            isSubTab && (
+          ) : isSubTab ? (
               <div className="flex items-center gap-2">
                 {canContribute ? (
                   <>
@@ -266,7 +271,31 @@ export function LibraryManagerView({
                   </button>
                 )}
               </div>
-            )
+          ) : (
+            <div className="flex items-center gap-2">
+              {canContribute ? (
+                <button
+                  type="button"
+                  data-testid="library-new-definition-btn"
+                  onClick={() => onCreateNew('station')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  New Definition
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="library-signin-to-add-btn"
+                  onClick={onRequestSignIn || (() => onCreateNew('station'))}
+                  title="Sign in with Google to upload or create shared library definitions"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+                >
+                  <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+                  Sign in to Add
+                </button>
+              )}
+            </div>
           )}
           <input
             ref={inputRef}
@@ -285,29 +314,6 @@ export function LibraryManagerView({
           />
         </div>
 
-        {!canContribute && (
-          <div
-            data-testid="library-public-readonly-banner"
-            className="px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-3"
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-              <span>
-                Everyone can browse and use shared agents, skills, stations, policies, and MCP servers. Sign in with Google to upload or publish new items.
-              </span>
-            </div>
-            {onRequestSignIn && (
-              <button
-                type="button"
-                onClick={onRequestSignIn}
-                className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap shrink-0"
-              >
-                Sign in with Google
-              </button>
-            )}
-          </div>
-        )}
-
         {/* Sub-tab Filter + Search toolbar */}
         <div className="space-y-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -323,6 +329,11 @@ export function LibraryManagerView({
                   data-testid={`library-tab-${tab}`}
                   aria-selected={filter === tab}
                   type="button"
+                  title={
+                    tab === 'mcp'
+                      ? 'MCP servers assigned to the active workflow are automatically packaged into local opencode.json (OpenCode) and .vscode/mcp.json (GitHub Copilot) files on download.'
+                      : undefined
+                  }
                   onClick={() => {
                     setFilter(tab);
                     setSelectedTag(null);
@@ -337,9 +348,11 @@ export function LibraryManagerView({
                 >
                   {tab === 'all'
                     ? 'All Files'
-                    : tab === 'mcp'
-                      ? `MCP Servers (${mcpServers.length})`
-                      : `${tab}s`}
+                    : tab === 'workflow'
+                      ? 'Policies'
+                      : tab === 'mcp'
+                        ? `MCP Servers (${mcpServers.length})`
+                        : `${tab}s`}
                 </button>
               ))}
             </div>
@@ -406,56 +419,31 @@ export function LibraryManagerView({
           )}
         </div>
 
-        {/* Sub-tab-scoped Upload Dropzone / MCP Info Banner */}
-        {isMcpTab ? (
-          <div className="px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between gap-3 flex-wrap">
-            <span>
-              MCP servers assigned to the active workflow are automatically packaged into local{' '}
-              <code className="font-mono text-slate-800 dark:text-slate-200">opencode.json</code> (OpenCode) and{' '}
-              <code className="font-mono text-slate-800 dark:text-slate-200">.vscode/mcp.json</code> (GitHub Copilot) files on download.
-            </span>
-          </div>
-        ) : isSubTab ? (
-          canContribute ? (
-            <div
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDragActive(true);
-              }}
-              onDragLeave={() => setDragActive(false)}
-              onDrop={handleDrop}
-              className={`p-5 rounded-lg border border-dashed text-center transition-colors ${
-                dragActive
-                  ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
-                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
-              }`}
-            >
+        {/* Sub-tab-scoped Upload Dropzone */}
+        {isSubTab && canContribute && (
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={handleDrop}
+            className={`p-4 rounded-lg border border-dashed text-center transition-colors ${
+              dragActive
+                ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
+                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
+            }`}
+          >
+            {filter === 'station' ? (
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                Drop one or more <code className="font-mono">.md</code> files here to upload as{' '}
+                Drop <code className="font-mono">.md</code> station files — missing frontmatter can be edited before saving.
+              </p>
+            ) : (
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Drop <code className="font-mono">.md</code> files here to upload as{' '}
                 <strong className="text-slate-900 dark:text-slate-100">{KIND_DISPLAY[filter]}s</strong>
               </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                {filter === 'skill' || filter === 'agent'
-                  ? 'Frontmatter is validated automatically against OpenCode and GitHub Copilot / Claude Code standards.'
-                  : filter === 'station'
-                    ? 'Select or drop multiple stations at once — any missing frontmatter fields (tags, inputs, outputs) can be filled in before saving.'
-                    : 'YAML frontmatter tags, inputs, outputs, and markdown headings are parsed automatically.'}
-              </p>
-            </div>
-          ) : null
-        ) : (
-          <div className="px-4 py-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-400 flex items-center justify-between gap-3 flex-wrap">
-            <span>
-              Active workflow targets{' '}
-              <strong className="font-medium text-slate-900 dark:text-slate-100">
-                {getWorkflowHarnessLabel(activeWorkflowHarness)}
-              </strong>
-              . Choose <strong className="font-medium text-slate-900 dark:text-slate-100">Stations</strong>,{' '}
-              <strong className="font-medium text-slate-900 dark:text-slate-100">Agents</strong>,{' '}
-              <strong className="font-medium text-slate-900 dark:text-slate-100">Skills</strong>,{' '}
-              <strong className="font-medium text-slate-900 dark:text-slate-100">Workflows</strong>, or{' '}
-              <strong className="font-medium text-slate-900 dark:text-slate-100">MCP Servers</strong> to browse definitions.
-            </span>
+            )}
           </div>
         )}
 
@@ -508,8 +496,10 @@ export function LibraryManagerView({
                         <button
                           key={tag}
                           type="button"
+                          aria-pressed={active}
+                          title={active ? `Clear #${tag} filter` : `Filter library by #${tag}`}
                           onClick={() => setSelectedTag((c) => (c === tag ? null : tag))}
-                          className={`px-1.5 py-0.5 font-mono text-[10.5px] rounded border transition-colors ${
+                          className={`px-1.5 py-0.5 font-mono text-[10.5px] rounded border transition-colors cursor-pointer ${
                             active ? palette.inlineActive : palette.inline
                           }`}
                         >
@@ -592,8 +582,10 @@ export function LibraryManagerView({
                               <button
                                 key={tag}
                                 type="button"
+                                aria-pressed={active}
+                                title={active ? `Clear #${tag} filter` : `Filter library by #${tag}`}
                                 onClick={() => setSelectedTag((c) => (c === tag ? null : tag))}
-                                className={`px-1.5 py-px font-mono text-[10.5px] rounded border transition-colors ${
+                                className={`px-1.5 py-px font-mono text-[10.5px] rounded border transition-colors cursor-pointer ${
                                   active ? palette.inlineActive : palette.inline
                                 }`}
                               >

@@ -3,8 +3,11 @@ import {
   AlertTriangle,
   Bot,
   ChevronDown,
+  CloudUpload,
   FileCode2,
   FilePlus2,
+  Globe,
+  HardDrive,
   Plus,
   Search,
   Server,
@@ -40,6 +43,11 @@ interface GlobalScopeBarProps {
   workflowTemplateId: string | null;
   workflows: SavedWorkflowRecord[];
   activeWorkflowId: string;
+  canContribute?: boolean;
+  isActiveWorkflowPublished?: boolean;
+  canEditActiveWorkflow?: boolean;
+  onPublishActiveWorkflow?: () => Promise<void>;
+  onRequestSignIn?: () => void;
   draggingDefinition?: MarkdownDefinition | null;
   isTouchDropTarget?: boolean;
   onDragEndDefinition?: () => void;
@@ -57,8 +65,6 @@ interface GlobalScopeBarProps {
   onImportWorkspaceBackup: (file: File) => void;
 }
 
-const MAX_INLINE_GLOBAL_ITEMS = 1;
-
 export function GlobalScopeBar({
   workflowTitle,
   targetHarness,
@@ -70,6 +76,11 @@ export function GlobalScopeBar({
   workflowTemplateId,
   workflows,
   activeWorkflowId,
+  canContribute = false,
+  isActiveWorkflowPublished = false,
+  canEditActiveWorkflow = false,
+  onPublishActiveWorkflow,
+  onRequestSignIn,
   draggingDefinition = null,
   isTouchDropTarget = false,
   onDragEndDefinition,
@@ -89,6 +100,7 @@ export function GlobalScopeBar({
   const [isDragOver, setIsDragOver] = useState(false);
   const [scopePopoverOpen, setScopePopoverOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [publishing, setPublishing] = useState(false);
 
   const scopePopoverRef = useRef<HTMLDivElement>(null);
 
@@ -136,8 +148,6 @@ export function GlobalScopeBar({
   ];
 
   const totalGlobalCount = attachedGlobalItems.length + assignedMcpServers.length;
-  const inlineItems = attachedGlobalItems.slice(0, MAX_INLINE_GLOBAL_ITEMS);
-  const overflowCount = Math.max(0, totalGlobalCount - inlineItems.length);
 
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
@@ -249,9 +259,9 @@ export function GlobalScopeBar({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        {/* Left: Workspace Switcher + Harness + Managed Inline Global Scope */}
+        {/* Left: Workspace Switcher + Harness + Local/Shared DB status */}
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="relative shrink-0">
+          <div className="relative min-w-0 max-w-full">
             <button
               type="button"
               data-testid="workspace-switcher-button"
@@ -261,7 +271,7 @@ export function GlobalScopeBar({
                 setScopePopoverOpen(false);
                 setSwitcherOpen((prev) => !prev);
               }}
-              className="inline-flex items-center gap-1.5 px-2 py-1 -ml-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-[160px] sm:max-w-[190px] 2xl:max-w-[230px]"
+              className="inline-flex items-center gap-1.5 px-2 py-1 -ml-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-full sm:max-w-[260px] lg:max-w-[340px]"
               title="Switch, duplicate, or back up saved workflows"
             >
               <span className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
@@ -304,64 +314,77 @@ export function GlobalScopeBar({
             {harnessLabel}
           </button>
 
-          {/* Desktop/Tablet inline global scope items (capped cleanly to prevent clipping) */}
-          <div className="hidden lg:flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-            <span className="text-slate-300 dark:text-slate-700 select-none shrink-0" aria-hidden="true">
-              /
+          {/* Local draft / Shared DB status & quick publish */}
+          {activeDropHighlight ? (
+            <span className="hidden md:inline text-xs font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">
+              Release to assign globally
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-nowrap shrink-0">
-              Global:
-            </span>
+          ) : (
+            onPublishActiveWorkflow && (
+              <div className="hidden md:flex items-center gap-1.5 shrink-0">
+                <span
+                  data-testid="editor-workflow-scope-indicator"
+                  className={`inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
+                    isActiveWorkflowPublished
+                      ? 'text-emerald-700 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {isActiveWorkflowPublished ? (
+                    <>
+                      <Globe className="w-3 h-3" aria-hidden="true" />
+                      Shared DB
+                    </>
+                  ) : (
+                    <>
+                      <HardDrive className="w-3 h-3" aria-hidden="true" />
+                      Local draft
+                    </>
+                  )}
+                </span>
 
-            {activeDropHighlight ? (
-              <span className="text-xs font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">
-                Release to assign globally
-              </span>
-            ) : totalGlobalCount === 0 ? (
-              <span className="text-[11px] text-slate-400 dark:text-slate-500 truncate">
-                None assigned
-              </span>
-            ) : (
-              <>
-                {inlineItems.map(({ def, kind }) => (
-                  <div
-                    key={`${kind}-${def.id}`}
-                    data-testid={`global-${kind}-${def.id}`}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 max-w-[164px] min-w-0 shrink"
-                  >
-                    {renderItemIcon(kind)}
-                    <span className="font-medium truncate">{def.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveGlobal(def.id, kind)}
-                      aria-label={
-                        kind === 'workflow'
-                          ? `Detach workflow policy ${def.name}`
-                          : `Remove global ${kind} ${def.name}`
-                      }
-                      className="text-slate-400 hover:text-slate-800 dark:hover:text-white transition-colors shrink-0 focus-visible:outline-none"
-                    >
-                      <X className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  </div>
-                ))}
-
-                {overflowCount > 0 && (
+                {canContribute ? (
                   <button
                     type="button"
-                    data-testid="global-scope-overflow-button"
-                    onClick={() => {
-                      setSwitcherOpen(false);
-                      setScopePopoverOpen((prev) => !prev);
+                    data-testid="editor-publish-workflow-btn"
+                    disabled={publishing}
+                    onClick={async () => {
+                      setPublishing(true);
+                      try {
+                        await onPublishActiveWorkflow();
+                      } finally {
+                        setPublishing(false);
+                      }
                     }}
-                    className="inline-flex items-center px-2 py-0.5 font-mono tabular-nums text-[11px] font-medium text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/50 border border-blue-200/80 dark:border-blue-800/70 hover:bg-blue-100/70 dark:hover:bg-blue-950 rounded transition-colors whitespace-nowrap shrink-0"
+                    title={
+                      isActiveWorkflowPublished && canEditActiveWorkflow
+                        ? 'Update this workflow in the shared database'
+                        : 'Save this workflow to the shared database'
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors disabled:opacity-50 whitespace-nowrap"
                   >
-                    +{overflowCount} more
+                    <CloudUpload className="w-3 h-3" aria-hidden="true" />
+                    {publishing
+                      ? 'Saving...'
+                      : isActiveWorkflowPublished && canEditActiveWorkflow
+                        ? 'Update DB'
+                        : 'Save to DB'}
                   </button>
+                ) : (
+                  onRequestSignIn && (
+                    <button
+                      type="button"
+                      onClick={onRequestSignIn}
+                      title="Sign in with Google to save this workflow to the shared database"
+                      className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:underline underline-offset-2 whitespace-nowrap transition-colors"
+                    >
+                      · Sign in to publish
+                    </button>
+                  )
                 )}
-              </>
-            )}
-          </div>
+              </div>
+            )
+          )}
         </div>
 
         {/* Right actions: Quick Command Palette (⌘K) + New Workflow + Global Scope Overflow/Picker */}

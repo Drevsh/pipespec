@@ -195,6 +195,7 @@ export function ExportModal({
                     type="button"
                     role="radio"
                     aria-checked={active}
+                    title={preset.description}
                     onClick={() => handleSelectHarness(preset.id)}
                     className={`px-2.5 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                       active
@@ -209,11 +210,11 @@ export function ExportModal({
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-[11.5px]">
-            <span className="text-slate-500 dark:text-slate-400">
-              {harnessMeta.description}
-            </span>
-            <code className="font-mono text-[11px] text-slate-600 dark:text-slate-300 truncate">
+          <div className="flex items-center justify-end">
+            <code
+              title={harnessMeta.description}
+              className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate"
+            >
               {harnessMeta.layoutHint}
             </code>
           </div>
@@ -252,11 +253,10 @@ export function ExportModal({
                 <span className="text-slate-800 dark:text-slate-200 truncate">
                   {!hasCompatIssues ? (
                     <>
-                      All{' '}
                       <span className="font-mono tabular-nums font-semibold">
-                        {compatibility.checkedCount}
+                        {compatibility.checkedCount}/{compatibility.checkedCount}
                       </span>{' '}
-                      exported agents &amp; skills pass {harnessMeta.label} frontmatter checks.
+                      agents &amp; skills valid for {harnessMeta.shortLabel}.
                     </>
                   ) : (
                     <>

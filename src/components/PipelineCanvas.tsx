@@ -483,18 +483,19 @@ export function PipelineCanvas({
       setPan({ x: 24, y: 24 });
       return;
     }
-    const minX = Math.min(...stations.map((s) => s.x));
+    const portOverhang = 14;
+    const minX = Math.min(...stations.map((s) => s.x)) - portOverhang;
     const minY = Math.min(...stations.map((s) => s.y));
-    const maxX = Math.max(...stations.map((s) => s.x + STATION_CARD_WIDTH));
+    const maxX = Math.max(...stations.map((s) => s.x + STATION_CARD_WIDTH)) + portOverhang;
     const maxY = Math.max(...stations.map((s) => s.y + 195));
 
-    const padX = rect.width < 520 ? 32 : 84;
-    const padY = rect.height < 600 ? 72 : 96;
+    const padX = rect.width < 520 ? 52 : 84;
+    const padY = rect.height < 600 ? 76 : 96;
     const contentW = Math.max(maxX - minX + padX, 280);
     const contentH = Math.max(maxY - minY + padY, 220);
     const nextZoom = Math.min(
       1.02,
-      Math.max(0.38, Math.min(rect.width / contentW, (rect.height - 56) / contentH)),
+      Math.max(0.35, Math.min(rect.width / contentW, (rect.height - 56) / contentH)),
     );
 
     setZoom(Number(nextZoom.toFixed(2)));
@@ -706,8 +707,7 @@ export function PipelineCanvas({
               Start building your AI pipeline
             </h3>
             <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-              Drag a station from the left library onto this canvas, drop AI agents and skills onto
-              each station, and drag between output and input ports to wire the workflow.
+              Drag stations from the library onto the canvas and connect ports to wire your pipeline.
             </p>
             <div className="pt-1 flex items-center justify-center gap-2.5">
               <button
@@ -815,6 +815,7 @@ export function PipelineCanvas({
       {/* Responsive Bottom Canvas Controls Bar */}
       <CanvasToolbar
         zoom={zoom}
+        stationCount={stations.length}
         selectedStationId={selectedStationId}
         selectedEdgeId={selectedEdgeId}
         canUndo={canUndo}

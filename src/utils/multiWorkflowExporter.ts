@@ -10,7 +10,7 @@ import {
   resolveDefinitionExportPath,
 } from './harnessPresets';
 import { slugify } from './markdownParser';
-import { buildMcpExportFiles } from './mcpConfig';
+import { buildMcpExportFiles, checkMcpServerHarnessCompatibility } from './mcpConfig';
 import {
   buildExportManifest,
   collectAssignedMcpServers,
@@ -24,6 +24,10 @@ export interface MultiWorkflowExportOptions {
   includePipelineJson?: boolean;
   includeBothCopilotAndOpenCodeMcp?: boolean;
   includeUnusedLibrary?: boolean;
+  collectionName?: string;
+  collectionDescription?: string;
+  extraDefinitions?: MarkdownDefinition[];
+  extraMcpServers?: McpServerConfig[];
 }
 
 export interface MergedWorkflowEntryMeta {
@@ -55,6 +59,12 @@ export interface WorkflowHarnessMismatch {
   workflowHarness: WorkflowHarness;
 }
 
+export interface McpHarnessWarning {
+  serverId: string;
+  key: string;
+  name: string;
+}
+
 export interface MultiWorkflowExportResult {
   entries: ExportFileEntry[];
   workflows: MergedWorkflowEntryMeta[];
@@ -62,6 +72,32 @@ export interface MultiWorkflowExportResult {
   mergedMcpServers: McpServerConfig[];
   summary: MergedBundleSummary;
   harnessMismatches: WorkflowHarnessMismatch[];
+  mcpHarnessWarnings: McpHarnessWarning[];
+}
+
+/**
+ * Returns the sets of skill definition IDs and MCP server IDs already referenced
+ * by the given workflows, so collection editors can highlight what is inherited.
+ */
+export function collectWorkflowReferencedIds(records: SavedWorkflowRecord[]): {
+  skillIds: Set<string>;
+  mcpServerIds: Set<string>;
+} {
+  const skillIds = new Set<string>();
+  const mcpServerIds = new Set<string>();
+
+  for (const rec of records) {
+    for (const def of collectReferencedDefinitions(rec.state)) {
+      if (def.kind === 'skill') {
+        skillIds.add(def.id);
+      }
+    }
+    for (const srv of collectAssignedMcpServers(rec.state)) {
+      mcpServerIds.add(srv.id);
+    }
+  }
+
+  return { skillIds, mcpServerIds };
 }
 
 function byteLength(text: string): number {
@@ -111,6 +147,7 @@ function resolveUniqueWorkflowSlugs(records: SavedWorkflowRecord[]): string[] {
 function mergeDefinitionsFromRecords(
   records: SavedWorkflowRecord[],
   includeUnusedLibrary: boolean,
+  extraDefinitions: MarkdownDefinition[] = [],
 ): MarkdownDefinition[] {
   const byId = new Map<string, MarkdownDefinition>();
   for (const rec of records) {
@@ -123,12 +160,18 @@ function mergeDefinitionsFromRecords(
       }
     }
   }
+  for (const extra of extraDefinitions) {
+    if (!byId.has(extra.id)) {
+      byId.set(extra.id, extra);
+    }
+  }
   return Array.from(byId.values());
 }
 
 function mergeMcpServersFromRecords(
   records: SavedWorkflowRecord[],
   includeUnusedLibrary: boolean,
+  extraMcpServers: McpServerConfig[] = [],
 ): McpServerConfig[] {
   const byId = new Map<string, McpServerConfig>();
   const seenKeys = new Set<string>();
@@ -144,7 +187,29 @@ function mergeMcpServersFromRecords(
       }
     }
   }
+  for (const server of extraMcpServers) {
+    const normalizedKey = server.key.trim().toLowerCase();
+    if (!byId.has(server.id) && !seenKeys.has(normalizedKey)) {
+      byId.set(server.id, server);
+      seenKeys.add(normalizedKey);
+    }
+  }
   return Array.from(byId.values());
+}
+
+function computeMcpHarnessWarnings(
+  servers: McpServerConfig[],
+  harness: ExportHarnessPreset,
+): McpHarnessWarning[] {
+  if (harness === 'generic') return [];
+  const target: WorkflowHarness = harness === 'opencode' ? 'opencode' : 'github-claude';
+  const warnings: McpHarnessWarning[] = [];
+  for (const srv of servers) {
+    if (!checkMcpServerHarnessCompatibility(srv, target).supported) {
+      warnings.push({ serverId: srv.id, key: srv.key, name: srv.name });
+    }
+  }
+  return warnings;
 }
 
 function escapeYamlString(value: string): string {
@@ -154,6 +219,7 @@ function escapeYamlString(value: string): string {
 function buildMultiWorkflowIndexMarkdown(
   workflows: MergedWorkflowEntryMeta[],
   harness: ExportHarnessPreset,
+  collectionMeta?: { name?: string; description?: string },
 ): string {
   const workflowFrontmatterLines: string[] = [];
   for (const wf of workflows) {
@@ -165,9 +231,17 @@ function buildMultiWorkflowIndexMarkdown(
     }
   }
 
+  const trimmedCollectionName = collectionMeta?.name?.trim();
+  const trimmedCollectionDesc = collectionMeta?.description?.trim();
+  const indexTitle = trimmedCollectionName || 'Workflows';
+  const frontmatterName = trimmedCollectionName || 'Available Workflows';
+
   const lines: string[] = [
     '---',
-    'name: "Available Workflows"',
+    `name: "${escapeYamlString(frontmatterName)}"`,
+    ...(trimmedCollectionDesc
+      ? [`description: "${escapeYamlString(trimmedCollectionDesc)}"`]
+      : []),
     'type: workflow-index',
     `workflow_count: ${workflows.length}`,
     `target_harness: ${harness}`,
@@ -175,8 +249,9 @@ function buildMultiWorkflowIndexMarkdown(
     ...workflowFrontmatterLines,
     '---',
     '',
-    '# Workflows',
+    `# ${indexTitle}`,
     '',
+    ...(trimmedCollectionDesc ? [trimmedCollectionDesc, ''] : []),
     'Select the workflow below that best matches the task and follow its specification file.',
     '',
     '## Available Workflows',
@@ -196,8 +271,8 @@ function buildMultiWorkflowIndexMarkdown(
 
 /**
  * Builds a single merged export manifest from one or more saved workflows.
- * All referenced stations, agents, skills, workflow policies, and MCP servers
- * are merged and deduplicated cleanly across all selected workflows.
+ * All referenced stations, agents, skills, workflow policies, MCP servers,
+ * and optional collection-level extra skills/MCP servers are merged and deduplicated cleanly.
  */
 export function buildMultiWorkflowExportManifest(
   records: SavedWorkflowRecord[],
@@ -208,6 +283,10 @@ export function buildMultiWorkflowExportManifest(
     includePipelineJson = true,
     includeBothCopilotAndOpenCodeMcp = true,
     includeUnusedLibrary = false,
+    collectionName,
+    collectionDescription,
+    extraDefinitions = [],
+    extraMcpServers = [],
   } = options;
 
   if (records.length === 0) {
@@ -227,12 +306,22 @@ export function buildMultiWorkflowExportManifest(
         totalBytes: 0,
       },
       harnessMismatches: [],
+      mcpHarnessWarnings: [],
     };
   }
 
   const uniqueSlugs = resolveUniqueWorkflowSlugs(records);
-  const mergedDefinitions = mergeDefinitionsFromRecords(records, includeUnusedLibrary);
-  const mergedMcpServers = mergeMcpServersFromRecords(records, includeUnusedLibrary);
+  const mergedDefinitions = mergeDefinitionsFromRecords(
+    records,
+    includeUnusedLibrary,
+    extraDefinitions,
+  );
+  const mergedMcpServers = mergeMcpServersFromRecords(
+    records,
+    includeUnusedLibrary,
+    extraMcpServers,
+  );
+  const mcpHarnessWarnings = computeMcpHarnessWarnings(mergedMcpServers, harness);
 
   const harnessMismatches: WorkflowHarnessMismatch[] = [];
   records.forEach((rec, idx) => {
@@ -247,10 +336,60 @@ export function buildMultiWorkflowExportManifest(
     }
   });
 
-  // Single-workflow fast path produces the exact canonical single-workflow bundle
+  // Single-workflow fast path produces the canonical WORKFLOW.md bundle,
+  // merging any collection-level extra skills or MCP servers cleanly.
   if (records.length === 1) {
     const rec = records[0];
-    const entries = buildExportManifest(rec.state, {
+    let effectiveState = rec.state;
+
+    if (extraDefinitions.length > 0 || extraMcpServers.length > 0) {
+      const defMap = new Map(rec.state.definitions.map((d) => [d.id, d]));
+      const nextGlobalSkillIds = [...rec.state.workflow.globalSkillIds];
+      const nextGlobalAgentIds = [...rec.state.workflow.globalAgentIds];
+      for (const extraDef of extraDefinitions) {
+        if (!defMap.has(extraDef.id)) {
+          defMap.set(extraDef.id, extraDef);
+        }
+        if (extraDef.kind === 'skill' && !nextGlobalSkillIds.includes(extraDef.id)) {
+          nextGlobalSkillIds.push(extraDef.id);
+        } else if (extraDef.kind === 'agent' && !nextGlobalAgentIds.includes(extraDef.id)) {
+          nextGlobalAgentIds.push(extraDef.id);
+        }
+      }
+
+      const existingServers = rec.state.mcpServers || [];
+      const mcpMap = new Map(existingServers.map((s) => [s.id, s]));
+      const assignedServers = collectAssignedMcpServers(rec.state);
+      const seenAssignedKeys = new Set(
+        assignedServers.map((s) => s.key.trim().toLowerCase()),
+      );
+      const nextMcpIds = [...(rec.state.workflow.mcpServerIds || [])];
+      for (const extraSrv of extraMcpServers) {
+        const keyLower = extraSrv.key.trim().toLowerCase();
+        if (seenAssignedKeys.has(keyLower)) continue;
+        if (!mcpMap.has(extraSrv.id)) {
+          mcpMap.set(extraSrv.id, extraSrv);
+        }
+        if (!nextMcpIds.includes(extraSrv.id)) {
+          nextMcpIds.push(extraSrv.id);
+        }
+        seenAssignedKeys.add(keyLower);
+      }
+
+      effectiveState = {
+        ...rec.state,
+        definitions: Array.from(defMap.values()),
+        mcpServers: Array.from(mcpMap.values()),
+        workflow: {
+          ...rec.state.workflow,
+          globalSkillIds: nextGlobalSkillIds,
+          globalAgentIds: nextGlobalAgentIds,
+          mcpServerIds: nextMcpIds,
+        },
+      };
+    }
+
+    const entries = buildExportManifest(effectiveState, {
       harness,
       includePipelineJson,
       includeBothCopilotAndOpenCodeMcp,
@@ -283,6 +422,7 @@ export function buildMultiWorkflowExportManifest(
         totalBytes,
       },
       harnessMismatches,
+      mcpHarnessWarnings,
     };
   }
 
@@ -348,7 +488,10 @@ export function buildMultiWorkflowExportManifest(
   }
 
   // Emit root WORKFLOW.md index first, then individual workflow specs, then merged definitions
-  const indexMd = buildMultiWorkflowIndexMarkdown(workflowMetas, harness);
+  const indexMd = buildMultiWorkflowIndexMarkdown(workflowMetas, harness, {
+    name: collectionName,
+    description: collectionDescription,
+  });
   entries.push({
     path: 'WORKFLOW.md',
     content: indexMd,
@@ -370,12 +513,28 @@ export function buildMultiWorkflowExportManifest(
   }
 
   if (includePipelineJson) {
+    const trimmedCollectionName = collectionName?.trim();
+    const trimmedCollectionDesc = collectionDescription?.trim();
     const snapshot =
       JSON.stringify(
         {
           format: 'pipespec-multi-workflow-bundle',
           schemaVersion: 2,
           targetHarness: harness,
+          ...(trimmedCollectionName
+            ? {
+                collection: {
+                  name: trimmedCollectionName,
+                  ...(trimmedCollectionDesc ? { description: trimmedCollectionDesc } : {}),
+                  ...(extraDefinitions.length > 0
+                    ? { extraSkillIds: extraDefinitions.map((d) => d.id) }
+                    : {}),
+                  ...(extraMcpServers.length > 0
+                    ? { extraMcpServerIds: extraMcpServers.map((s) => s.id) }
+                    : {}),
+                },
+              }
+            : {}),
           workflows: records.map((rec, idx) => ({
             id: rec.id,
             slug: uniqueSlugs[idx],
@@ -426,5 +585,6 @@ export function buildMultiWorkflowExportManifest(
       totalBytes,
     },
     harnessMismatches,
+    mcpHarnessWarnings,
   };
 }

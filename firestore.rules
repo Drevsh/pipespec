@@ -209,6 +209,58 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidWorkflowCollection(data, collectionId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'visibility',
+          'name',
+          'slug',
+          'description',
+          'workflowIds',
+          'extraMcpServerIds',
+          'extraSkillIds',
+          'preferredHarness',
+          'clientUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'visibility',
+          'name',
+          'slug',
+          'description',
+          'workflowIds',
+          'extraMcpServerIds',
+          'extraSkillIds',
+          'preferredHarness',
+          'clientUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == collectionId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.visibility == 'public' &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        isValidId(data.slug) &&
+        data.description is string && data.description.size() <= 2000 &&
+        isBoundedStringList(data.workflowIds, 100) &&
+        data.workflowIds.size() >= 1 &&
+        isValidId(data.workflowIds[0]) &&
+        isBoundedStringList(data.extraMcpServerIds, 100) &&
+        (data.extraMcpServerIds.size() == 0 || isValidId(data.extraMcpServerIds[0])) &&
+        isBoundedStringList(data.extraSkillIds, 100) &&
+        (data.extraSkillIds.size() == 0 || isValidId(data.extraSkillIds[0])) &&
+        data.preferredHarness in ['auto', 'opencode', 'github-copilot', 'claude-code', 'generic'] &&
+        data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // =========================================================================
     // Public-Read / Verified-Contributor-Write Shared Catalog Collections
     // =========================================================================
@@ -331,6 +383,45 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser() &&
         isValidId(workflowId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    match /workflowCollections/{collectionId} {
+      allow get: if isValidId(collectionId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isVerifiedUser() &&
+        isValidId(collectionId) &&
+        isValidWorkflowCollection(incoming(), collectionId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(collectionId) &&
+        isValidWorkflowCollection(incoming(), collectionId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().visibility == existing().visibility &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update collection name, slug, description, workflows, extra attachments, and preferred harness
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'slug',
+            'description',
+            'workflowIds',
+            'extraMcpServerIds',
+            'extraSkillIds',
+            'preferredHarness',
+            'clientUpdatedAt',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(collectionId) &&
         existing().ownerId == request.auth.uid;
     }
   }

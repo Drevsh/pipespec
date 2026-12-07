@@ -27,7 +27,7 @@ function isBoundedStringList(arr: unknown, maxLen: number): boolean {
 
 function evaluateSharedCatalogRule(params: {
   operation: 'get' | 'list' | 'create' | 'update' | 'delete';
-  collection: 'definitions' | 'mcpServers' | 'workflows';
+  collection: 'definitions' | 'mcpServers' | 'workflows' | 'workflowCollections';
   docId?: string;
   auth: SimulatedAuth | null;
   existingDoc?: Record<string, unknown>;
@@ -93,6 +93,55 @@ function evaluateSharedCatalogRule(params: {
     const keys = Object.keys(incomingDoc);
     if (keys.length !== allowed.size || keys.some((k) => !allowed.has(k))) return 'PERMISSION_DENIED';
     if (typeof incomingDoc.key !== 'string' || !MCP_KEY_REGEX.test(incomingDoc.key)) return 'PERMISSION_DENIED';
+  }
+
+  if (collection === 'workflowCollections') {
+    const allowed = new Set([
+      'id', 'ownerId', 'visibility', 'name', 'slug', 'description',
+      'workflowIds', 'extraMcpServerIds', 'extraSkillIds', 'preferredHarness',
+      'clientUpdatedAt', 'createdAt', 'updatedAt',
+    ]);
+    const keys = Object.keys(incomingDoc);
+    if (keys.length !== allowed.size || keys.some((k) => !allowed.has(k))) return 'PERMISSION_DENIED';
+    if (incomingDoc.id !== docId || !isValidId(incomingDoc.id)) return 'PERMISSION_DENIED';
+    if (typeof incomingDoc.name !== 'string' || incomingDoc.name.length < 1 || incomingDoc.name.length > 200) {
+      return 'PERMISSION_DENIED';
+    }
+    if (!isValidId(incomingDoc.slug)) return 'PERMISSION_DENIED';
+    if (typeof incomingDoc.description !== 'string' || incomingDoc.description.length > 2000) {
+      return 'PERMISSION_DENIED';
+    }
+    if (
+      !isBoundedStringList(incomingDoc.workflowIds, 100) ||
+      !Array.isArray(incomingDoc.workflowIds) ||
+      incomingDoc.workflowIds.length < 1 ||
+      !isValidId(incomingDoc.workflowIds[0])
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+    if (
+      !isBoundedStringList(incomingDoc.extraMcpServerIds, 100) ||
+      (Array.isArray(incomingDoc.extraMcpServerIds) &&
+        incomingDoc.extraMcpServerIds.length > 0 &&
+        !isValidId(incomingDoc.extraMcpServerIds[0]))
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+    if (
+      !isBoundedStringList(incomingDoc.extraSkillIds, 100) ||
+      (Array.isArray(incomingDoc.extraSkillIds) &&
+        incomingDoc.extraSkillIds.length > 0 &&
+        !isValidId(incomingDoc.extraSkillIds[0]))
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+    if (
+      !['auto', 'opencode', 'github-copilot', 'claude-code', 'generic'].includes(
+        String(incomingDoc.preferredHarness),
+      )
+    ) {
+      return 'PERMISSION_DENIED';
+    }
   }
 
   return 'ALLOW';
@@ -326,5 +375,158 @@ test('public reads succeed for public docs and all Dirty Dozen adversarial paylo
       incomingDoc: validDef,
     }),
     'ALLOW',
+  );
+});
+
+test('workflowCollections allows public read and enforces required name, non-empty workflows, and ownership', () => {
+  const validCollection = {
+    id: 'col-team-starter',
+    ownerId: 'alice',
+    visibility: 'public',
+    name: 'Backend Team Onboarding',
+    slug: 'backend-team-onboarding',
+    description: 'Core workflows for backend engineers.',
+    workflowIds: ['wf-1', 'wf-2'],
+    extraMcpServerIds: ['mcp-mattermost'],
+    extraSkillIds: ['skill-security-audit'],
+    preferredHarness: 'opencode',
+    clientUpdatedAt: '2026-12-06T12:00:00.000Z',
+    createdAt: SERVER_TIME,
+    updatedAt: SERVER_TIME,
+  };
+
+  // Public visitor can get & list public collections
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'get',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: null,
+      existingDoc: validCollection,
+    }),
+    'ALLOW',
+  );
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'list',
+      collection: 'workflowCollections',
+      auth: null,
+      existingDoc: validCollection,
+    }),
+    'ALLOW',
+  );
+
+  // Verified user can create valid collection with extra MCP servers and skills
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: validCollection,
+    }),
+    'ALLOW',
+  );
+
+  // Another verified user can create a duplicate variant owned by themselves
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter-copy',
+      auth: { uid: 'bob', emailVerified: true },
+      incomingDoc: {
+        ...validCollection,
+        id: 'col-team-starter-copy',
+        ownerId: 'bob',
+        name: 'Backend Team Onboarding (Copy)',
+        slug: 'backend-team-onboarding-copy',
+      },
+    }),
+    'ALLOW',
+  );
+
+  // Invalid extraMcpServerIds or oversized extraSkillIds rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...validCollection, extraMcpServerIds: ['bad$id!'] },
+    }),
+    'PERMISSION_DENIED',
+  );
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: {
+        ...validCollection,
+        extraSkillIds: Array.from({ length: 101 }, (_, i) => `skill-${i}`),
+      },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  // Empty name rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...validCollection, name: '' },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  // Empty workflowIds rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...validCollection, workflowIds: [] },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  // Invalid preferredHarness rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...validCollection, preferredHarness: 'unknown' },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  // Cross-user update and delete rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'update',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: { uid: 'bob', emailVerified: true },
+      existingDoc: { ...validCollection, createdAt: 'OLD' },
+      incomingDoc: { ...validCollection, createdAt: 'OLD', ownerId: 'bob' },
+    }),
+    'PERMISSION_DENIED',
+  );
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'delete',
+      collection: 'workflowCollections',
+      docId: 'col-team-starter',
+      auth: { uid: 'bob', emailVerified: true },
+      existingDoc: validCollection,
+    }),
+    'PERMISSION_DENIED',
   );
 });

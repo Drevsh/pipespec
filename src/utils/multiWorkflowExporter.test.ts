@@ -138,3 +138,116 @@ test('deduplicates colliding workflow slugs cleanly and flags mixed-harness mism
   assert.equal(result.harnessMismatches.length, 1);
   assert.equal(result.harnessMismatches[0].workflowId, 'release-flow-2');
 });
+
+test('includes collection name and description in merged WORKFLOW.md index and pipelines.json', () => {
+  const wf1 = makeRecord('wf-1', 0, 'opencode', {
+    title: 'Feature Delivery',
+    slug: 'feature-delivery',
+  });
+  const wf2 = makeRecord('wf-2', 1, 'opencode', {
+    title: 'Research Pipeline',
+    slug: 'research-pipeline',
+  });
+
+  const result = buildMultiWorkflowExportManifest([wf1, wf2], {
+    harness: 'opencode',
+    collectionName: 'Backend Onboarding Pack',
+    collectionDescription: 'Standard workflows for new backend engineers.',
+  });
+
+  const indexEntry = result.entries.find((e) => e.path === 'WORKFLOW.md')!;
+  assert.ok(indexEntry.content.includes('name: "Backend Onboarding Pack"'));
+  assert.ok(indexEntry.content.includes('description: "Standard workflows for new backend engineers."'));
+  assert.ok(indexEntry.content.includes('# Backend Onboarding Pack'));
+  assert.ok(indexEntry.content.includes('Standard workflows for new backend engineers.'));
+
+  const pipelinesJson = JSON.parse(
+    result.entries.find((e) => e.path === 'pipelines.json')!.content,
+  );
+  assert.deepEqual(pipelinesJson.collection, {
+    name: 'Backend Onboarding Pack',
+    description: 'Standard workflows for new backend engineers.',
+  });
+});
+
+test('merges collection-level extra skills and MCP servers in multi-workflow and single-workflow bundles', () => {
+  const wf1 = makeRecord('wf-1', 0, 'opencode', {
+    title: 'Feature Delivery',
+    slug: 'feature-delivery',
+    mcpServerIds: ['mcp-github'],
+  });
+  const wf2 = makeRecord('wf-2', 1, 'opencode', {
+    title: 'Research Pipeline',
+    slug: 'research-pipeline',
+    mcpServerIds: [],
+  });
+
+  const extraSkill = {
+    id: 'skill-extra-runbook',
+    kind: 'skill' as const,
+    name: 'Incident Runbook',
+    filename: 'incident-runbook.md',
+    description: 'Team incident triage runbook',
+    content: '---\nname: incident-runbook\ndescription: Team incident triage runbook\n---\n# Runbook\n',
+    tags: ['ops'],
+  };
+  const extraMcp = {
+    id: 'mcp-extra-mattermost',
+    key: 'mattermost',
+    name: 'Mattermost',
+    description: 'Remote Mattermost MCP',
+    opencodeJson: '{"type":"remote","url":"https://mm.internal/mcp"}',
+    githubJson: '{"type":"http","url":"https://mm.internal/mcp"}',
+  };
+  const duplicateGithubMcp = {
+    id: 'mcp-github',
+    key: 'github',
+    name: 'GitHub',
+    description: 'Duplicate GitHub MCP',
+    opencodeJson: '{"type":"remote","url":"https://api.githubcopilot.com/mcp/"}',
+  };
+
+  // Multi-workflow collection with Claude Code harness override
+  const multi = buildMultiWorkflowExportManifest([wf1, wf2], {
+    harness: 'claude-code',
+    collectionName: 'Ops Bundle',
+    extraDefinitions: [extraSkill],
+    extraMcpServers: [extraMcp, duplicateGithubMcp],
+  });
+
+  assert.ok(
+    multi.entries.some((e) => e.path === '.claude/skills/incident-runbook/SKILL.md'),
+    'Expected extra skill emitted at Claude Code skill path',
+  );
+  const claudeMcp = multi.entries.find((e) => e.path === '.mcp.json');
+  assert.ok(claudeMcp, 'Expected .mcp.json for Claude Code harness');
+  const parsedClaudeMcp = JSON.parse(claudeMcp.content);
+  assert.ok(parsedClaudeMcp.mcpServers.mattermost, 'Expected extra mattermost MCP server');
+  assert.ok(parsedClaudeMcp.mcpServers.github, 'Expected workflow github MCP server');
+
+  const pipelinesJson = JSON.parse(
+    multi.entries.find((e) => e.path === 'pipelines.json')!.content,
+  );
+  assert.deepEqual(pipelinesJson.collection.extraSkillIds, ['skill-extra-runbook']);
+  assert.deepEqual(pipelinesJson.collection.extraMcpServerIds, [
+    'mcp-extra-mattermost',
+    'mcp-github',
+  ]);
+
+  // Single-workflow collection also merges extra skills and extra MCP servers cleanly
+  const single = buildMultiWorkflowExportManifest([wf1], {
+    harness: 'opencode',
+    collectionName: 'Solo Starter',
+    extraDefinitions: [extraSkill],
+    extraMcpServers: [extraMcp],
+  });
+  assert.equal(single.summary.workflowCount, 1);
+  assert.ok(single.entries.some((e) => e.path === 'WORKFLOW.md'));
+  assert.ok(
+    single.entries.some((e) => e.path === '.opencode/skills/incident-runbook/SKILL.md'),
+    'Expected extra skill in single-workflow collection bundle',
+  );
+  const ocJson = JSON.parse(single.entries.find((e) => e.path === 'opencode.json')!.content);
+  assert.ok(ocJson.mcp.servers.mattermost);
+  assert.ok(ocJson.mcp.servers.github);
+});

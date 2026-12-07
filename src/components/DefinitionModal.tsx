@@ -331,8 +331,7 @@ export function DefinitionModal({
               data-testid="definition-readonly-banner"
               className="px-3.5 py-2.5 text-xs text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-md"
             >
-              {readOnlyReason ||
-                'Read-only preview. Sign in with Google to upload or edit your own shared definitions.'}
+              {readOnlyReason || 'Read-only — sign in to edit your own items.'}
             </div>
           )}
 

@@ -1,4 +1,5 @@
 import { PIPELINE_PRESETS } from '../data/starterLibrary';
+import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type {
   DefinitionKind,
@@ -11,6 +12,7 @@ import { LibrarySidebar } from './LibrarySidebar';
 import { PipelineCanvas } from './PipelineCanvas';
 
 export function EditorWorkspace() {
+  const { signInWithGoogle } = useAuth();
   const {
     theme,
     workspace,
@@ -68,6 +70,9 @@ export function EditorWorkspace() {
     canContribute,
     canEditDefinition,
     canEditMcpServer,
+    canEditWorkflow,
+    isWorkflowPublished,
+    handlePublishWorkflow,
   } = useWorkspace();
 
   const leftSidebarOpen = ui.panelLayout.left;
@@ -148,6 +153,9 @@ export function EditorWorkspace() {
       openModal({ type: 'mcp', server }),
   };
 
+  const activeWorkflowPublished = isWorkflowPublished(workspace.activeWorkflowId);
+  const canEditActiveWorkflow = canEditWorkflow(workspace.activeWorkflowId);
+
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden relative">
       {/* Desktop Library Sidebar (xl+) */}
@@ -175,6 +183,11 @@ export function EditorWorkspace() {
           workflowTemplateId={state.workflow.workflowTemplateId}
           workflows={workspace.workflows}
           activeWorkflowId={workspace.activeWorkflowId}
+          canContribute={canContribute}
+          isActiveWorkflowPublished={activeWorkflowPublished}
+          canEditActiveWorkflow={canEditActiveWorkflow}
+          onPublishActiveWorkflow={() => handlePublishWorkflow(workspace.activeWorkflowId)}
+          onRequestSignIn={() => void signInWithGoogle()}
           draggingDefinition={draggingDefinition}
           isTouchDropTarget={Boolean(touchDrag?.hoverGlobal)}
           onDragEndDefinition={() => setDraggingDefinition(null)}

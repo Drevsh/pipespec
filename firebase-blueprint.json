@@ -293,6 +293,97 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "WorkflowCollection": {
+      "title": "WorkflowCollection",
+      "description": "A publicly readable named collection of shared workflows that teammates can download together via the merged workflow bundle.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique workflow collection document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the contributor who created the collection.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Catalog visibility scope.",
+          "enum": ["public"]
+        },
+        "name": {
+          "type": "string",
+          "description": "Required human-readable name for the workflow collection.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "slug": {
+          "type": "string",
+          "description": "URL and filename-safe slug derived from the collection name.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional summary explaining what this collection sets up for a team.",
+          "maxLength": 2000
+        },
+        "workflowIds": {
+          "type": "array",
+          "description": "Bounded non-empty list of up to 100 workflow document IDs included in the collection."
+        },
+        "extraMcpServerIds": {
+          "type": "array",
+          "description": "Bounded list of up to 100 standalone MCP server IDs attached directly to the collection."
+        },
+        "extraSkillIds": {
+          "type": "array",
+          "description": "Bounded list of up to 100 standalone skill definition IDs attached directly to the collection."
+        },
+        "preferredHarness": {
+          "type": "string",
+          "description": "Default export harness layout when teammates download this collection.",
+          "enum": ["auto", "opencode", "github-copilot", "claude-code", "generic"]
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last edit for display sorting.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "visibility",
+        "name",
+        "slug",
+        "description",
+        "workflowIds",
+        "extraMcpServerIds",
+        "extraSkillIds",
+        "preferredHarness",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -307,6 +398,10 @@
     "/workflows/{workflowId}": {
       "schema": { "$ref": "#/entities/Workflow" },
       "description": "Shared public library of AI pipeline workflows readable by anyone and writable only by verified signed-in contributors."
+    },
+    "/workflowCollections/{collectionId}": {
+      "schema": { "$ref": "#/entities/WorkflowCollection" },
+      "description": "Shared public library of named workflow collections for one-click merged team downloads, readable by anyone and writable only by verified signed-in contributors."
     }
   }
 }

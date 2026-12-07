@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -9,8 +9,11 @@ import {
   Eye,
   FileText,
   FolderOpen,
+  FolderPlus,
   Globe,
   HardDrive,
+  Layers,
+  Link2,
   Lock,
   Pencil,
   Plus,
@@ -21,11 +24,19 @@ import {
   X,
 } from 'lucide-react';
 import { PIPELINE_PRESETS, type PipelinePreset } from '../data/starterLibrary';
+import type { CloudSyncStatus } from '../hooks/useCloudWorkspaceSync';
 import type {
   ExportHarnessPreset,
+  MarkdownDefinition,
+  McpServerConfig,
   PipelineState,
+  WorkflowCollection,
   WorkflowHarness,
 } from '../types/pipeline';
+import {
+  buildCollectionShareUrl,
+  findCollectionByLinkParam,
+} from '../utils/collectionLink';
 import { getWorkflowHarnessLabel } from '../utils/frontmatterValidator';
 import { getHarnessPresetMeta, HARNESS_PRESETS } from '../utils/harnessPresets';
 import { slugify } from '../utils/markdownParser';
@@ -39,16 +50,28 @@ import {
   type WorkspaceCollection,
 } from '../utils/workspaceStore';
 import { downloadMultiWorkflowZip, formatBytes } from '../utils/zipExporter';
+import {
+  WorkflowCollectionModal,
+  type WorkflowCollectionInput,
+} from './WorkflowCollectionModal';
 
 interface WorkflowsViewProps {
   workspace: WorkspaceCollection;
   activeState: PipelineState;
   activeHarness: WorkflowHarness;
+  workflowCollections?: WorkflowCollection[];
+  cloudSyncStatus?: CloudSyncStatus;
+  pendingCollectionParam?: string | null;
+  onClearCollectionParam?: () => void;
   canContribute?: boolean;
   canEditWorkflow?: (workflowId: string) => boolean;
   canDeleteWorkflow?: (workflowId: string) => boolean;
+  canEditCollection?: (collectionId: string) => boolean;
+  canDeleteCollection?: (collectionId: string) => boolean;
   isWorkflowPublished?: (workflowId: string) => boolean;
   onPublishWorkflow?: (workflowId?: string) => Promise<void>;
+  onSaveWorkflowCollection?: (input: WorkflowCollectionInput) => Promise<boolean>;
+  onDeleteWorkflowCollection?: (collectionId: string) => Promise<void>;
   onRequestSignIn?: () => void;
   onSwitchWorkflow: (workflowId: string) => void;
   onRenameWorkflow: (workflowId: string, title: string, slug: string) => void;
@@ -64,15 +87,36 @@ interface WorkflowsViewProps {
   onNotify: (message: string) => void;
 }
 
+type PreviewTarget =
+  | { kind: 'selection' }
+  | { kind: 'collection'; collectionId: string };
+
+type CollectionModalState =
+  | { open: false }
+  | {
+      open: true;
+      collection: WorkflowCollection | null;
+      duplicateFrom?: WorkflowCollection | null;
+      initialWorkflowIds?: string[];
+    };
+
 export function WorkflowsView({
   workspace,
   activeState,
   activeHarness,
+  workflowCollections = [],
+  cloudSyncStatus = 'ready',
+  pendingCollectionParam = null,
+  onClearCollectionParam,
   canContribute = true,
   canEditWorkflow,
   canDeleteWorkflow,
+  canEditCollection,
+  canDeleteCollection,
   isWorkflowPublished,
   onPublishWorkflow,
+  onSaveWorkflowCollection,
+  onDeleteWorkflowCollection,
   onRequestSignIn,
   onSwitchWorkflow,
   onRenameWorkflow,
@@ -89,6 +133,28 @@ export function WorkflowsView({
     [workspace, activeState],
   );
 
+  const workflowById = useMemo(
+    () => new Map(syncedWorkflows.map((w) => [w.id, w])),
+    [syncedWorkflows],
+  );
+
+  const availableSkills: MarkdownDefinition[] = useMemo(
+    () => activeState.definitions.filter((d) => d.kind === 'skill'),
+    [activeState.definitions],
+  );
+  const availableMcpServers: McpServerConfig[] = useMemo(
+    () => activeState.mcpServers || [],
+    [activeState.mcpServers],
+  );
+  const definitionById = useMemo(
+    () => new Map(activeState.definitions.map((d) => [d.id, d])),
+    [activeState.definitions],
+  );
+  const mcpServerById = useMemo(
+    () => new Map(availableMcpServers.map((s) => [s.id, s])),
+    [availableMcpServers],
+  );
+
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     syncedWorkflows.map((w) => w.id),
   );
@@ -97,11 +163,32 @@ export function WorkflowsView({
     useState<ExportHarnessPreset | null>(null);
   const [includePipelineJson, setIncludePipelineJson] = useState(true);
   const [includeBothMcp, setIncludeBothMcp] = useState(true);
-  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
-  // Merged bundle preview dialog state
-  const [previewOpen, setPreviewOpen] = useState(false);
+  // Per-collection ephemeral download-time harness overrides
+  const [collectionHarnessOverrides, setCollectionHarnessOverrides] = useState<
+    Record<string, ExportHarnessPreset>
+  >({});
+
+  // Share-link copy confirmation & inline delete confirmation
+  const [copiedCollectionId, setCopiedCollectionId] = useState<string | null>(null);
+  const [confirmDeleteCollectionId, setConfirmDeleteCollectionId] = useState<string | null>(
+    null,
+  );
+  const [confirmDeleteWorkflowId, setConfirmDeleteWorkflowId] = useState<string | null>(
+    null,
+  );
+  const [deletingCollectionId, setDeletingCollectionId] = useState<string | null>(null);
+  const [highlightedCollectionId, setHighlightedCollectionId] = useState<string | null>(null);
+
+  // Merged bundle preview dialog state (for manual selection OR a saved collection)
+  const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [previewPath, setPreviewPath] = useState<string>('WORKFLOW.md');
+
+  // Create/Edit/Duplicate collection modal state
+  const [collectionModal, setCollectionModal] = useState<CollectionModalState>({
+    open: false,
+  });
 
   // Inline rename / Workflow ID editor state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -136,6 +223,152 @@ export function WorkflowsView({
     [selectedRecords, effectiveExportHarness, includePipelineJson, includeBothMcp],
   );
 
+  // Resolve a saved collection's workflows, extra attachments, and effective download harness
+  const resolveCollectionBundle = (col: WorkflowCollection) => {
+    const records: SavedWorkflowRecord[] = [];
+    let missingCount = 0;
+    for (const wfId of col.workflowIds) {
+      const rec = workflowById.get(wfId);
+      if (rec) {
+        records.push(rec);
+      } else {
+        missingCount += 1;
+      }
+    }
+    const extraDefinitions: MarkdownDefinition[] = [];
+    for (const skillId of col.extraSkillIds || []) {
+      const def = definitionById.get(skillId);
+      if (def) extraDefinitions.push(def);
+    }
+    const extraMcpServers: McpServerConfig[] = [];
+    for (const srvId of col.extraMcpServerIds || []) {
+      const srv = mcpServerById.get(srvId);
+      if (srv) extraMcpServers.push(srv);
+    }
+    const defaultHarness: ExportHarnessPreset =
+      col.preferredHarness && col.preferredHarness !== 'auto'
+        ? col.preferredHarness
+        : resolveRecommendedExportHarness(records);
+    const harness: ExportHarnessPreset =
+      collectionHarnessOverrides[col.id] ?? defaultHarness;
+
+    return {
+      records,
+      missingCount,
+      extraDefinitions,
+      extraMcpServers,
+      defaultHarness,
+      harness,
+    };
+  };
+
+  // Auto-open collection preview when arriving via ?collection=<slug>
+  useEffect(() => {
+    if (!pendingCollectionParam || cloudSyncStatus === 'loading') return;
+    const match = findCollectionByLinkParam(workflowCollections, pendingCollectionParam);
+    if (match) {
+      setHighlightedCollectionId(match.id);
+      const { records, harness, extraDefinitions, extraMcpServers } =
+        resolveCollectionBundle(match);
+      if (records.length > 0) {
+        const result = buildMultiWorkflowExportManifest(records, {
+          harness,
+          includePipelineJson,
+          includeBothCopilotAndOpenCodeMcp: includeBothMcp,
+          collectionName: match.name,
+          collectionDescription: match.description,
+          extraDefinitions,
+          extraMcpServers,
+        });
+        if (result.entries.length > 0) {
+          setPreviewPath(result.entries[0].path);
+          setPreviewTarget({ kind: 'collection', collectionId: match.id });
+        }
+      }
+      onClearCollectionParam?.();
+    } else if (cloudSyncStatus === 'ready') {
+      onNotify(`Collection "${pendingCollectionParam}" was not found.`);
+      onClearCollectionParam?.();
+    }
+  }, [
+    pendingCollectionParam,
+    cloudSyncStatus,
+    workflowCollections,
+    workflowById,
+    definitionById,
+    mcpServerById,
+  ]);
+
+  // Esc key dismisses inline delete confirmations or preview modal
+  useEffect(() => {
+    if (!confirmDeleteCollectionId && !confirmDeleteWorkflowId && !previewTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (previewTarget) {
+          setPreviewTarget(null);
+        } else if (confirmDeleteCollectionId && !deletingCollectionId) {
+          setConfirmDeleteCollectionId(null);
+        } else if (confirmDeleteWorkflowId) {
+          setConfirmDeleteWorkflowId(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmDeleteCollectionId, confirmDeleteWorkflowId, deletingCollectionId, previewTarget]);
+
+  // Compute preview manifest for whichever target is currently open in the modal
+  const activePreviewContext = useMemo(() => {
+    if (!previewTarget) return null;
+    if (previewTarget.kind === 'selection') {
+      return {
+        title: `Merged Workflow Bundle Preview (${mergedResult.summary.workflowCount} ${
+          mergedResult.summary.workflowCount === 1 ? 'Workflow' : 'Workflows'
+        })`,
+        harness: effectiveExportHarness,
+        result: mergedResult,
+        recordCount: selectedRecords.length,
+        customStem: undefined as string | undefined,
+        collection: null as WorkflowCollection | null,
+      };
+    }
+    const col = workflowCollections.find((c) => c.id === previewTarget.collectionId);
+    if (!col) return null;
+    const { records, harness, extraDefinitions, extraMcpServers } =
+      resolveCollectionBundle(col);
+    const result = buildMultiWorkflowExportManifest(records, {
+      harness,
+      includePipelineJson,
+      includeBothCopilotAndOpenCodeMcp: includeBothMcp,
+      collectionName: col.name,
+      collectionDescription: col.description,
+      extraDefinitions,
+      extraMcpServers,
+    });
+    return {
+      title: `${col.name} (${result.summary.workflowCount} ${
+        result.summary.workflowCount === 1 ? 'Workflow' : 'Workflows'
+      })`,
+      harness,
+      result,
+      recordCount: records.length,
+      customStem: col.slug || col.name,
+      collection: col,
+    };
+  }, [
+    previewTarget,
+    mergedResult,
+    effectiveExportHarness,
+    selectedRecords.length,
+    workflowCollections,
+    workflowById,
+    definitionById,
+    mcpServerById,
+    collectionHarnessOverrides,
+    includePipelineJson,
+    includeBothMcp,
+  ]);
+
   const allSelected =
     syncedWorkflows.length > 0 && validSelectedIds.length === syncedWorkflows.length;
 
@@ -168,7 +401,7 @@ export function WorkflowsView({
 
   const handleDownloadMerged = async () => {
     if (selectedRecords.length === 0 || mergedResult.entries.length === 0) return;
-    setIsDownloading(true);
+    setDownloadingKey('selection');
     try {
       const filename = await downloadMultiWorkflowZip(
         selectedRecords.length,
@@ -182,33 +415,162 @@ export function WorkflowsView({
           : `Downloaded merged bundle ${filename} (${selectedRecords.length} workflows, ${mergedResult.summary.totalFiles} files)`,
       );
     } finally {
-      setIsDownloading(false);
+      setDownloadingKey(null);
     }
   };
 
-  const handleOpenPreview = () => {
-    if (mergedResult.entries.length === 0) return;
-    setPreviewPath(mergedResult.entries[0].path);
-    setPreviewOpen(true);
+  const handleDownloadCollection = async (col: WorkflowCollection) => {
+    const { records, harness, extraDefinitions, extraMcpServers } =
+      resolveCollectionBundle(col);
+    if (records.length === 0) {
+      onNotify(`Collection "${col.name}" has no available workflows to download.`);
+      return;
+    }
+    setDownloadingKey(col.id);
+    try {
+      const result = buildMultiWorkflowExportManifest(records, {
+        harness,
+        includePipelineJson,
+        includeBothCopilotAndOpenCodeMcp: includeBothMcp,
+        collectionName: col.name,
+        collectionDescription: col.description,
+        extraDefinitions,
+        extraMcpServers,
+      });
+      const filename = await downloadMultiWorkflowZip(
+        records.length,
+        result.entries,
+        harness,
+        result.workflows[0]?.workflowId,
+        col.slug || col.name,
+      );
+      onNotify(
+        `Downloaded ${filename} (${records.length} ${
+          records.length === 1 ? 'workflow' : 'workflows'
+        }, ${result.summary.totalFiles} files)`,
+      );
+    } finally {
+      setDownloadingKey(null);
+    }
   };
 
-  const activePreviewEntry =
-    mergedResult.entries.find((e) => e.path === previewPath) || mergedResult.entries[0];
+  const handleOpenSelectionPreview = () => {
+    if (mergedResult.entries.length === 0) return;
+    setPreviewPath(mergedResult.entries[0].path);
+    setPreviewTarget({ kind: 'selection' });
+  };
+
+  const handleOpenCollectionPreview = (col: WorkflowCollection) => {
+    const { records, harness, extraDefinitions, extraMcpServers } =
+      resolveCollectionBundle(col);
+    if (records.length === 0) return;
+    const result = buildMultiWorkflowExportManifest(records, {
+      harness,
+      includePipelineJson,
+      includeBothCopilotAndOpenCodeMcp: includeBothMcp,
+      collectionName: col.name,
+      collectionDescription: col.description,
+      extraDefinitions,
+      extraMcpServers,
+    });
+    if (result.entries.length === 0) return;
+    setPreviewPath(result.entries[0].path);
+    setPreviewTarget({ kind: 'collection', collectionId: col.id });
+  };
+
+  const handleCopyCollectionLink = async (col: WorkflowCollection) => {
+    const shareUrl = buildCollectionShareUrl(
+      window.location.origin,
+      window.location.pathname,
+      col.slug || col.id,
+    );
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      const textarea = document.createElement('textarea');
+      textarea.value = shareUrl;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      try {
+        document.execCommand('copy');
+        copied = true;
+      } finally {
+        document.body.removeChild(textarea);
+      }
+    }
+    if (copied) {
+      setCopiedCollectionId(col.id);
+      window.setTimeout(() => {
+        setCopiedCollectionId((prev) => (prev === col.id ? null : prev));
+      }, 1600);
+      onNotify(`Copied share link for "${col.name}"`);
+    } else {
+      onNotify(`Share URL: ${shareUrl}`);
+    }
+  };
+
+  const openCreateCollection = (preselectedWorkflowIds?: string[]) => {
+    if (!canContribute) {
+      onRequestSignIn?.();
+      return;
+    }
+    setCollectionModal({
+      open: true,
+      collection: null,
+      duplicateFrom: null,
+      initialWorkflowIds: preselectedWorkflowIds,
+    });
+  };
+
+  const openDuplicateCollection = (col: WorkflowCollection) => {
+    if (!canContribute) {
+      onRequestSignIn?.();
+      return;
+    }
+    setCollectionModal({
+      open: true,
+      collection: null,
+      duplicateFrom: col,
+    });
+  };
+
+  const handleConfirmDeleteCollection = async (col: WorkflowCollection) => {
+    if (!onDeleteWorkflowCollection) return;
+    setDeletingCollectionId(col.id);
+    try {
+      await onDeleteWorkflowCollection(col.id);
+    } finally {
+      setDeletingCollectionId(null);
+      setConfirmDeleteCollectionId(null);
+    }
+  };
+
+  const activePreviewEntry = activePreviewContext
+    ? activePreviewContext.result.entries.find((e) => e.path === previewPath) ||
+      activePreviewContext.result.entries[0]
+    : null;
   const harnessMeta = getHarnessPresetMeta(effectiveExportHarness);
+  const previewHarnessMeta = activePreviewContext
+    ? getHarnessPresetMeta(activePreviewContext.harness)
+    : harnessMeta;
 
   return (
     <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
         {/* Page Header */}
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex-1 min-w-[260px]">
-            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-              Workflows
-            </h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 max-w-2xl">
-              Manage workflow names and IDs, start from a template or previous workflow, or merge and download multiple workflows into one bundle.
-            </p>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+            Workflows
+          </h1>
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
@@ -235,7 +597,292 @@ export function WorkflowsView({
           </div>
         </div>
 
-        {/* Section 1: Current Draft & Shared Workflows + Multi-Workflow Merged Download */}
+        {/* Section 1: Persistent Workflow Collections */}
+        <section
+          aria-labelledby="workflow-collections-heading"
+          data-testid="workflow-collections-section"
+          className="space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Layers
+                className="w-4 h-4 text-slate-500 dark:text-slate-400"
+                aria-hidden="true"
+              />
+              <h2
+                id="workflow-collections-heading"
+                className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100"
+              >
+                Workflow Collections ({workflowCollections.length})
+              </h2>
+            </div>
+
+            {onSaveWorkflowCollection && (
+              <button
+                type="button"
+                data-testid="new-collection-btn"
+                onClick={() => openCreateCollection(validSelectedIds)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                  canContribute
+                    ? 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                    : 'text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+                title={
+                  canContribute
+                    ? 'Create a shared workflow collection for one-click merged download'
+                    : 'Sign in with Google to create a shared workflow collection'
+                }
+              >
+                {canContribute ? (
+                  <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                ) : (
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                )}
+                {canContribute ? 'New Collection' : 'Sign in to Create'}
+              </button>
+            )}
+          </div>
+
+          {workflowCollections.length === 0 ? (
+            <div
+              data-testid="workflow-collections-empty"
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-4 flex flex-wrap items-center justify-between gap-3"
+            >
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                No saved collections yet. Group workflows so your team can download them together.
+              </p>
+            </div>
+          ) : (
+            <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden divide-y divide-slate-100 dark:divide-slate-800">
+              {workflowCollections.map((col) => {
+                const {
+                  records,
+                  missingCount,
+                  extraDefinitions,
+                  extraMcpServers,
+                  harness,
+                } = resolveCollectionBundle(col);
+                const canEditThis = canEditCollection ? canEditCollection(col.id) : false;
+                const canDeleteThis = canDeleteCollection
+                  ? canDeleteCollection(col.id)
+                  : false;
+                const isBusy = downloadingKey === col.id;
+                const isConfirmingDelete = confirmDeleteCollectionId === col.id;
+                const isDeletingThis = deletingCollectionId === col.id;
+                const isHighlighted = highlightedCollectionId === col.id;
+
+                return (
+                  <div
+                    key={col.id}
+                    data-testid={`collection-row-${col.slug}`}
+                    className={`px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 transition-colors ${
+                      isHighlighted
+                        ? 'bg-blue-50/40 dark:bg-blue-950/25'
+                        : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
+                    }`}
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {col.name}
+                        </span>
+                        <code className="font-mono text-[11.5px] text-slate-500 dark:text-slate-400">
+                          {col.slug}
+                        </code>
+                      </div>
+
+                      {col.description && (
+                        <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                          {col.description}
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                        <span>
+                          {records.length}{' '}
+                          {records.length === 1 ? 'workflow' : 'workflows'}
+                        </span>
+                        {extraMcpServers.length > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>+{extraMcpServers.length} MCP</span>
+                          </>
+                        )}
+                        {extraDefinitions.length > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              +{extraDefinitions.length}{' '}
+                              {extraDefinitions.length === 1 ? 'skill' : 'skills'}
+                            </span>
+                          </>
+                        )}
+                        {records.length > 0 && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="truncate max-w-md font-sans text-slate-600 dark:text-slate-300">
+                              {records
+                                .map((r) => r.state.workflow.title || r.state.workflow.slug)
+                                .join(', ')}
+                            </span>
+                          </>
+                        )}
+                        {missingCount > 0 && (
+                          <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-sans">
+                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                            {missingCount} unavailable
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                      {isConfirmingDelete ? (
+                        <div
+                          data-testid={`collection-delete-confirm-${col.slug}`}
+                          className="flex items-center gap-2 pl-2"
+                        >
+                          <span className="text-xs font-medium text-red-700 dark:text-red-400 whitespace-nowrap">
+                            Delete collection?
+                          </span>
+                          <button
+                            type="button"
+                            data-testid={`collection-delete-confirm-yes-${col.slug}`}
+                            disabled={isDeletingThis}
+                            onClick={() => void handleConfirmDeleteCollection(col)}
+                            className="px-2.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {isDeletingThis ? 'Deleting...' : 'Delete'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeletingThis}
+                            onClick={() => setConfirmDeleteCollectionId(null)}
+                            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
+                        <>
+                          <select
+                            aria-label={`Export layout for ${col.name}`}
+                            data-testid={`collection-harness-${col.slug}`}
+                            value={harness}
+                            onChange={(e) =>
+                              setCollectionHarnessOverrides((prev) => ({
+                                ...prev,
+                                [col.id]: e.target.value as ExportHarnessPreset,
+                              }))
+                            }
+                            className="px-2 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600"
+                          >
+                            {HARNESS_PRESETS.map((preset) => (
+                              <option key={preset.id} value={preset.id}>
+                                {preset.shortLabel}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            data-testid={`collection-preview-${col.slug}`}
+                            disabled={records.length === 0}
+                            onClick={() => handleOpenCollectionPreview(col)}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
+                          >
+                            <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                            Preview
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid={`collection-download-${col.slug}`}
+                            disabled={records.length === 0 || isBusy}
+                            onClick={() => void handleDownloadCollection(col)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
+                          >
+                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                            {isBusy ? 'Packaging...' : 'Download .zip'}
+                          </button>
+
+                          <button
+                            type="button"
+                            data-testid={`collection-share-${col.slug}`}
+                            onClick={() => void handleCopyCollectionLink(col)}
+                            aria-label={`Copy share link for ${col.name}`}
+                            title="Copy direct share link"
+                            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
+                          >
+                            {copiedCollectionId === col.id ? (
+                              <Check
+                                className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"
+                                aria-hidden="true"
+                              />
+                            ) : (
+                              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            )}
+                          </button>
+
+                          {onSaveWorkflowCollection && (
+                            <button
+                              type="button"
+                              data-testid={`collection-duplicate-${col.slug}`}
+                              onClick={() => openDuplicateCollection(col)}
+                              aria-label={`Duplicate collection ${col.name}`}
+                              title={
+                                canContribute
+                                  ? 'Duplicate collection to create your own variant'
+                                  : 'Sign in with Google to duplicate this collection'
+                              }
+                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+
+                          {canEditThis && onSaveWorkflowCollection && (
+                            <button
+                              type="button"
+                              data-testid={`collection-edit-${col.slug}`}
+                              onClick={() =>
+                                setCollectionModal({
+                                  open: true,
+                                  collection: col,
+                                  duplicateFrom: null,
+                                })
+                              }
+                              aria-label={`Edit collection ${col.name}`}
+                              title="Edit collection"
+                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
+                            >
+                              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+
+                          {canDeleteThis && onDeleteWorkflowCollection && (
+                            <button
+                              type="button"
+                              data-testid={`collection-delete-${col.slug}`}
+                              onClick={() => setConfirmDeleteCollectionId(col.id)}
+                              aria-label={`Delete collection ${col.name}`}
+                              title="Delete collection"
+                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {/* Section 2: Current Draft & Shared Workflows + Multi-Workflow Merged Download */}
         <section aria-labelledby="saved-workflows-heading" className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2
@@ -244,33 +891,7 @@ export function WorkflowsView({
             >
               Current Draft &amp; Shared Workflows ({syncedWorkflows.length})
             </h2>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              Your local workspace holds the active workflow; sign in to publish workflows to the shared database.
-            </span>
           </div>
-
-          {!canContribute && (
-            <div
-              data-testid="workflows-public-readonly-banner"
-              className="px-4 py-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs text-slate-600 dark:text-slate-300 flex flex-wrap items-center justify-between gap-3"
-            >
-              <div className="flex items-center gap-2 min-w-0">
-                <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                <span>
-                  Anyone can open, edit locally, or merge-download shared workflows. Sign in with Google to save workflows to the shared database.
-                </span>
-              </div>
-              {onRequestSignIn && (
-                <button
-                  type="button"
-                  onClick={onRequestSignIn}
-                  className="px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap shrink-0"
-                >
-                  Sign in with Google
-                </button>
-              )}
-            </div>
-          )}
 
           <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
             {/* Multi-select & Merged Download Toolbar */}
@@ -310,11 +931,33 @@ export function WorkflowsView({
                   ))}
                 </select>
 
+                {onSaveWorkflowCollection && (
+                  <button
+                    type="button"
+                    data-testid="save-as-collection-btn"
+                    disabled={selectedRecords.length === 0}
+                    onClick={() => openCreateCollection(validSelectedIds)}
+                    title={
+                      canContribute
+                        ? 'Save selected workflows as a reusable collection'
+                        : 'Sign in with Google to save a workflow collection'
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
+                  >
+                    {canContribute ? (
+                      <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
+                    ) : (
+                      <Lock className="w-3 h-3" aria-hidden="true" />
+                    )}
+                    Save as Collection
+                  </button>
+                )}
+
                 <button
                   type="button"
                   data-testid="preview-merged-workflows-btn"
                   disabled={selectedRecords.length === 0}
-                  onClick={handleOpenPreview}
+                  onClick={handleOpenSelectionPreview}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
                 >
                   <Eye className="w-3.5 h-3.5" aria-hidden="true" />
@@ -324,8 +967,8 @@ export function WorkflowsView({
                 <button
                   type="button"
                   data-testid="download-merged-workflows-btn"
-                  disabled={selectedRecords.length === 0 || isDownloading}
-                  onClick={handleDownloadMerged}
+                  disabled={selectedRecords.length === 0 || downloadingKey === 'selection'}
+                  onClick={() => void handleDownloadMerged()}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
                 >
                   <Download className="w-3.5 h-3.5" aria-hidden="true" />
@@ -367,7 +1010,9 @@ export function WorkflowsView({
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>
                       {mergedResult.harnessMismatches.length} selected{' '}
-                      {mergedResult.harnessMismatches.length === 1 ? 'workflow targets' : 'workflows target'}{' '}
+                      {mergedResult.harnessMismatches.length === 1
+                        ? 'workflow targets'
+                        : 'workflows target'}{' '}
                       a different harness than {harnessMeta.shortLabel}
                     </span>
                   </div>
@@ -381,7 +1026,9 @@ export function WorkflowsView({
                 const isActive = rec.id === workspace.activeWorkflowId;
                 const isSelected = validSelectedIds.includes(rec.id);
                 const isEditing = editingId === rec.id;
-                const wfSlug = slugify(rec.state.workflow.slug || rec.state.workflow.title || rec.id);
+                const wfSlug = slugify(
+                  rec.state.workflow.slug || rec.state.workflow.title || rec.id,
+                );
                 const wfHarness = rec.state.workflow.targetHarness || 'opencode';
                 const mcpCount = (rec.state.workflow.mcpServerIds || []).length;
                 const published = isWorkflowPublished ? isWorkflowPublished(rec.id) : false;
@@ -520,93 +1167,125 @@ export function WorkflowsView({
 
                     {!isEditing && (
                       <div className="flex flex-wrap items-center gap-1.5 pl-7 md:pl-0 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => onSwitchWorkflow(rec.id)}
-                          className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
-                        >
-                          {isActive ? 'Open Editor' : 'Open'}
-                        </button>
-                        {isActive && onPublishWorkflow && (
-                          <button
-                            type="button"
-                            data-testid={`workflow-publish-${wfSlug}`}
-                            onClick={() => {
-                              if (!canContribute) {
-                                onRequestSignIn?.();
-                              } else {
-                                void onPublishWorkflow(rec.id);
-                              }
-                            }}
-                            title={
-                              !canContribute
-                                ? 'Sign in with Google to save this workflow to the shared database'
-                                : published && canEditWorkflow && canEditWorkflow(rec.id)
-                                  ? 'Update published workflow in shared database'
-                                  : 'Save workflow to shared database'
-                            }
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
-                              canContribute
-                                ? 'text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 hover:bg-blue-100/70 dark:hover:bg-blue-950'
-                                : 'text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-                            }`}
+                        {confirmDeleteWorkflowId === rec.id ? (
+                          <div
+                            data-testid={`workflow-delete-confirm-${wfSlug}`}
+                            className="flex items-center gap-2 pl-2"
                           >
-                            {canContribute ? (
-                              <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
-                            ) : (
-                              <Lock className="w-3 h-3" aria-hidden="true" />
+                            <span className="text-xs font-medium text-red-700 dark:text-red-400 whitespace-nowrap">
+                              Delete workflow?
+                            </span>
+                            <button
+                              type="button"
+                              data-testid={`workflow-delete-confirm-yes-${wfSlug}`}
+                              onClick={() => {
+                                setConfirmDeleteWorkflowId(null);
+                                onDeleteWorkflow(rec.id);
+                              }}
+                              className="px-2.5 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md transition-colors whitespace-nowrap"
+                            >
+                              Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteWorkflowId(null)}
+                              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onSwitchWorkflow(rec.id)}
+                              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+                            >
+                              {isActive ? 'Open Editor' : 'Open'}
+                            </button>
+                            {isActive && onPublishWorkflow && (
+                              <button
+                                type="button"
+                                data-testid={`workflow-publish-${wfSlug}`}
+                                onClick={() => {
+                                  if (!canContribute) {
+                                    onRequestSignIn?.();
+                                  } else {
+                                    void onPublishWorkflow(rec.id);
+                                  }
+                                }}
+                                title={
+                                  !canContribute
+                                    ? 'Sign in with Google to save this workflow to the shared database'
+                                    : published && canEditWorkflow && canEditWorkflow(rec.id)
+                                      ? 'Update published workflow in shared database'
+                                      : 'Save workflow to shared database'
+                                }
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors whitespace-nowrap ${
+                                  canContribute
+                                    ? 'text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/50 border-blue-200 dark:border-blue-800 hover:bg-blue-100/70 dark:hover:bg-blue-950'
+                                    : 'text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                                }`}
+                              >
+                                {canContribute ? (
+                                  <CloudUpload className="w-3.5 h-3.5" aria-hidden="true" />
+                                ) : (
+                                  <Lock className="w-3 h-3" aria-hidden="true" />
+                                )}
+                                {!canContribute
+                                  ? 'Sign in to Save'
+                                  : published && canEditWorkflow && canEditWorkflow(rec.id)
+                                    ? 'Update in DB'
+                                    : 'Save to DB'}
+                              </button>
                             )}
-                            {!canContribute
-                              ? 'Sign in to Save'
-                              : published && canEditWorkflow && canEditWorkflow(rec.id)
-                                ? 'Update in DB'
-                                : 'Save to DB'}
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          data-testid={`workflow-use-as-base-${wfSlug}`}
-                          onClick={() =>
-                            onOpenNewWorkflow({
-                              initialSourceWorkflowId: rec.id,
-                              initialHarness: wfHarness,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
-                        >
-                          <Plus className="w-3 h-3" aria-hidden="true" />
-                          New from This
-                        </button>
-                        {canRenameThis && (
-                          <button
-                            type="button"
-                            onClick={() => beginEditIdentity(rec)}
-                            aria-label={`Edit name and ID for ${rec.state.workflow.title}`}
-                            title="Edit name & workflow ID"
-                            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-                          >
-                            <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => onDuplicateWorkflow(rec.id)}
-                          aria-label={`Duplicate ${rec.state.workflow.title}`}
-                          title="Load copy into local workspace"
-                          className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-                        >
-                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
-                        </button>
-                        {canDeleteThis && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteWorkflow(rec.id)}
-                            aria-label={`Delete ${rec.state.workflow.title}`}
-                            title="Delete published workflow from shared database"
-                            className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
+                            <button
+                              type="button"
+                              data-testid={`workflow-use-as-base-${wfSlug}`}
+                              onClick={() =>
+                                onOpenNewWorkflow({
+                                  initialSourceWorkflowId: rec.id,
+                                  initialHarness: wfHarness,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+                            >
+                              <Plus className="w-3 h-3" aria-hidden="true" />
+                              New from This
+                            </button>
+                            {canRenameThis && (
+                              <button
+                                type="button"
+                                onClick={() => beginEditIdentity(rec)}
+                                aria-label={`Edit name and ID for ${rec.state.workflow.title}`}
+                                title="Edit name & workflow ID"
+                                className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onDuplicateWorkflow(rec.id)}
+                              aria-label={`Duplicate ${rec.state.workflow.title}`}
+                              title="Load copy into local workspace"
+                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
+                            >
+                              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                            {canDeleteThis && (
+                              <button
+                                type="button"
+                                data-testid={`workflow-delete-${wfSlug}`}
+                                onClick={() => setConfirmDeleteWorkflowId(rec.id)}
+                                aria-label={`Delete ${rec.state.workflow.title}`}
+                                title="Delete published workflow from shared database"
+                                className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </>
                         )}
                       </div>
                     )}
@@ -617,20 +1296,18 @@ export function WorkflowsView({
           </div>
         </section>
 
-        {/* Section 2: Create New Workflow from Template or Blank */}
-        <section aria-labelledby="workflow-templates-heading" className="space-y-4 pt-2 border-t border-slate-200 dark:border-slate-800">
+        {/* Section 3: Create New Workflow from Template or Blank */}
+        <section
+          aria-labelledby="workflow-templates-heading"
+          className="space-y-4 pt-2 border-t border-slate-200 dark:border-slate-800"
+        >
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <h2
-                id="workflow-templates-heading"
-                className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100"
-              >
-                Create from Template
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Start a new workflow pre-wired with {getWorkflowHarnessLabel(templateHarness)}-conforming agents and skills.
-              </p>
-            </div>
+            <h2
+              id="workflow-templates-heading"
+              className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100"
+            >
+              Create from Template
+            </h2>
 
             <div
               role="radiogroup"
@@ -681,11 +1358,11 @@ export function WorkflowsView({
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-mono text-slate-400 dark:text-slate-500 truncate">
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 space-y-3">
+                    <p className="text-[11px] font-mono leading-relaxed text-slate-500 dark:text-slate-400">
                       {sample.stations.map((s) => s.label).join(' → ')}
-                    </span>
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    </p>
+                    <div className="flex items-center justify-end gap-2">
                       <button
                         type="button"
                         onClick={() =>
@@ -715,14 +1392,9 @@ export function WorkflowsView({
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 flex items-center justify-between gap-4">
-              <div className="space-y-1">
-                <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Start Blank Workflow
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Create an empty workflow with a custom name and ID while keeping your shared markdown library intact.
-                </p>
-              </div>
+              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Start Blank Workflow
+              </h3>
               <button
                 type="button"
                 onClick={() =>
@@ -744,7 +1416,11 @@ export function WorkflowsView({
                   Import Bundle, Folder, or JSON
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Import an exported <code className="font-mono text-[11px]">.zip</code>, existing <code className="font-mono text-[11px]">.opencode</code>/<code className="font-mono text-[11px]">.claude</code>/<code className="font-mono text-[11px]">.github</code> folder, <code className="font-mono text-[11px]">WORKFLOW.md</code>, or workspace backup.
+                  Import <code className="font-mono text-[11px]">.zip</code>,{' '}
+                  <code className="font-mono text-[11px]">.opencode</code>/
+                  <code className="font-mono text-[11px]">.claude</code>/
+                  <code className="font-mono text-[11px]">.github</code> folder,{' '}
+                  <code className="font-mono text-[11px]">WORKFLOW.md</code>, or JSON.
                 </p>
               </div>
               <button
@@ -760,15 +1436,30 @@ export function WorkflowsView({
         </section>
       </div>
 
+      {/* Create / Edit / Duplicate Workflow Collection Modal */}
+      {collectionModal.open && onSaveWorkflowCollection && (
+        <WorkflowCollectionModal
+          initialCollection={collectionModal.collection}
+          duplicateFrom={collectionModal.duplicateFrom}
+          initialWorkflowIds={collectionModal.initialWorkflowIds}
+          workflows={syncedWorkflows}
+          availableSkills={availableSkills}
+          availableMcpServers={availableMcpServers}
+          isWorkflowPublished={isWorkflowPublished}
+          onSave={onSaveWorkflowCollection}
+          onClose={() => setCollectionModal({ open: false })}
+        />
+      )}
+
       {/* Merged Multi-Workflow Bundle Preview Modal */}
-      {previewOpen && (
+      {activePreviewContext && (
         <div
           role="dialog"
           aria-modal="true"
           aria-labelledby="merged-export-preview-title"
           data-testid="merged-export-preview-modal"
           className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-6"
-          onClick={() => setPreviewOpen(false)}
+          onClick={() => setPreviewTarget(null)}
         >
           <div
             className="w-full max-w-4xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-lg shadow-xl flex flex-col h-[90dvh] sm:h-[82dvh]"
@@ -780,27 +1471,81 @@ export function WorkflowsView({
                   id="merged-export-preview-title"
                   className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
                 >
-                  Merged Workflow Bundle Preview ({mergedResult.summary.workflowCount}{' '}
-                  {mergedResult.summary.workflowCount === 1 ? 'Workflow' : 'Workflows'})
+                  {activePreviewContext.title}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-mono tabular-nums mt-0.5">
-                  {mergedResult.summary.totalFiles} files ·{' '}
-                  {formatBytes(mergedResult.summary.totalBytes)} · {harnessMeta.label}
+                  {activePreviewContext.result.summary.totalFiles} files ·{' '}
+                  {formatBytes(activePreviewContext.result.summary.totalBytes)} ·{' '}
+                  {previewHarnessMeta.label}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setPreviewOpen(false)}
-                aria-label="Close merged bundle preview"
-                className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded"
-              >
-                <X className="w-4 h-4" aria-hidden="true" />
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {activePreviewContext.collection && (
+                  <button
+                    type="button"
+                    data-testid="preview-copy-link-btn"
+                    onClick={() =>
+                      void handleCopyCollectionLink(activePreviewContext.collection!)
+                    }
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+                  >
+                    {copiedCollectionId === activePreviewContext.collection.id ? (
+                      <>
+                        <Check
+                          className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400"
+                          aria-hidden="true"
+                        />
+                        Copied
+                      </>
+                    ) : (
+                      <>
+                        <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        Copy Link
+                      </>
+                    )}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPreviewTarget(null)}
+                  aria-label="Close merged bundle preview"
+                  className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded"
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
 
             {/* Export Options Strip */}
             <div className="px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-3 shrink-0 text-xs">
               <div className="flex flex-wrap items-center gap-4">
+                <label className="inline-flex items-center gap-2 text-slate-700 dark:text-slate-300">
+                  <span className="font-medium">Layout</span>
+                  <select
+                    data-testid="collection-preview-harness-select"
+                    aria-label="Preview export layout"
+                    value={activePreviewContext.harness}
+                    onChange={(e) => {
+                      const nextHarness = e.target.value as ExportHarnessPreset;
+                      if (activePreviewContext.collection) {
+                        setCollectionHarnessOverrides((prev) => ({
+                          ...prev,
+                          [activePreviewContext.collection!.id]: nextHarness,
+                        }));
+                      } else {
+                        setCustomExportHarness(nextHarness);
+                      }
+                    }}
+                    className="px-2 py-1 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200 focus:outline-none focus:border-blue-600"
+                  >
+                    {HARNESS_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
                 <label className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -808,7 +1553,7 @@ export function WorkflowsView({
                     onChange={(e) => setIncludePipelineJson(e.target.checked)}
                     className="rounded border-slate-300 dark:border-slate-600 text-blue-600"
                   />
-                  Include {selectedRecords.length > 1 ? 'pipelines.json' : 'pipeline.json'}
+                  Include {activePreviewContext.recordCount > 1 ? 'pipelines.json' : 'pipeline.json'}
                 </label>
                 <label className="inline-flex items-center gap-1.5 text-slate-700 dark:text-slate-300 cursor-pointer">
                   <input
@@ -817,13 +1562,42 @@ export function WorkflowsView({
                     onChange={(e) => setIncludeBothMcp(e.target.checked)}
                     className="rounded border-slate-300 dark:border-slate-600 text-blue-600"
                   />
-                  Include both OpenCode &amp; Copilot MCP configs
+                  Both MCP configs
                 </label>
               </div>
               <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                {harnessMeta.layoutHint}
+                {previewHarnessMeta.layoutHint}
               </span>
             </div>
+
+            {/* Harness / MCP Compatibility Warnings */}
+            {(activePreviewContext.result.harnessMismatches.length > 0 ||
+              activePreviewContext.result.mcpHarnessWarnings.length > 0) && (
+              <div
+                data-testid="preview-harness-warning"
+                className="px-5 py-2 border-b border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-amber-800 dark:text-amber-300 shrink-0"
+              >
+                {activePreviewContext.result.harnessMismatches.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    {activePreviewContext.result.harnessMismatches.length}{' '}
+                    {activePreviewContext.result.harnessMismatches.length === 1
+                      ? 'workflow targets'
+                      : 'workflows target'}{' '}
+                    a different harness than {previewHarnessMeta.shortLabel}
+                  </span>
+                )}
+                {activePreviewContext.result.mcpHarnessWarnings.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    MCP missing {previewHarnessMeta.shortLabel} config:{' '}
+                    {activePreviewContext.result.mcpHarnessWarnings
+                      .map((w) => w.name)
+                      .join(', ')}
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* File Tree & Content Viewer */}
             <div className="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-[260px_minmax(0,1fr)] overflow-hidden">
@@ -831,7 +1605,7 @@ export function WorkflowsView({
                 data-testid="merged-export-file-list"
                 className="border-b md:border-b-0 md:border-r border-slate-200 dark:border-slate-800 overflow-y-auto bg-slate-50/50 dark:bg-slate-950/30 p-2 space-y-0.5 max-h-44 md:max-h-none"
               >
-                {mergedResult.entries.map((entry) => {
+                {activePreviewContext.result.entries.map((entry) => {
                   const selected = entry.path === activePreviewEntry?.path;
                   return (
                     <button
@@ -885,7 +1659,7 @@ export function WorkflowsView({
             <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex items-center justify-end gap-2 shrink-0 rounded-b-lg">
               <button
                 type="button"
-                onClick={() => setPreviewOpen(false)}
+                onClick={() => setPreviewTarget(null)}
                 className="px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md"
               >
                 Close
@@ -893,12 +1667,18 @@ export function WorkflowsView({
               <button
                 type="button"
                 data-testid="merged-preview-download-btn"
-                disabled={isDownloading}
-                onClick={handleDownloadMerged}
+                disabled={downloadingKey !== null}
+                onClick={() => {
+                  if (activePreviewContext.collection) {
+                    void handleDownloadCollection(activePreviewContext.collection);
+                  } else {
+                    void handleDownloadMerged();
+                  }
+                }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                Download Merged .zip
+                {activePreviewContext.collection ? 'Download Collection .zip' : 'Download Merged .zip'}
               </button>
             </div>
           </div>

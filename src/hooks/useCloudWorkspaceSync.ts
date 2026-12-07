@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isQuotaExceededError } from '../firebase';
 import { useAuth } from '../state/AuthContext';
-import type { MarkdownDefinition, McpServerConfig } from '../types/pipeline';
+import type {
+  MarkdownDefinition,
+  McpServerConfig,
+  WorkflowCollection,
+} from '../types/pipeline';
 import {
   deleteDefinitionFromCatalog,
   deleteMcpServerFromCatalog,
+  deleteWorkflowCollectionFromCatalog,
   deleteWorkflowFromCatalog,
   loadPublicCatalogFromFirestore,
   saveDefinitionsBatchToCatalog,
   saveDefinitionToCatalog,
   saveMcpServerToCatalog,
+  saveWorkflowCollectionToCatalog,
   saveWorkflowToCatalog,
   type PublicCatalogData,
 } from '../utils/firestoreWorkspaceService';
@@ -26,6 +32,7 @@ export interface CatalogOwnershipMaps {
   definitions: Record<string, string>;
   mcpServers: Record<string, string>;
   workflows: Record<string, string>;
+  collections: Record<string, string>;
 }
 
 export interface PublicCatalogSyncState {
@@ -35,12 +42,15 @@ export interface PublicCatalogSyncState {
   canContribute: boolean;
   catalogOwners: CatalogOwnershipMaps;
   remoteWorkflows: SavedWorkflowRecord[];
+  workflowCollections: WorkflowCollection[];
   canEditDefinition: (defId: string) => boolean;
   canDeleteDefinition: (defId: string) => boolean;
   canEditMcpServer: (serverId: string) => boolean;
   canDeleteMcpServer: (serverId: string) => boolean;
   canEditWorkflow: (workflowId: string) => boolean;
   canDeleteWorkflow: (workflowId: string) => boolean;
+  canEditCollection: (collectionId: string) => boolean;
+  canDeleteCollection: (collectionId: string) => boolean;
   isWorkflowPublished: (workflowId: string) => boolean;
   reloadCatalog: () => Promise<void>;
   persistDefinition: (def: MarkdownDefinition) => Promise<boolean>;
@@ -50,6 +60,8 @@ export interface PublicCatalogSyncState {
   removeMcpServer: (serverId: string) => Promise<boolean>;
   persistWorkflow: (record: SavedWorkflowRecord) => Promise<boolean>;
   removeWorkflow: (workflowId: string) => Promise<boolean>;
+  persistWorkflowCollection: (collectionItem: WorkflowCollection) => Promise<boolean>;
+  removeWorkflowCollection: (collectionId: string) => Promise<boolean>;
 }
 
 function extractReadableError(error: unknown): string {
@@ -78,10 +90,12 @@ export function useCloudWorkspaceSync(params: {
   const [cloudError, setCloudError] = useState<string | null>(null);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [remoteWorkflows, setRemoteWorkflows] = useState<SavedWorkflowRecord[]>([]);
+  const [workflowCollections, setWorkflowCollections] = useState<WorkflowCollection[]>([]);
   const [catalogOwners, setCatalogOwners] = useState<CatalogOwnershipMaps>({
     definitions: {},
     mcpServers: {},
     workflows: {},
+    collections: {},
   });
 
   const onCatalogLoadedRef = useRef(onCatalogLoaded);
@@ -116,14 +130,16 @@ export function useCloudWorkspaceSync(params: {
           definitions: data.ownerByDefId,
           mcpServers: data.ownerByMcpId,
           workflows: data.ownerByWorkflowId,
+          collections: data.ownerByCollectionId,
         });
         setRemoteWorkflows(data.workflows);
+        setWorkflowCollections(data.workflowCollections);
         onCatalogLoadedRef.current(data);
         setCloudSyncStatus('ready');
         setLastSyncedAt(new Date().toISOString());
         if (announce) {
           onNotifyRef.current(
-            `Refreshed shared catalog (${data.remoteCounts.workflows} shared workflows, ${data.remoteCounts.definitions} uploaded definitions)`,
+            `Refreshed catalog (${data.remoteCounts.collections} collections, ${data.remoteCounts.workflows} workflows, ${data.remoteCounts.definitions} definitions)`,
           );
         }
       } catch (error) {
@@ -191,6 +207,23 @@ export function useCloudWorkspaceSync(params: {
       return catalogOwners.workflows[workflowId] === uid;
     },
     [canContribute, uid, catalogOwners.workflows],
+  );
+
+  const canEditCollection = useCallback(
+    (collectionId: string) => {
+      if (!canContribute || !uid) return false;
+      const owner = catalogOwners.collections[collectionId];
+      return !owner || owner === uid;
+    },
+    [canContribute, uid, catalogOwners.collections],
+  );
+
+  const canDeleteCollection = useCallback(
+    (collectionId: string) => {
+      if (!canContribute || !uid) return false;
+      return catalogOwners.collections[collectionId] === uid;
+    },
+    [canContribute, uid, catalogOwners.collections],
   );
 
   const isWorkflowPublished = useCallback(
@@ -431,6 +464,79 @@ export function useCloudWorkspaceSync(params: {
     [canContribute, uid, handleError],
   );
 
+  const persistWorkflowCollection = useCallback(
+    async (collectionItem: WorkflowCollection): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to save workflow collections.');
+        return false;
+      }
+      const existingOwner = ownersRef.current.collections[collectionItem.id];
+      if (existingOwner && existingOwner !== uid) {
+        onNotifyRef.current('Only the original creator can update this collection.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        const savedId = await saveWorkflowCollectionToCatalog(
+          uid,
+          collectionItem,
+          Boolean(existingOwner),
+        );
+        setCatalogOwners((prev) => ({
+          ...prev,
+          collections: { ...prev.collections, [savedId]: uid },
+        }));
+        setWorkflowCollections((prev) => {
+          const nextItem: WorkflowCollection = { ...collectionItem, id: savedId };
+          const exists = prev.some((c) => c.id === savedId);
+          return exists
+            ? prev.map((c) => (c.id === savedId ? nextItem : c))
+            : [nextItem, ...prev];
+        });
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const removeWorkflowCollection = useCallback(
+    async (collectionId: string): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to delete workflow collections.');
+        return false;
+      }
+      const owner = ownersRef.current.collections[collectionId];
+      if (!owner || owner !== uid) {
+        onNotifyRef.current('Only the original creator can delete this collection.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        await deleteWorkflowCollectionFromCatalog(collectionId);
+        setCatalogOwners((prev) => {
+          const nextCols = { ...prev.collections };
+          delete nextCols[collectionId];
+          return { ...prev, collections: nextCols };
+        });
+        setWorkflowCollections((prev) => prev.filter((c) => c.id !== collectionId));
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
   return {
     cloudSyncStatus,
     cloudError,
@@ -438,12 +544,15 @@ export function useCloudWorkspaceSync(params: {
     canContribute,
     catalogOwners,
     remoteWorkflows,
+    workflowCollections,
     canEditDefinition,
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
     canEditWorkflow,
     canDeleteWorkflow,
+    canEditCollection,
+    canDeleteCollection,
     isWorkflowPublished,
     reloadCatalog,
     persistDefinition,
@@ -453,5 +562,7 @@ export function useCloudWorkspaceSync(params: {
     removeMcpServer,
     persistWorkflow,
     removeWorkflow,
+    persistWorkflowCollection,
+    removeWorkflowCollection,
   };
 }

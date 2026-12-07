@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useState } from 'react';
 import { AppModals } from './components/AppModals';
 import { EditorWorkspace } from './components/EditorWorkspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -7,6 +8,10 @@ import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
 import { WorkflowsView } from './components/WorkflowsView';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { useWorkspace, WorkspaceProvider } from './state/WorkspaceContext';
+import {
+  readCollectionQueryParam,
+  stripCollectionQueryParam,
+} from './utils/collectionLink';
 
 function AppShell() {
   const {
@@ -36,17 +41,43 @@ function AppShell() {
     cloudError,
     lastSyncedAt,
     canContribute,
+    workflowCollections,
     canEditDefinition,
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
     canEditWorkflow,
     canDeleteWorkflow,
+    canEditCollection,
+    canDeleteCollection,
     isWorkflowPublished,
     handlePublishWorkflow,
+    handleSaveWorkflowCollection,
+    handleDeleteWorkflowCollection,
     handleReloadCatalog,
   } = useWorkspace();
   const { signInWithGoogle } = useAuth();
+
+  const [pendingCollectionParam, setPendingCollectionParam] = useState<string | null>(() =>
+    readCollectionQueryParam(window.location.search),
+  );
+
+  // If the visitor arrived via ?collection=<slug>, jump directly to the Workflows view
+  useEffect(() => {
+    if (pendingCollectionParam) {
+      dispatchUi({ type: 'SET_VIEW', view: 'workflows' });
+    }
+  }, [pendingCollectionParam, dispatchUi]);
+
+  const handleClearCollectionParam = useCallback(() => {
+    setPendingCollectionParam(null);
+    const cleaned = stripCollectionQueryParam(
+      window.location.pathname,
+      window.location.search,
+      window.location.hash,
+    );
+    window.history.replaceState(null, '', cleaned);
+  }, []);
 
   return (
     <div className="h-[100dvh] w-full overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -125,11 +156,19 @@ function AppShell() {
           workspace={workspace}
           activeState={state}
           activeHarness={activeWorkflowHarness}
+          workflowCollections={workflowCollections}
+          cloudSyncStatus={cloudSyncStatus}
+          pendingCollectionParam={pendingCollectionParam}
+          onClearCollectionParam={handleClearCollectionParam}
           canContribute={canContribute}
           canEditWorkflow={canEditWorkflow}
           canDeleteWorkflow={canDeleteWorkflow}
+          canEditCollection={canEditCollection}
+          canDeleteCollection={canDeleteCollection}
           isWorkflowPublished={isWorkflowPublished}
           onPublishWorkflow={handlePublishWorkflow}
+          onSaveWorkflowCollection={handleSaveWorkflowCollection}
+          onDeleteWorkflowCollection={handleDeleteWorkflowCollection}
           onRequestSignIn={() => void signInWithGoogle()}
           onSwitchWorkflow={(workflowId) => {
             handleSwitchWorkflow(workflowId);

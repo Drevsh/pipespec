@@ -35,9 +35,9 @@ const NAV_ITEMS: {
   Icon: typeof Workflow;
 }[] = [
   { id: 'editor', label: 'Editor', mobileLabel: 'Editor', Icon: Workflow },
-  { id: 'markdown', label: 'Workflow.md', mobileLabel: 'Markdown', Icon: FileCode2 },
+  { id: 'markdown', label: 'Workflow.md', mobileLabel: 'Workflow.md', Icon: FileCode2 },
   { id: 'library', label: 'Library', mobileLabel: 'Library', Icon: FolderKanban },
-  { id: 'workflows', label: 'Workflow', mobileLabel: 'Workflow', Icon: LayoutTemplate },
+  { id: 'workflows', label: 'Workflows', mobileLabel: 'Workflows', Icon: LayoutTemplate },
 ];
 
 export function TopBar({

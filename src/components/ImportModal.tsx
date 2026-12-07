@@ -166,11 +166,8 @@ export function ImportModal({
               Import Pipeline, Bundle, or Harness Folder
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Load exported <code className="font-mono text-[11px]">.zip</code> bundles,{' '}
-              <code className="font-mono text-[11px]">.opencode</code> /{' '}
-              <code className="font-mono text-[11px]">.claude</code> /{' '}
-              <code className="font-mono text-[11px]">.github</code> folders,{' '}
-              <code className="font-mono text-[11px]">WORKFLOW.md</code>, or JSON backups.
+              <code className="font-mono text-[11px]">.zip</code>, harness folders,{' '}
+              <code className="font-mono text-[11px]">WORKFLOW.md</code>, or JSON
             </p>
           </div>
           <button
@@ -255,11 +252,8 @@ export function ImportModal({
               />
               <p className="text-xs sm:text-sm font-medium text-slate-800 dark:text-slate-200">
                 {isParsing
-                  ? 'Inspecting files in browser...'
+                  ? 'Inspecting files...'
                   : 'Drop a .zip archive, pipeline.json, WORKFLOW.md, or .md files here'}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                Everything is parsed locally in your browser — nothing is uploaded to a server.
               </p>
 
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -333,10 +327,7 @@ export function ImportModal({
                 placeholder={`---\nname: "My Workflow"\ntarget_harness: opencode\n---\n\n\`\`\`mermaid\nflowchart LR\n  intake["Intake"] -->|"spec.md"| build["Build"]\n\`\`\``}
                 className="w-full p-3 font-mono text-xs leading-relaxed bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
               />
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Parsed locally in your browser.
-                </span>
+              <div className="flex items-center justify-end gap-2">
                 <button
                   type="button"
                   disabled={!pastedText.trim()}
@@ -472,7 +463,7 @@ export function ImportModal({
                             Add as New Workflow
                           </div>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                            Creates a new saved workflow in your local workspace without overwriting existing ones.
+                            Opens as your active local workflow.
                           </p>
                         </button>
                       )}
@@ -492,18 +483,18 @@ export function ImportModal({
                             Merge into Active Library
                           </div>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                            Adds or updates{' '}
+                            Imports{' '}
                             {[
                               bundle.definitions.length > 0
-                                ? `${bundle.definitions.length} markdown file(s)`
+                                ? `${bundle.definitions.length} file(s)`
                                 : null,
                               mcpServerCount > 0
                                 ? `${mcpServerCount} MCP server(s)`
                                 : null,
                             ]
                               .filter(Boolean)
-                              .join(' and ')}{' '}
-                            inside your current workflow.
+                              .join(' & ')}{' '}
+                            into the library.
                           </p>
                         </button>
                       )}

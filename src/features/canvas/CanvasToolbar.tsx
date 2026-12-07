@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -19,6 +20,7 @@ import type { PipelineLintReport } from '../../utils/pipelineLinter';
 
 interface CanvasToolbarProps {
   zoom: number;
+  stationCount: number;
   selectedStationId: string | null;
   selectedEdgeId: string | null;
   canUndo: boolean;
@@ -45,6 +47,7 @@ interface CanvasToolbarProps {
 
 export function CanvasToolbar({
   zoom,
+  stationCount,
   selectedStationId,
   selectedEdgeId,
   canUndo,
@@ -68,6 +71,23 @@ export function CanvasToolbar({
   onAutoLayout,
   onClearCanvas,
 }: CanvasToolbarProps) {
+  const [confirmingClear, setConfirmingClear] = useState(false);
+
+  useEffect(() => {
+    if (stationCount === 0 && confirmingClear) {
+      setConfirmingClear(false);
+    }
+  }, [stationCount, confirmingClear]);
+
+  useEffect(() => {
+    if (!confirmingClear) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setConfirmingClear(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmingClear]);
+
   return (
     <div className="absolute bottom-3 inset-x-3 xl:inset-x-4 xl:bottom-4 z-20 flex items-center justify-between gap-2 pointer-events-none">
       {/* Left group: Mobile Drawer Triggers + Desktop Undo/Redo & Diagnostics */}
@@ -244,16 +264,47 @@ export function CanvasToolbar({
           <span className="hidden md:inline">Auto-layout</span>
         </button>
         <div className="hidden sm:block w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" aria-hidden="true" />
-        <button
-          type="button"
-          onClick={onClearCanvas}
-          aria-label="Clear canvas"
-          title="Remove all stations and edges from canvas"
-          className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 rounded transition-colors whitespace-nowrap"
-        >
-          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-          Clear
-        </button>
+        {confirmingClear ? (
+          <div
+            data-testid="canvas-clear-confirm"
+            className="hidden sm:inline-flex items-center gap-1 px-1"
+          >
+            <span className="text-[11px] font-medium text-red-700 dark:text-red-400 whitespace-nowrap">
+              Clear?
+            </span>
+            <button
+              type="button"
+              data-testid="canvas-clear-confirm-yes"
+              onClick={() => {
+                setConfirmingClear(false);
+                onClearCanvas();
+              }}
+              className="px-2 py-0.5 text-[11px] font-semibold text-white bg-red-600 hover:bg-red-700 rounded transition-colors whitespace-nowrap"
+            >
+              Yes
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmingClear(false)}
+              className="px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors whitespace-nowrap"
+            >
+              No
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            data-testid="canvas-clear-button"
+            disabled={stationCount === 0}
+            onClick={() => setConfirmingClear(true)}
+            aria-label="Clear canvas"
+            title="Remove all stations and edges from canvas"
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-red-700 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/50 disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-slate-600 rounded transition-colors whitespace-nowrap"
+          >
+            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+            Clear
+          </button>
+        )}
         <div className="hidden sm:block w-px h-4 bg-slate-200 dark:bg-slate-700 mx-0.5" aria-hidden="true" />
         <button
           type="button"

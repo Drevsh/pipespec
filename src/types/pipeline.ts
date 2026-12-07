@@ -102,3 +102,17 @@ export interface ExportFileEntry {
   category: 'workflow' | 'station' | 'agent' | 'skill' | 'config';
   sizeBytes: number;
 }
+
+export type CollectionHarnessPreference = 'auto' | ExportHarnessPreset;
+
+export interface WorkflowCollection {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  workflowIds: string[];
+  extraMcpServerIds?: string[];
+  extraSkillIds?: string[];
+  preferredHarness: CollectionHarnessPreference;
+  updatedAt: string;
+}

@@ -1,10 +1,12 @@
 import type {
   CanvasStation,
+  CollectionHarnessPreference,
   DefinitionKind,
   EdgeConditionType,
   MarkdownDefinition,
   McpServerConfig,
   PipelineEdge,
+  WorkflowCollection,
   WorkflowHarness,
   WorkflowVariable,
 } from '../types/pipeline';
@@ -37,6 +39,13 @@ export const FIRESTORE_LIMITS = {
 const VALID_KINDS: DefinitionKind[] = ['station', 'agent', 'skill', 'workflow'];
 const VALID_HARNESSES: WorkflowHarness[] = ['opencode', 'github-claude'];
 const VALID_EDGE_CONDITIONS: EdgeConditionType[] = ['default', 'on-pass', 'on-fail', 'retry'];
+const VALID_COLLECTION_HARNESSES: CollectionHarnessPreference[] = [
+  'auto',
+  'opencode',
+  'github-copilot',
+  'claude-code',
+  'generic',
+];
 
 function clampString(value: unknown, maxLen: number): string {
   const str = typeof value === 'string' ? value : '';
@@ -144,6 +153,20 @@ export interface SerializedWorkflowData {
   variables: WorkflowVariable[];
   stations: CanvasStation[];
   edges: PipelineEdge[];
+  clientUpdatedAt: string;
+}
+
+export interface SerializedWorkflowCollectionData {
+  id: string;
+  ownerId: string;
+  visibility: 'public';
+  name: string;
+  slug: string;
+  description: string;
+  workflowIds: string[];
+  extraMcpServerIds: string[];
+  extraSkillIds: string[];
+  preferredHarness: CollectionHarnessPreference;
   clientUpdatedAt: string;
 }
 
@@ -412,6 +435,88 @@ export function deserializeWorkflowFromFirestore(
   };
 }
 
+export function generateWorkflowCollectionId(): string {
+  return `col-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function serializeWorkflowCollectionForFirestore(
+  collectionItem: WorkflowCollection,
+  ownerId: string,
+): SerializedWorkflowCollectionData {
+  const safeId = sanitizeFirestoreId(collectionItem.id, 'col');
+  const safeName = clampString(
+    (collectionItem.name || '').trim() || 'Untitled Collection',
+    FIRESTORE_LIMITS.maxNameLength,
+  );
+  const safeSlug = sanitizeFirestoreId(
+    slugify(collectionItem.slug || safeName),
+    'collection',
+  );
+  const safePreferredHarness: CollectionHarnessPreference =
+    VALID_COLLECTION_HARNESSES.includes(collectionItem.preferredHarness)
+      ? collectionItem.preferredHarness
+      : 'auto';
+
+  return {
+    id: safeId,
+    ownerId,
+    visibility: 'public',
+    name: safeName,
+    slug: safeSlug,
+    description: clampString(
+      collectionItem.description || '',
+      FIRESTORE_LIMITS.maxDescriptionLength,
+    ),
+    workflowIds: sanitizeIdList(collectionItem.workflowIds, FIRESTORE_LIMITS.maxAssignedIds),
+    extraMcpServerIds: sanitizeIdList(
+      collectionItem.extraMcpServerIds,
+      FIRESTORE_LIMITS.maxAssignedIds,
+    ),
+    extraSkillIds: sanitizeIdList(
+      collectionItem.extraSkillIds,
+      FIRESTORE_LIMITS.maxAssignedIds,
+    ),
+    preferredHarness: safePreferredHarness,
+    clientUpdatedAt: clampString(
+      collectionItem.updatedAt || new Date().toISOString(),
+      FIRESTORE_LIMITS.maxClientUpdatedAtLength,
+    ),
+  };
+}
+
+export function deserializeWorkflowCollectionFromFirestore(
+  raw: Record<string, unknown>,
+): WorkflowCollection | null {
+  if (typeof raw.id !== 'string' || !raw.id) return null;
+  const name =
+    typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Untitled Collection';
+  const slug =
+    typeof raw.slug === 'string' && raw.slug.trim() ? raw.slug.trim() : slugify(name);
+  const preferredHarness: CollectionHarnessPreference = VALID_COLLECTION_HARNESSES.includes(
+    raw.preferredHarness as CollectionHarnessPreference,
+  )
+    ? (raw.preferredHarness as CollectionHarnessPreference)
+    : 'auto';
+
+  return {
+    id: raw.id,
+    name,
+    slug,
+    description: typeof raw.description === 'string' ? raw.description : '',
+    workflowIds: sanitizeIdList(raw.workflowIds, FIRESTORE_LIMITS.maxAssignedIds),
+    extraMcpServerIds: sanitizeIdList(
+      raw.extraMcpServerIds,
+      FIRESTORE_LIMITS.maxAssignedIds,
+    ),
+    extraSkillIds: sanitizeIdList(raw.extraSkillIds, FIRESTORE_LIMITS.maxAssignedIds),
+    preferredHarness,
+    updatedAt:
+      typeof raw.clientUpdatedAt === 'string' && raw.clientUpdatedAt
+        ? raw.clientUpdatedAt
+        : new Date().toISOString(),
+  };
+}
+
 /**
  * Merges publicly loaded Firestore catalog items on top of built-in starter items.
  * Remote Firestore documents take precedence on matching IDs so community edits
@@ -423,13 +528,16 @@ export function mergeCatalogWithStarters(params: {
   remoteDefinitionDocs: Record<string, unknown>[];
   remoteMcpServerDocs: Record<string, unknown>[];
   remoteWorkflowDocs: Record<string, unknown>[];
+  remoteCollectionDocs?: Record<string, unknown>[];
 }): {
   definitions: MarkdownDefinition[];
   mcpServers: McpServerConfig[];
   workflows: SavedWorkflowRecord[];
+  workflowCollections: WorkflowCollection[];
   ownerByDefId: Record<string, string>;
   ownerByMcpId: Record<string, string>;
   ownerByWorkflowId: Record<string, string>;
+  ownerByCollectionId: Record<string, string>;
 } {
   const ownerByDefId: Record<string, string> = {};
   const remoteDefMap = new Map<string, MarkdownDefinition>();
@@ -477,12 +585,26 @@ export function mergeCatalogWithStarters(params: {
   }
   workflows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 
+  const ownerByCollectionId: Record<string, string> = {};
+  const workflowCollections: WorkflowCollection[] = [];
+  for (const raw of params.remoteCollectionDocs || []) {
+    const col = deserializeWorkflowCollectionFromFirestore(raw);
+    if (!col) continue;
+    workflowCollections.push(col);
+    if (typeof raw.ownerId === 'string' && raw.ownerId) {
+      ownerByCollectionId[col.id] = raw.ownerId;
+    }
+  }
+  workflowCollections.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+
   return {
     definitions,
     mcpServers,
     workflows,
+    workflowCollections,
     ownerByDefId,
     ownerByMcpId,
     ownerByWorkflowId,
+    ownerByCollectionId,
   };
 }

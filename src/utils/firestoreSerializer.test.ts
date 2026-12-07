@@ -4,11 +4,13 @@ import { createInitialPipelineState, STARTER_DEFINITIONS } from '../data/starter
 import { STARTER_MCP_SERVERS } from './mcpConfig';
 import { createInitialWorkspace } from './workspaceStore';
 import {
+  deserializeWorkflowCollectionFromFirestore,
   FIRESTORE_LIMITS,
   mergeCatalogWithStarters,
   sanitizeFirestoreId,
   serializeDefinitionForFirestore,
   serializeMcpServerForFirestore,
+  serializeWorkflowCollectionForFirestore,
   serializeWorkflowForFirestore,
 } from './firestoreSerializer';
 
@@ -50,6 +52,56 @@ test('serialization sets public visibility and clamps oversized strings and arra
   assert.equal(def.outputs.length, FIRESTORE_LIMITS.maxInputsOutputs);
 });
 
+test('workflow collection serializer enforces schema bounds and round-trips cleanly', () => {
+  const serialized = serializeWorkflowCollectionForFirestore(
+    {
+      id: 'col/team onboarding!',
+      name: 'Backend Team Onboarding',
+      slug: '',
+      description: 'Core engineering workflows',
+      workflowIds: ['wf-1', 'wf-1', 'bad$id', 'wf-2'],
+      extraMcpServerIds: ['mcp-mattermost', 'mcp-mattermost', 'bad!id'],
+      extraSkillIds: ['skill-audit', 'skill-testing'],
+      preferredHarness: 'opencode',
+      updatedAt: '2026-12-06T12:00:00.000Z',
+    },
+    'uid-lead',
+  );
+
+  assert.equal(serialized.id, 'col-team-onboarding');
+  assert.equal(serialized.ownerId, 'uid-lead');
+  assert.equal(serialized.visibility, 'public');
+  assert.equal(serialized.slug, 'backend-team-onboarding');
+  assert.deepEqual(serialized.workflowIds, ['wf-1', 'wf-2']);
+  assert.deepEqual(serialized.extraMcpServerIds, ['mcp-mattermost']);
+  assert.deepEqual(serialized.extraSkillIds, ['skill-audit', 'skill-testing']);
+  assert.equal(serialized.preferredHarness, 'opencode');
+
+  const roundTrip = deserializeWorkflowCollectionFromFirestore(
+    serialized as unknown as Record<string, unknown>,
+  );
+  assert.ok(roundTrip);
+  assert.equal(roundTrip.name, 'Backend Team Onboarding');
+  assert.deepEqual(roundTrip.workflowIds, ['wf-1', 'wf-2']);
+  assert.deepEqual(roundTrip.extraMcpServerIds, ['mcp-mattermost']);
+  assert.deepEqual(roundTrip.extraSkillIds, ['skill-audit', 'skill-testing']);
+  assert.equal(roundTrip.preferredHarness, 'opencode');
+
+  // Legacy collection docs without extra attachment arrays deserialize cleanly to []
+  const legacy = deserializeWorkflowCollectionFromFirestore({
+    id: 'col-legacy',
+    name: 'Legacy Bundle',
+    slug: 'legacy-bundle',
+    description: '',
+    workflowIds: ['wf-1'],
+    preferredHarness: 'auto',
+    clientUpdatedAt: '2026-12-06T10:00:00.000Z',
+  });
+  assert.ok(legacy);
+  assert.deepEqual(legacy.extraMcpServerIds, []);
+  assert.deepEqual(legacy.extraSkillIds, []);
+});
+
 test('mergeCatalogWithStarters combines remote public docs with starter library and preserves owner metadata', () => {
   const workspace = createInitialWorkspace(createInitialPipelineState(), '2026-12-06T00:00:00.000Z');
   const ownerId = 'uid-contributor-1';
@@ -77,6 +129,18 @@ test('mergeCatalogWithStarters combines remote public docs with starter library 
     ownerId,
   );
   const publishedWf = serializeWorkflowForFirestore(workspace.workflows[0], ownerId);
+  const teamCollection = serializeWorkflowCollectionForFirestore(
+    {
+      id: 'col-onboarding',
+      name: 'Team Starter Pack',
+      slug: 'team-starter-pack',
+      description: 'Download this to get started.',
+      workflowIds: [workspace.workflows[0].id],
+      preferredHarness: 'auto',
+      updatedAt: '2026-12-06T01:00:00.000Z',
+    },
+    ownerId,
+  );
 
   const merged = mergeCatalogWithStarters({
     starterDefinitions: STARTER_DEFINITIONS,
@@ -84,6 +148,7 @@ test('mergeCatalogWithStarters combines remote public docs with starter library 
     remoteDefinitionDocs: [customDef as unknown as Record<string, unknown>],
     remoteMcpServerDocs: [customMcp as unknown as Record<string, unknown>],
     remoteWorkflowDocs: [publishedWf as unknown as Record<string, unknown>],
+    remoteCollectionDocs: [teamCollection as unknown as Record<string, unknown>],
   });
 
   assert.ok(merged.definitions.some((d) => d.id === 'skill-community-audit'));
@@ -97,4 +162,8 @@ test('mergeCatalogWithStarters combines remote public docs with starter library 
   assert.equal(merged.workflows.length, 1);
   assert.equal(merged.workflows[0].id, workspace.workflows[0].id);
   assert.equal(merged.ownerByWorkflowId[workspace.workflows[0].id], ownerId);
+
+  assert.equal(merged.workflowCollections.length, 1);
+  assert.equal(merged.workflowCollections[0].name, 'Team Starter Pack');
+  assert.equal(merged.ownerByCollectionId['col-onboarding'], ownerId);
 });

@@ -144,9 +144,6 @@ export function CloudAccountMenu({
                 {user.email}
               </div>
             )}
-            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-              Uploads &amp; published workflows are shared publicly in the database.
-            </div>
           </div>
 
           <div className="p-3 space-y-3">
