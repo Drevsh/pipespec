@@ -20,11 +20,11 @@ interface WorkflowSettingsViewProps {
   workflow: WorkflowConfig;
   targetHarness: WorkflowHarness;
   harnessLabel: string;
-  allAgents: MarkdownDefinition[];
-  allSkills: MarkdownDefinition[];
+  defMap: Map<string, MarkdownDefinition>;
   allWorkflows: MarkdownDefinition[];
   mcpServers: McpServerConfig[];
   onUpdateWorkflow: (patch: Partial<WorkflowConfig>) => void;
+  onRemoveGlobal: (defId: string, kind: 'agent' | 'skill') => void;
   onChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
   onCreateMcpServer?: () => void;
@@ -35,11 +35,11 @@ export function WorkflowSettingsView({
   workflow,
   targetHarness,
   harnessLabel,
-  allAgents,
-  allSkills,
+  defMap,
   allWorkflows,
   mcpServers,
   onUpdateWorkflow,
+  onRemoveGlobal,
   onChangeWorkflowHarness,
   onToggleWorkflowMcp,
   onCreateMcpServer,
@@ -79,15 +79,6 @@ export function WorkflowSettingsView({
     });
   };
 
-  const toggleGlobalAssignment = (defId: string, kind: 'agent' | 'skill') => {
-    const key = kind === 'agent' ? 'globalAgentIds' : 'globalSkillIds';
-    const current = workflow[key];
-    const next = current.includes(defId)
-      ? current.filter((id) => id !== defId)
-      : [...current, defId];
-    onUpdateWorkflow({ [key]: next });
-  };
-
   return (
     <div className="flex-1 overflow-y-auto p-4 space-y-5">
       <div className="space-y-3">
@@ -98,8 +89,8 @@ export function WorkflowSettingsView({
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
             Target AI Harness
             <span
-              title={`Only ${harnessLabel}-conforming agents and skills are shown and assignable. Switching removes incompatible assignments.`}
-              aria-label={`Only ${harnessLabel}-conforming agents and skills are shown and assignable. Switching removes incompatible assignments.`}
+              title={`Only ${harnessLabel}-conforming agents and skills can be assigned from the library. Switching removes incompatible assignments.`}
+              aria-label={`Only ${harnessLabel}-conforming agents and skills can be assigned from the library. Switching removes incompatible assignments.`}
               className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help"
             >
               <Info className="w-3.5 h-3.5" aria-hidden="true" />
@@ -410,28 +401,32 @@ export function WorkflowSettingsView({
             {harnessLabel}
           </span>
         </div>
-        {allAgents.length === 0 ? (
+        {workflow.globalAgentIds.length === 0 ? (
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            No {harnessLabel}-compatible AI agents available.
+            No workflow-wide AI agents assigned. Assign agents from the library.
           </p>
         ) : (
           <div className="space-y-1.5">
-            {allAgents.map((agent) => (
-              <label
-                key={agent.id}
-                className="flex items-center gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={workflow.globalAgentIds.includes(agent.id)}
-                  onChange={() => toggleGlobalAssignment(agent.id, 'agent')}
-                  className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                />
-                <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                  {agent.name}
-                </span>
-              </label>
-            ))}
+            {workflow.globalAgentIds.map((id) => {
+              const definition = defMap.get(id);
+              const agent = definition?.kind === 'agent' ? definition : undefined;
+              return (
+                <label
+                  key={id}
+                  className="flex items-center gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked
+                    onChange={() => onRemoveGlobal(id, 'agent')}
+                    className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+                  />
+                  <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                    {agent?.name ?? `Unavailable AI agent (${id})`}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         )}
       </div>
@@ -446,28 +441,32 @@ export function WorkflowSettingsView({
             {harnessLabel}
           </span>
         </div>
-        {allSkills.length === 0 ? (
+        {workflow.globalSkillIds.length === 0 ? (
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            No {harnessLabel}-compatible skills available.
+            No workflow-wide skills assigned. Assign skills from the library.
           </p>
         ) : (
           <div className="space-y-1.5">
-            {allSkills.map((skill) => (
-              <label
-                key={skill.id}
-                className="flex items-center gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
-              >
-                <input
-                  type="checkbox"
-                  checked={workflow.globalSkillIds.includes(skill.id)}
-                  onChange={() => toggleGlobalAssignment(skill.id, 'skill')}
-                  className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                />
-                <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                  {skill.name}
-                </span>
-              </label>
-            ))}
+            {workflow.globalSkillIds.map((id) => {
+              const definition = defMap.get(id);
+              const skill = definition?.kind === 'skill' ? definition : undefined;
+              return (
+                <label
+                  key={id}
+                  className="flex items-center gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked
+                    onChange={() => onRemoveGlobal(id, 'skill')}
+                    className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+                  />
+                  <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                    {skill?.name ?? `Unavailable skill (${id})`}
+                  </span>
+                </label>
+              );
+            })}
           </div>
         )}
       </div>

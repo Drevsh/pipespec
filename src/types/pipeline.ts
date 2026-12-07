@@ -18,6 +18,7 @@ export interface CanvasStation {
   label: string;
   x: number;
   y: number;
+  width?: number;
   agentIds: string[];
   skillIds: string[];
   notes?: string;

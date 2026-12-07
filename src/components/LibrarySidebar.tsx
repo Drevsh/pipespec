@@ -164,6 +164,7 @@ export function LibrarySidebar({
   const [collapsedGroups, setCollapsedGroups] = useState<Record<SidebarSectionKey, boolean>>(
     loadInitialCollapsedGroups,
   );
+  const [collapsedFilteredGroups, setCollapsedFilteredGroups] = useState<Partial<Record<SidebarSectionKey, boolean>>>({});
   const [uploadKind, setUploadKind] = useState<DefinitionKind>('station');
   const [dropSectionKind, setDropSectionKind] = useState<DefinitionKind | null>(null);
 
@@ -188,6 +189,10 @@ export function LibrarySidebar({
   const hiddenIncompatibleCount = definitions.length - compatibleDefinitions.length;
 
   const isFiltering = Boolean(search.trim() || selectedTag);
+
+  useEffect(() => {
+    if (!isFiltering) setCollapsedFilteredGroups({});
+  }, [isFiltering]);
 
   const filteredDefs = useMemo(() => {
     const rawQuery = search.trim().toLowerCase();
@@ -273,8 +278,15 @@ export function LibrarySidebar({
   };
 
   const toggleGroup = (sectionKey: SidebarSectionKey) => {
-    setCollapsedGroups((prev) => ({ ...prev, [sectionKey]: !prev[sectionKey] }));
+    if (isFiltering) {
+      setCollapsedFilteredGroups((prev) => ({ ...prev, [sectionKey]: !prev[sectionKey] }));
+    } else {
+      setCollapsedGroups((prev) => ({ ...prev, [sectionKey]: !prev[sectionKey] }));
+    }
   };
+
+  const isGroupExpanded = (sectionKey: SidebarSectionKey) =>
+    isFiltering ? !collapsedFilteredGroups[sectionKey] : !collapsedGroups[sectionKey];
 
   const handleDragStart = (e: React.DragEvent, def: MarkdownDefinition) => {
     e.dataTransfer.setData(
@@ -321,7 +333,7 @@ export function LibrarySidebar({
     <aside
       aria-label="Markdown Definitions Library"
       data-testid="library-sidebar"
-      className="w-full xl:w-[272px] shrink-0 xl:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full"
+      className="w-full min-w-0 shrink-0 xl:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full"
     >
       {/* Streamlined Compact Header */}
       <div className="px-3 pt-2.5 pb-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
@@ -478,7 +490,7 @@ export function LibrarySidebar({
               if (isFiltering && items.length === 0) {
                 return null;
               }
-              const isExpanded = isFiltering ? true : !collapsedGroups[section.kind];
+              const isExpanded = isGroupExpanded(section.kind);
               const isDropTarget = dropSectionKind === section.kind;
 
               return (
@@ -815,11 +827,11 @@ export function LibrarySidebar({
                   <button
                     type="button"
                     data-testid="toggle-section-mcp"
-                    aria-expanded={isFiltering ? true : !collapsedGroups.mcp}
+                    aria-expanded={isGroupExpanded('mcp')}
                     onClick={() => toggleGroup('mcp')}
                     className="flex items-center gap-1.5 min-w-0 flex-1 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
                   >
-                    {(isFiltering ? true : !collapsedGroups.mcp) ? (
+                    {isGroupExpanded('mcp') ? (
                       <ChevronDown
                         className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
                         aria-hidden="true"
@@ -860,7 +872,7 @@ export function LibrarySidebar({
                   )}
                 </div>
 
-                {(isFiltering ? true : !collapsedGroups.mcp) && (
+                {isGroupExpanded('mcp') && (
                   <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
                     {filteredMcpServers.length === 0 ? (
                       <div className="px-3.5 py-3 text-[11px] text-slate-400 dark:text-slate-500">

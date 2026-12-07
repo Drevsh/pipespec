@@ -1,8 +1,28 @@
+# Dependencies and package caches
 node_modules/
+.npm/
+
+# Build output and caches
 build/
 dist/
+output/
 coverage/
-.DS_Store
-*.log
+.vite/
+*.tsbuildinfo
+
+# Firebase local state
+.firebase/
+
+# Local environment and secrets
 .env*
 !.env.example
+
+# Logs
+*.log
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.idea/
+*.swp
+*.swo

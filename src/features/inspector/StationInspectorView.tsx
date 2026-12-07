@@ -24,12 +24,11 @@ interface StationInspectorViewProps {
   edges: PipelineEdge[];
   stationMap: Map<string, CanvasStation>;
   defMap: Map<string, MarkdownDefinition>;
-  allAgents: MarkdownDefinition[];
-  allSkills: MarkdownDefinition[];
   harnessLabel: string;
   workflowVariables: WorkflowVariable[];
   contract?: StationArtifactContract;
   onUpdateStation: (stationId: string, patch: Partial<CanvasStation>) => void;
+  onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
   onDuplicateStation?: (stationId: string) => void;
   onDeleteStation: (stationId: string) => void;
   onConnectStations: (sourceId: string, targetId: string) => void;
@@ -44,12 +43,11 @@ export function StationInspectorView({
   edges,
   stationMap,
   defMap,
-  allAgents,
-  allSkills,
   harnessLabel,
   workflowVariables,
   contract,
   onUpdateStation,
+  onRemoveFromStation,
   onDuplicateStation,
   onDeleteStation,
   onConnectStations,
@@ -60,15 +58,6 @@ export function StationInspectorView({
   const [connectTargetId, setConnectTargetId] = useState('');
 
   const sourceDef = defMap.get(station.definitionId);
-
-  const toggleStationAssignment = (defId: string, kind: 'agent' | 'skill') => {
-    const key = kind === 'agent' ? 'agentIds' : 'skillIds';
-    const current = station[key];
-    const next = current.includes(defId)
-      ? current.filter((id) => id !== defId)
-      : [...current, defId];
-    onUpdateStation(station.id, { [key]: next });
-  };
 
   return (
     <div className="flex-1 overflow-y-auto p-4 space-y-5">
@@ -266,33 +255,36 @@ export function StationInspectorView({
             {harnessLabel} · {station.agentIds.length} selected
           </span>
         </div>
-        {allAgents.length === 0 ? (
+        {station.agentIds.length === 0 ? (
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            No {harnessLabel}-compatible AI agents in library yet.
+            No AI agents assigned directly to this station. Assign agents from the library.
           </p>
         ) : (
           <div className="space-y-1.5">
-            {allAgents.map((agent) => {
-              const checked = station.agentIds.includes(agent.id);
+            {station.agentIds.map((id) => {
+              const definition = defMap.get(id);
+              const agent = definition?.kind === 'agent' ? definition : undefined;
               return (
                 <label
-                  key={agent.id}
+                  key={id}
                   className="flex items-start gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
                 >
                   <input
                     type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleStationAssignment(agent.id, 'agent')}
+                    checked
+                    onChange={() => onRemoveFromStation(station.id, id, 'agent')}
                     className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
                   />
                   <span className="min-w-0">
                     <span className="block text-xs font-medium text-slate-900 dark:text-slate-100">
-                      {agent.name}
+                      {agent?.name ?? `Unavailable AI agent (${id})`}
                     </span>
-                    <span className="block font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      agents/{agent.filename}
-                    </span>
-                    {agent.tags && agent.tags.length > 0 && (
+                    {agent && (
+                      <span className="block font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        agents/{agent.filename}
+                      </span>
+                    )}
+                    {agent?.tags && agent.tags.length > 0 && (
                       <span className="mt-1 flex flex-wrap gap-1">
                         {agent.tags.map((t) => (
                           <span
@@ -322,33 +314,36 @@ export function StationInspectorView({
             {harnessLabel} · {station.skillIds.length} selected
           </span>
         </div>
-        {allSkills.length === 0 ? (
+        {station.skillIds.length === 0 ? (
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            No {harnessLabel}-compatible skills in library yet.
+            No skills assigned directly to this station. Assign skills from the library.
           </p>
         ) : (
           <div className="space-y-1.5">
-            {allSkills.map((skill) => {
-              const checked = station.skillIds.includes(skill.id);
+            {station.skillIds.map((id) => {
+              const definition = defMap.get(id);
+              const skill = definition?.kind === 'skill' ? definition : undefined;
               return (
                 <label
-                  key={skill.id}
+                  key={id}
                   className="flex items-start gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
                 >
                   <input
                     type="checkbox"
-                    checked={checked}
-                    onChange={() => toggleStationAssignment(skill.id, 'skill')}
+                    checked
+                    onChange={() => onRemoveFromStation(station.id, id, 'skill')}
                     className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
                   />
                   <span className="min-w-0">
                     <span className="block text-xs font-medium text-slate-900 dark:text-slate-100">
-                      {skill.name}
+                      {skill?.name ?? `Unavailable skill (${id})`}
                     </span>
-                    <span className="block font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      skills/{skill.filename}
-                    </span>
-                    {skill.tags && skill.tags.length > 0 && (
+                    {skill && (
+                      <span className="block font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        skills/{skill.filename}
+                      </span>
+                    )}
+                    {skill?.tags && skill.tags.length > 0 && (
                       <span className="mt-1 flex flex-wrap gap-1">
                         {skill.tags.map((t) => (
                           <span

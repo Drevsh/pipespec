@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { PIPELINE_PRESETS } from '../data/starterLibrary';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -10,8 +11,64 @@ import { GlobalScopeBar } from './GlobalScopeBar';
 import { InspectorPanel } from './InspectorPanel';
 import { LibrarySidebar } from './LibrarySidebar';
 import { PipelineCanvas } from './PipelineCanvas';
+import { ResizablePanel } from './ResizablePanel';
+
+const LIBRARY_WIDTH_STORAGE_KEY = 'pipespec_library_width_v1';
+const INSPECTOR_WIDTH_STORAGE_KEY = 'pipespec_inspector_width_v1';
+
+function loadPanelWidths(
+  key: string,
+  defaults: { desktop: number; drawer: number },
+): { desktop: number; drawer: number } {
+  if (typeof window === 'undefined') return defaults;
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return defaults;
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed === 'object' && parsed !== null && 'desktop' in parsed && 'drawer' in parsed &&
+        typeof parsed.desktop === 'number' && Number.isFinite(parsed.desktop) &&
+        typeof parsed.drawer === 'number' && Number.isFinite(parsed.drawer)) {
+      return { desktop: parsed.desktop, drawer: parsed.drawer };
+    }
+    console.warn(`Invalid saved panel widths for ${key}; using defaults.`);
+  } catch (error) {
+    console.warn(`Could not load panel widths for ${key}:`, error);
+  }
+  return defaults;
+}
 
 export function EditorWorkspace() {
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window === 'undefined' ? 1024 : window.innerWidth,
+  );
+  const [libraryWidths, setLibraryWidths] = useState(() => loadPanelWidths(LIBRARY_WIDTH_STORAGE_KEY, {
+    desktop: 272,
+    drawer: typeof window === 'undefined' ? 384 : Math.min(window.innerWidth * 0.88, 384),
+  }));
+  const [inspectorWidths, setInspectorWidths] = useState(() => loadPanelWidths(INSPECTOR_WIDTH_STORAGE_KEY, {
+    desktop: 352,
+    drawer: typeof window === 'undefined' ? 448 : Math.min(window.innerWidth * 0.92, 448),
+  }));
+  useEffect(() => {
+    const updateViewportWidth = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', updateViewportWidth);
+    return () => window.removeEventListener('resize', updateViewportWidth);
+  }, []);
+  useEffect(() => {
+    try {
+      localStorage.setItem(LIBRARY_WIDTH_STORAGE_KEY, JSON.stringify(libraryWidths));
+    } catch (error) {
+      console.warn('Could not save library widths:', error);
+    }
+  }, [libraryWidths]);
+  useEffect(() => {
+    try {
+      localStorage.setItem(INSPECTOR_WIDTH_STORAGE_KEY, JSON.stringify(inspectorWidths));
+    } catch (error) {
+      console.warn('Could not save inspector widths:', error);
+    }
+  }, [inspectorWidths]);
+
   const { signInWithGoogle } = useAuth();
   const {
     theme,
@@ -80,6 +137,16 @@ export function EditorWorkspace() {
 
   const leftSidebarOpen = ui.panelLayout.left;
   const rightSidebarOpen = ui.panelLayout.right;
+  const desktopLibraryWidth = Math.min(
+    640,
+    Math.max(240, libraryWidths.desktop),
+    Math.max(240, viewportWidth - 320 - (rightSidebarOpen ? 240 : 0)),
+  );
+  const desktopInspectorWidth = Math.min(
+    640,
+    Math.max(240, inspectorWidths.desktop),
+    Math.max(240, viewportWidth - 320 - (leftSidebarOpen ? desktopLibraryWidth : 0)),
+  );
 
   const closeDrawer = () => dispatchUi({ type: 'SET_DRAWER', drawer: null });
 
@@ -144,6 +211,8 @@ export function EditorWorkspace() {
     onUpdateWorkflow: handleUpdateWorkflow,
     onChangeWorkflowHarness: handleChangeWorkflowHarness,
     onUpdateStation: handleUpdateStation,
+    onRemoveFromStation: handleRemoveFromStation,
+    onRemoveGlobal: handleRemoveGlobal,
     onConnectStations: handleConnectStations,
     onSelectEdge: (edgeId: string | null) =>
       dispatchUi({ type: 'SELECT_EDGE', edgeId }),
@@ -163,7 +232,12 @@ export function EditorWorkspace() {
     <div className="flex-1 min-h-0 flex overflow-hidden relative">
       {/* Desktop Library Sidebar (xl+) */}
       {leftSidebarOpen && (
-        <div className="hidden xl:flex h-full shrink-0">
+        <ResizablePanel
+          side="library"
+          width={libraryWidths.desktop}
+          maxWidth={Math.min(640, Math.max(240, viewportWidth - (rightSidebarOpen ? desktopInspectorWidth : 0) - 320))}
+          onWidthChange={(desktop) => setLibraryWidths((prev) => ({ ...prev, desktop }))}
+        >
           <LibrarySidebar
             {...sharedLibraryProps}
             onCollapseSidebar={() =>
@@ -171,7 +245,7 @@ export function EditorWorkspace() {
             }
             onAddStationToCanvas={(def) => handleAddStationToCanvas(def)}
           />
-        </div>
+        </ResizablePanel>
       )}
 
       <main className="flex-1 min-w-0 flex flex-col overflow-hidden">
@@ -246,6 +320,7 @@ export function EditorWorkspace() {
           onSelectEdge={(edgeId) => dispatchUi({ type: 'SELECT_EDGE', edgeId })}
           onBeginStationDrag={handleBeginStationDrag}
           onMoveStation={handleMoveStation}
+          onResizeStation={(stationId, width) => handleUpdateStation(stationId, { width })}
           onEndStationDrag={handleEndStationDrag}
           onDropNewStation={handleDropNewStation}
           onAssignToStation={handleAssignToStation}
@@ -328,7 +403,12 @@ export function EditorWorkspace() {
 
       {/* Desktop Inspector Panel (xl+) */}
       {rightSidebarOpen && (
-        <div className="hidden xl:flex h-full shrink-0">
+        <ResizablePanel
+          side="inspector"
+          width={inspectorWidths.desktop}
+          maxWidth={Math.min(640, Math.max(240, viewportWidth - (leftSidebarOpen ? desktopLibraryWidth : 0) - 320))}
+          onWidthChange={(desktop) => setInspectorWidths((prev) => ({ ...prev, desktop }))}
+        >
           <InspectorPanel
             {...sharedInspectorProps}
             onDuplicateStation={handleDuplicateStation}
@@ -338,7 +418,7 @@ export function EditorWorkspace() {
               dispatchUi({ type: 'SET_PANEL_LAYOUT', patch: { right: false } })
             }
           />
-        </div>
+        </ResizablePanel>
       )}
 
       {/* Mobile & Tablet Slide-Over Drawers (< xl) */}
@@ -348,9 +428,12 @@ export function EditorWorkspace() {
           onClick={closeDrawer}
         >
           {ui.activeDrawer === 'library' && (
-            <div
-              className="w-[88vw] max-w-sm h-full bg-white dark:bg-slate-900 shadow-xl"
-              onClick={(e) => e.stopPropagation()}
+            <ResizablePanel
+              side="library"
+              drawer
+              width={libraryWidths.drawer}
+              maxWidth={Math.max(0, Math.min(640, viewportWidth - 32))}
+              onWidthChange={(drawer) => setLibraryWidths((prev) => ({ ...prev, drawer }))}
             >
               <LibrarySidebar
                 {...sharedLibraryProps}
@@ -360,13 +443,16 @@ export function EditorWorkspace() {
                   closeDrawer();
                 }}
               />
-            </div>
+            </ResizablePanel>
           )}
 
           {ui.activeDrawer === 'inspector' && (
-            <div
-              className="ml-auto w-[92vw] max-w-md h-full bg-white dark:bg-slate-900 shadow-xl"
-              onClick={(e) => e.stopPropagation()}
+            <ResizablePanel
+              side="inspector"
+              drawer
+              width={inspectorWidths.drawer}
+              maxWidth={Math.max(0, Math.min(640, viewportWidth - 32))}
+              onWidthChange={(drawer) => setInspectorWidths((prev) => ({ ...prev, drawer }))}
             >
               <InspectorPanel
                 {...sharedInspectorProps}
@@ -384,7 +470,7 @@ export function EditorWorkspace() {
                 }}
                 onCloseDrawer={closeDrawer}
               />
-            </div>
+            </ResizablePanel>
           )}
         </div>
       )}

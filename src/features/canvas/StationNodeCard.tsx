@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -6,10 +6,17 @@ import {
   Info,
   Sparkles,
   X,
+  GripVertical,
 } from 'lucide-react';
 import type { CanvasStation, MarkdownDefinition } from '../../types/pipeline';
 import type { LintSeverity } from '../../utils/pipelineLinter';
-import { PORT_OFFSET_Y, STATION_CARD_WIDTH } from './canvasGeometry';
+import {
+  clampStationWidth,
+  getStationWidth,
+  MAX_STATION_CARD_WIDTH,
+  PORT_OFFSET_Y,
+  STATION_CARD_WIDTH,
+} from './canvasGeometry';
 
 interface StationNodeCardProps {
   station: CanvasStation;
@@ -24,6 +31,8 @@ interface StationNodeCardProps {
   isConnectTargetCandidate: boolean;
   isWireSourceActive: boolean;
   isDraggingNode: boolean;
+  isResizing: boolean;
+  zoom: number;
   draggingDefinition: MarkdownDefinition | null;
   lintSeverity?: LintSeverity;
   onDragEnter: (e: React.DragEvent, stationId: string) => void;
@@ -34,6 +43,8 @@ interface StationNodeCardProps {
   onInputPortClick: (e: React.MouseEvent, stationId: string) => void;
   onStartWireFromOutput: (e: React.PointerEvent, station: CanvasStation) => void;
   onStartNodeDrag: (e: React.PointerEvent, station: CanvasStation) => void;
+  onPreviewWidth: (width: number | null) => void;
+  onResizeStation: (stationId: string, width: number) => void;
   onDeleteStation: (stationId: string) => void;
   onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
   onOpenDiagnostics: () => void;
@@ -52,6 +63,8 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   isConnectTargetCandidate,
   isWireSourceActive,
   isDraggingNode,
+  isResizing,
+  zoom,
   draggingDefinition,
   lintSeverity,
   onDragEnter,
@@ -62,17 +75,33 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   onInputPortClick,
   onStartWireFromOutput,
   onStartNodeDrag,
+  onPreviewWidth,
+  onResizeStation,
   onDeleteStation,
   onRemoveFromStation,
   onOpenDiagnostics,
 }: StationNodeCardProps) {
+  const width = getStationWidth(station);
+  const resizeRef = useRef<{ pointerId: number; x: number; width: number; current: number; zoom: number } | null>(null);
+
+  const endResize = (event: React.PointerEvent, commit: boolean) => {
+    event.stopPropagation();
+    const resize = resizeRef.current;
+    if (!resize || resize.pointerId !== event.pointerId) return;
+    resizeRef.current = null;
+    onPreviewWidth(null);
+    if (commit && resize.current !== resize.width) {
+      onResizeStation(station.id, resize.current);
+    }
+  };
+
   return (
     <div
       data-station-id={station.id}
       data-testid={`station-node-${station.id}`}
       style={{
         transform: `translate(${station.x}px, ${station.y}px)`,
-        width: `${STATION_CARD_WIDTH}px`,
+        width: `${width}px`,
       }}
       onDragEnter={(e) => onDragEnter(e, station.id)}
       onDragOver={(e) => onDragOver(e, station.id)}
@@ -80,7 +109,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
       onDrop={(e) => onDrop(e, station.id)}
       onClick={(e) => onClickStation(e, station.id)}
       className={`absolute top-0 left-0 rounded-lg border ${
-        isDraggingNode ? 'transition-none z-10' : 'transition-all'
+        isDraggingNode || isResizing ? 'transition-none z-10' : 'transition-[transform,border-color,box-shadow,background-color]'
       } ${
         isDropTarget
           ? 'bg-blue-50/70 dark:bg-blue-950/80 border-blue-600 dark:border-blue-400 ring-2 ring-blue-500/40 shadow-md'
@@ -143,11 +172,11 @@ export const StationNodeCard = React.memo(function StationNodeCard({
       >
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-start gap-1.5 min-w-0">
               <span className="font-mono tabular-nums text-[11px] font-medium text-slate-400 dark:text-slate-500">
                 {String(orderNum).padStart(2, '0')}
               </span>
-              <h3 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+              <h3 title={station.label} className="min-w-0 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 [overflow-wrap:anywhere]">
                 {station.label}
               </h3>
               {lintSeverity === 'error' && (
@@ -209,6 +238,51 @@ export const StationNodeCard = React.memo(function StationNodeCard({
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
+        </div>
+        <div
+          role="separator"
+          aria-label={`Resize station ${station.label}`}
+          aria-orientation="vertical"
+          aria-valuemin={STATION_CARD_WIDTH}
+          aria-valuemax={MAX_STATION_CARD_WIDTH}
+          aria-valuenow={width}
+          aria-valuetext={`${width} pixels`}
+          title="Drag or use arrow keys to resize station width"
+          tabIndex={0}
+          data-testid={`station-resize-${station.id}`}
+          onClick={(event) => event.stopPropagation()}
+          onPointerDown={(event) => {
+            if (event.pointerType === 'mouse' && event.button !== 0) return;
+            event.preventDefault();
+            event.stopPropagation();
+            resizeRef.current = { pointerId: event.pointerId, x: event.clientX, width, current: width, zoom };
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const resize = resizeRef.current;
+            if (!resize || resize.pointerId !== event.pointerId) return;
+            event.stopPropagation();
+            resize.current = clampStationWidth(resize.width + (event.clientX - resize.x) / resize.zoom);
+            onPreviewWidth(resize.current);
+          }}
+          onPointerUp={(event) => endResize(event, true)}
+          onPointerCancel={(event) => endResize(event, false)}
+          onLostPointerCapture={(event) => endResize(event, false)}
+          onKeyDown={(event) => {
+            let next: number;
+            if (event.key === 'ArrowLeft') next = width - 16;
+            else if (event.key === 'ArrowRight') next = width + 16;
+            else if (event.key === 'Home') next = STATION_CARD_WIDTH;
+            else if (event.key === 'End') next = MAX_STATION_CARD_WIDTH;
+            else return;
+            event.preventDefault();
+            event.stopPropagation();
+            next = clampStationWidth(next);
+            if (next !== width) onResizeStation(station.id, next);
+          }}
+          className="absolute -right-2 bottom-1 z-10 flex h-8 w-5 items-center justify-center cursor-col-resize touch-none rounded text-slate-400 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+        >
+          <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>
       </div>
 

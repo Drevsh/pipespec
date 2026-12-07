@@ -423,6 +423,7 @@ tools:
   - Read
   - Grep
   - Glob
+  - agent
 permissionMode: plan
 tags: [orchestration, workflow]
 ---

@@ -1,6 +1,31 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { zoomAtPoint } from './canvasGeometry';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { CanvasEdgePaths } from './CanvasEdgeLayer';
+import { getStationWidth, zoomAtPoint } from './canvasGeometry';
+import type { CanvasStation } from '../../types/pipeline';
+
+test('resized stations move outgoing edge origins and legacy stations retain their width', () => {
+  const source: CanvasStation = {
+    id: 'a', definitionId: 'a', label: 'A', x: 10, y: 20, width: 400, agentIds: [], skillIds: [],
+  };
+  const target: CanvasStation = {
+    id: 'b', definitionId: 'b', label: 'B', x: 600, y: 20, agentIds: [], skillIds: [],
+  };
+  assert.equal(getStationWidth(target), 236);
+  assert.equal(getStationWidth({ ...target, width: Infinity }), 236);
+  const html = renderToStaticMarkup(createElement(CanvasEdgePaths, {
+    edges: [{ id: 'edge', sourceId: 'a', targetId: 'b' }],
+    stationMap: new Map([['a', source], ['b', target]]),
+    selectedEdgeId: null,
+    isDark: false,
+    wireDrag: null,
+    onSelectEdge: () => {},
+    onSelectStation: () => {},
+  }));
+  assert.match(html, /M 410 76 C/);
+});
 
 test('wheel zoom keeps the canvas point under the pointer stationary', () => {
   const pan = { x: 120, y: -30 };

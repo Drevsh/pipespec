@@ -7,6 +7,7 @@ import {
   generateWorkflowMarkdown,
 } from './workflowGenerator';
 import { createInitialPipelineState, PIPELINE_PRESETS } from '../data/starterLibrary';
+import { parseFrontmatter } from './markdownParser';
 import type { CanvasStation, PipelineEdge } from '../types/pipeline';
 
 test('computeTopologicalStages orders linear and parallel diamond pipelines accurately', () => {
@@ -91,6 +92,15 @@ test('buildExportManifest includes WORKFLOW.md, referenced markdowns, and pipeli
   assert.ok(!fullPaths.includes('pipeline.json'));
 });
 
+test('GitHub starter orchestrator exports the agent delegation tool', () => {
+  const state = createInitialPipelineState('github-claude');
+  const manifest = buildExportManifest(state, { harness: 'github-copilot' });
+  const orchestrator = manifest.find((entry) => entry.path === '.github/agents/claude-orchestrator.agent.md');
+  assert.ok(orchestrator);
+  const tools = parseFrontmatter(orchestrator.content).meta.tools;
+  assert.ok(Array.isArray(tools) && tools.includes('agent'));
+});
+
 test('autoLayoutStations arranges stages strictly left to right without overlap', () => {
   const preset = PIPELINE_PRESETS[0].build();
   const scrambled = preset.stations.map((s) => ({ ...s, x: 10, y: 10 }));
@@ -104,6 +114,18 @@ test('autoLayoutStations arranges stages strictly left to right without overlap'
     assert.equal(st.x % 24, 0);
     assert.equal(st.y % 24, 0);
   }
+});
+
+test('auto layout leaves room for widened stations in the previous stage', () => {
+  const preset = PIPELINE_PRESETS[0].build();
+  const stations = preset.stations.map((station) =>
+    station.id === 'st-intake' ? { ...station, width: 720 } : station,
+  );
+  const laidOut = autoLayoutStations(stations, preset.edges);
+  const first = laidOut.find((station) => station.id === 'st-intake')!;
+  const next = laidOut.find((station) => station.id === 'st-arch')!;
+  assert.ok(next.x >= first.x + 720 + 196);
+  assert.equal(next.x % 24, 0);
 });
 
 test('generateWorkflowMarkdown emits variables table, resolves placeholders on demand, and compiles gates and retry loops', () => {

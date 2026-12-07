@@ -3,7 +3,7 @@ import type { CanvasStation, PipelineEdge } from '../../types/pipeline';
 import { formatEdgeSummary } from '../../utils/workflowGenerator';
 import {
   PORT_OFFSET_Y,
-  STATION_CARD_WIDTH,
+  getStationWidth,
   buildEdgeGeometry,
   type WireDragState,
 } from './canvasGeometry';
@@ -90,7 +90,7 @@ export function CanvasEdgePaths({
         const target = stationMap.get(edge.targetId);
         if (!source || !target) return null;
 
-        const x1 = source.x + STATION_CARD_WIDTH;
+        const x1 = source.x + getStationWidth(source);
         const y1 = source.y + PORT_OFFSET_Y;
         const x2 = target.x;
         const y2 = target.y + PORT_OFFSET_Y;
@@ -190,7 +190,7 @@ export function CanvasEdgeLabels({
         const target = stationMap.get(edge.targetId);
         if (!source || !target) return null;
 
-        const x1 = source.x + STATION_CARD_WIDTH;
+        const x1 = source.x + getStationWidth(source);
         const y1 = source.y + PORT_OFFSET_Y;
         const x2 = target.x;
         const y2 = target.y + PORT_OFFSET_Y;

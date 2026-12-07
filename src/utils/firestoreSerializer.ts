@@ -10,6 +10,7 @@ import type {
   WorkflowHarness,
   WorkflowVariable,
 } from '../types/pipeline';
+import { getStationWidth } from '../features/canvas/canvasGeometry';
 import { slugify } from './markdownParser';
 import { normalizeMcpServer } from './mcpConfig';
 import { normalizeDefinitionsList } from './workspaceMigrations';
@@ -302,6 +303,9 @@ function sanitizeStations(stations: CanvasStation[] | undefined): CanvasStation[
     };
     if (typeof st.notes === 'string' && st.notes.trim()) {
       node.notes = clampString(st.notes, 4000);
+    }
+    if (typeof st.width === 'number' && Number.isFinite(st.width)) {
+      node.width = getStationWidth(st);
     }
     out.push(node);
     if (out.length >= FIRESTORE_LIMITS.maxStations) break;

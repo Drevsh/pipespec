@@ -9,10 +9,7 @@ import type {
   WorkflowHarness,
 } from '../types/pipeline';
 import type { StationArtifactContract } from '../utils/artifactContracts';
-import {
-  getWorkflowHarnessLabel,
-  isDefinitionCompatibleWithHarness,
-} from '../utils/frontmatterValidator';
+import { getWorkflowHarnessLabel } from '../utils/frontmatterValidator';
 import { WorkflowPreviewPane } from '../features/inspector/WorkflowPreviewPane';
 import { StationInspectorView } from '../features/inspector/StationInspectorView';
 import { EdgeInspectorView } from '../features/inspector/EdgeInspectorView';
@@ -33,6 +30,8 @@ interface InspectorPanelProps {
   onUpdateWorkflow: (patch: Partial<WorkflowConfig>) => void;
   onChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
   onUpdateStation: (stationId: string, patch: Partial<CanvasStation>) => void;
+  onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
+  onRemoveGlobal: (defId: string, kind: 'agent' | 'skill') => void;
   onDuplicateStation?: (stationId: string) => void;
   onDeleteStation: (stationId: string) => void;
   onConnectStations: (sourceId: string, targetId: string) => void;
@@ -64,6 +63,8 @@ export function InspectorPanel({
   onUpdateWorkflow,
   onChangeWorkflowHarness,
   onUpdateStation,
+  onRemoveFromStation,
+  onRemoveGlobal,
   onDuplicateStation,
   onDeleteStation,
   onConnectStations,
@@ -92,20 +93,6 @@ export function InspectorPanel({
   const targetHarness: WorkflowHarness = workflow.targetHarness || 'opencode';
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
-  const allAgents = useMemo(
-    () =>
-      definitions.filter(
-        (d) => d.kind === 'agent' && isDefinitionCompatibleWithHarness(d, targetHarness),
-      ),
-    [definitions, targetHarness],
-  );
-  const allSkills = useMemo(
-    () =>
-      definitions.filter(
-        (d) => d.kind === 'skill' && isDefinitionCompatibleWithHarness(d, targetHarness),
-      ),
-    [definitions, targetHarness],
-  );
   const allWorkflows = useMemo(
     () => definitions.filter((d) => d.kind === 'workflow'),
     [definitions],
@@ -114,7 +101,7 @@ export function InspectorPanel({
   return (
     <aside
       aria-label="Pipeline Inspector and Generated Markdown"
-      className="w-full xl:w-[352px] shrink-0 xl:border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full"
+      className="w-full min-w-0 shrink-0 xl:border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full"
     >
       {/* Tab Header */}
       <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
@@ -193,12 +180,11 @@ export function InspectorPanel({
           edges={edges}
           stationMap={stationMap}
           defMap={defMap}
-          allAgents={allAgents}
-          allSkills={allSkills}
           harnessLabel={harnessLabel}
           workflowVariables={workflowVariables}
           contract={selectedStationContract}
           onUpdateStation={onUpdateStation}
+          onRemoveFromStation={onRemoveFromStation}
           onDuplicateStation={onDuplicateStation}
           onDeleteStation={onDeleteStation}
           onConnectStations={onConnectStations}
@@ -218,11 +204,11 @@ export function InspectorPanel({
           workflow={workflow}
           targetHarness={targetHarness}
           harnessLabel={harnessLabel}
-          allAgents={allAgents}
-          allSkills={allSkills}
+          defMap={defMap}
           allWorkflows={allWorkflows}
           mcpServers={mcpServers}
           onUpdateWorkflow={onUpdateWorkflow}
+          onRemoveGlobal={onRemoveGlobal}
           onChangeWorkflowHarness={onChangeWorkflowHarness}
           onToggleWorkflowMcp={onToggleWorkflowMcp}
           onCreateMcpServer={onCreateMcpServer}

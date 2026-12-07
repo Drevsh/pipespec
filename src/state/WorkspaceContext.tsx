@@ -94,6 +94,7 @@ import {
   generateWorkflowMarkdown,
   snapToGrid,
 } from '../utils/workflowGenerator';
+import { getInitialStationWidth, getStationWidth } from '../features/canvas/canvasGeometry';
 import { normalizePipelineState } from '../utils/workspaceMigrations';
 import {
   generateWorkflowRecordId,
@@ -971,10 +972,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const handleAddStationToCanvas = useCallback(
     (def: MarkdownDefinition, coords?: { x: number; y: number }) => {
       const newId = `st-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`;
+      const width = getInitialStationWidth(def.name);
       commitState(
         (prev) => {
           const lastStation = prev.stations[prev.stations.length - 1];
-          const rawX = coords ? coords.x : lastStation ? lastStation.x + 336 : 48;
+          const rawX = coords ? coords.x : lastStation ? lastStation.x + getStationWidth(lastStation) + 100 : 48;
           const rawY = coords ? coords.y : lastStation ? lastStation.y : 120;
           const nextX = ui.snapToGridEnabled ? snapToGrid(rawX) : Math.round(rawX);
           const nextY = ui.snapToGridEnabled ? snapToGrid(rawY) : Math.round(rawY);
@@ -984,6 +986,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             label: def.name,
             x: nextX,
             y: nextY,
+            width,
             agentIds: [],
             skillIds: [],
           };

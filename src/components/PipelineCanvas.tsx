@@ -13,6 +13,7 @@ import { ShortcutsPopover } from './ShortcutsPopover';
 import {
   PORT_OFFSET_Y,
   STATION_CARD_WIDTH,
+  getStationWidth,
   zoomAtPoint,
   type WireDragState,
 } from '../features/canvas/canvasGeometry';
@@ -35,6 +36,7 @@ interface PipelineCanvasProps {
   onSelectStation: (stationId: string | null) => void;
   onSelectEdge: (edgeId: string | null) => void;
   onMoveStation: (stationId: string, x: number, y: number) => void;
+  onResizeStation: (stationId: string, width: number) => void;
   onDropNewStation: (definitionId: string, x: number, y: number) => void;
   onAssignToStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
   onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
@@ -104,6 +106,7 @@ export function PipelineCanvas({
   onSelectStation,
   onSelectEdge,
   onMoveStation,
+  onResizeStation,
   onDropNewStation,
   onAssignToStation,
   onRemoveFromStation,
@@ -154,6 +157,7 @@ export function PipelineCanvas({
   const [zoom, setZoom] = useState(0.94);
   const [pan, setPan] = useState({ x: 18, y: 18 });
   const [nodeDrag, setNodeDrag] = useState<NodeDragState | null>(null);
+  const [nodeResize, setNodeResize] = useState<{ stationId: string; width: number } | null>(null);
   const [panDrag, setPanDrag] = useState<PanState | null>(null);
   const [wireDrag, setWireDrag] = useState<WireDragState | null>(null);
   const [clickConnectSourceId, setClickConnectSourceId] = useState<string | null>(null);
@@ -194,13 +198,15 @@ export function PipelineCanvas({
 
   // Locally projected stations while dragging so 60fps movement avoids root workspace recomputation
   const displayStations = useMemo(() => {
-    if (!nodeDrag) return stations;
+    if (!nodeDrag && !nodeResize) return stations;
     return stations.map((st) =>
-      st.id === nodeDrag.stationId
+      st.id === nodeDrag?.stationId
         ? { ...st, x: nodeDrag.currentX, y: nodeDrag.currentY }
+        : st.id === nodeResize?.stationId
+          ? { ...st, width: nodeResize.width }
         : st,
     );
-  }, [stations, nodeDrag]);
+  }, [stations, nodeDrag, nodeResize]);
 
   const stationMap = useMemo(
     () => new Map(displayStations.map((s) => [s.id, s])),
@@ -434,7 +440,7 @@ export function PipelineCanvas({
       const hitStation = stations.find(
         (s) =>
           pt.x >= s.x - 16 &&
-          pt.x <= s.x + STATION_CARD_WIDTH + 16 &&
+          pt.x <= s.x + getStationWidth(s) + 16 &&
           pt.y >= s.y - 12 &&
           pt.y <= s.y + 230,
       );
@@ -524,8 +530,12 @@ export function PipelineCanvas({
     const portOverhang = 14;
     const minX = Math.min(...stations.map((s) => s.x)) - portOverhang;
     const minY = Math.min(...stations.map((s) => s.y));
-    const maxX = Math.max(...stations.map((s) => s.x + STATION_CARD_WIDTH)) + portOverhang;
-    const maxY = Math.max(...stations.map((s) => s.y + 195));
+    const maxX = Math.max(...stations.map((s) => s.x + getStationWidth(s))) + portOverhang;
+    const stationHeights = new Map(
+      Array.from(viewportRef.current?.querySelectorAll<HTMLElement>('[data-station-id]') || [])
+        .map((node) => [node.dataset.stationId, node.offsetHeight]),
+    );
+    const maxY = Math.max(...stations.map((s) => s.y + (stationHeights.get(s.id) || 195)));
 
     const padX = rect.width < 520 ? 52 : 84;
     const padY = rect.height < 600 ? 76 : 96;
@@ -564,7 +574,7 @@ export function PipelineCanvas({
     if (focusRequest.stationId) {
       const st = stationMap.get(focusRequest.stationId);
       if (st) {
-        targetX = st.x + STATION_CARD_WIDTH / 2;
+        targetX = st.x + getStationWidth(st) / 2;
         targetY = st.y + 84;
       }
     } else if (focusRequest.edgeId) {
@@ -573,7 +583,7 @@ export function PipelineCanvas({
         const src = stationMap.get(edge.sourceId);
         const tgt = stationMap.get(edge.targetId);
         if (src && tgt) {
-          targetX = (src.x + STATION_CARD_WIDTH + tgt.x) / 2;
+          targetX = (src.x + getStationWidth(src) + tgt.x) / 2;
           targetY = (src.y + tgt.y) / 2 + PORT_OFFSET_Y;
         }
       }
@@ -602,7 +612,7 @@ export function PipelineCanvas({
     (e: React.PointerEvent, station: CanvasStation) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.stopPropagation();
-      const startX = station.x + STATION_CARD_WIDTH;
+      const startX = station.x + getStationWidth(station);
       const startY = station.y + PORT_OFFSET_Y;
       setWireDrag({
         sourceId: station.id,
@@ -870,6 +880,8 @@ export function PipelineCanvas({
                 clickConnectSourceId === station.id || wireDrag?.sourceId === station.id
               }
               isDraggingNode={nodeDrag?.stationId === station.id}
+              isResizing={nodeResize?.stationId === station.id}
+              zoom={zoom}
               draggingDefinition={draggingDefinition}
               lintSeverity={lintReport.stationSeverity[station.id]}
               onDragEnter={handleStationDragEnter}
@@ -880,6 +892,8 @@ export function PipelineCanvas({
               onInputPortClick={handleInputPortClick}
               onStartWireFromOutput={handleStartWireFromOutput}
               onStartNodeDrag={handleStartNodeDrag}
+              onPreviewWidth={(width) => setNodeResize(width === null ? null : { stationId: station.id, width })}
+              onResizeStation={onResizeStation}
               onDeleteStation={onDeleteStation}
               onRemoveFromStation={onRemoveFromStation}
               onOpenDiagnostics={handleOpenDiagnostics}

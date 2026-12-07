@@ -1,5 +1,30 @@
+import type { CanvasStation } from '../../types/pipeline';
+
 export const STATION_CARD_WIDTH = 236;
+export const MAX_STATION_CARD_WIDTH = 720;
 export const PORT_OFFSET_Y = 56;
+
+export function clampStationWidth(width: number): number {
+  return Math.round(Math.min(MAX_STATION_CARD_WIDTH, Math.max(STATION_CARD_WIDTH, width)));
+}
+
+export function getStationWidth(station: CanvasStation): number {
+  return typeof station.width === 'number' && Number.isFinite(station.width)
+    ? clampStationWidth(station.width)
+    : STATION_CARD_WIDTH;
+}
+
+export function getInitialStationWidth(label: string): number {
+  const text = document.createElement('span');
+  text.className = 'font-display text-sm font-semibold whitespace-pre';
+  text.textContent = label;
+  text.style.position = 'fixed';
+  text.style.visibility = 'hidden';
+  document.body.appendChild(text);
+  const textWidth = text.getBoundingClientRect().width;
+  text.remove();
+  return clampStationWidth(Math.ceil(textWidth + 144));
+}
 
 export function zoomAtPoint(
   zoom: number,

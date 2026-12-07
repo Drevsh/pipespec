@@ -7,6 +7,7 @@ import type {
   PipelineEdge,
   PipelineState,
 } from '../types/pipeline';
+import { getStationWidth } from '../features/canvas/canvasGeometry';
 import {
   deduplicateExportPath,
   getHarnessPresetMeta,
@@ -146,14 +147,17 @@ export function autoLayoutStations(
 
   const updatedPositions = new Map<string, { x: number; y: number }>();
 
-  stages.forEach((stage, colIdx) => {
+  let columnX = startX;
+  stages.forEach((stage) => {
     const stageHeight = (stage.length - 1) * rowSpacing;
     const verticalOffset = snapToGrid((totalHeight - stageHeight) / 2);
     stage.forEach((station, rowIdx) => {
       updatedPositions.set(station.id, {
-        x: snapToGrid(startX + colIdx * colSpacing),
+        x: columnX,
         y: snapToGrid(startY + verticalOffset + rowIdx * rowSpacing),
       });
+      const widest = Math.max(...stage.map(getStationWidth), 0);
+      columnX += Math.ceil(Math.max(colSpacing, widest + 196) / CANVAS_GRID_SIZE) * CANVAS_GRID_SIZE;
     });
   });
 

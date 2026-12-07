@@ -5,6 +5,7 @@ import { STARTER_MCP_SERVERS } from './mcpConfig';
 import { createInitialWorkspace } from './workspaceStore';
 import {
   deserializeWorkflowCollectionFromFirestore,
+  deserializeWorkflowFromFirestore,
   FIRESTORE_LIMITS,
   mergeCatalogWithStarters,
   sanitizeFirestoreId,
@@ -13,6 +14,23 @@ import {
   serializeWorkflowCollectionForFirestore,
   serializeWorkflowForFirestore,
 } from './firestoreSerializer';
+
+test('station widths survive Firestore round trips while legacy widths remain optional', () => {
+  const workspace = createInitialWorkspace(createInitialPipelineState());
+  const record = workspace.workflows[0];
+  record.state.stations[0].width = 480;
+  const serialized = serializeWorkflowForFirestore(record, 'owner');
+  assert.equal(serialized.stations[0].width, 480);
+  assert.equal(serialized.stations[1].width, undefined);
+  const restored = deserializeWorkflowFromFirestore({ ...serialized }, record.state.definitions, []);
+  assert.equal(restored?.state.stations[0].width, 480);
+  assert.equal(restored?.state.stations[1].width, undefined);
+  const bounded = serializeWorkflowForFirestore({
+    ...record,
+    state: { ...record.state, stations: [{ ...record.state.stations[0], width: 5000 }] },
+  }, 'owner');
+  assert.equal(bounded.stations[0].width, 720);
+});
 
 test('sanitizeFirestoreId strips unsafe characters and respects 128-char limit', () => {
   assert.equal(sanitizeFirestoreId('my workflow / id!@#'), 'my-workflow-id');
