@@ -1,5 +1,6 @@
 import { RotateCcw, ShieldCheck } from 'lucide-react';
 import type { CanvasStation, PipelineEdge } from '../../types/pipeline';
+import type { ArtifactDependency } from '../../utils/artifactContracts';
 import { formatEdgeSummary } from '../../utils/workflowGenerator';
 import {
   PORT_OFFSET_Y,
@@ -7,6 +8,72 @@ import {
   buildEdgeGeometry,
   type WireDragState,
 } from './canvasGeometry';
+
+interface CanvasArtifactDependenciesProps {
+  dependencies: ArtifactDependency[];
+  stationMap: Map<string, CanvasStation>;
+  isDark: boolean;
+}
+
+export function CanvasArtifactDependencies({
+  dependencies,
+  stationMap,
+  isDark,
+}: CanvasArtifactDependenciesProps) {
+  if (dependencies.length === 0) return null;
+  const color = isDark ? '#2DD4BF' : '#0F766E';
+  return (
+    <svg
+      role="img"
+      aria-label="Visual-only artifact dependencies"
+      className="absolute overflow-visible pointer-events-none"
+      style={{ left: 0, top: 0, width: 1, height: 1 }}
+    >
+      <defs>
+        <marker id="artifact-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+          <path d="M 0 0.5 L 7.5 4 L 0 7.5 z" fill={color} />
+        </marker>
+      </defs>
+      {dependencies.map((dependency) => {
+        const source = stationMap.get(dependency.sourceId);
+        const target = stationMap.get(dependency.targetId);
+        if (!source || !target) return null;
+        const x1 = source.x + getStationWidth(source) / 2;
+        const x2 = target.x + getStationWidth(target) / 2;
+        const y1 = source.y;
+        const y2 = target.y;
+        const label = dependency.artifacts.join(', ');
+        const shortLabel = label.length > 50 ? `${label.slice(0, 47)}...` : label;
+        return (
+          <g key={JSON.stringify([source.id, target.id])} data-testid={`artifact-dependency-${source.id}-${target.id}`}>
+            <title>{`${source.label} provides ${label} to ${target.label} (visual only)`}</title>
+            <path
+              d={`M ${x1} ${y1} C ${x1} ${y1 - 72}, ${x2} ${y2 - 72}, ${x2} ${y2}`}
+              fill="none"
+              stroke={color}
+              strokeWidth="1.75"
+              strokeDasharray="5 4"
+              markerEnd="url(#artifact-arrow)"
+            />
+            <text
+              x={(x1 + x2) / 2}
+              y={(y1 + y2) / 2 - 60}
+              textAnchor="middle"
+              fill={color}
+              stroke={isDark ? '#020617' : '#f8fafc'}
+              strokeWidth="4"
+              paintOrder="stroke"
+              fontSize="11"
+              fontFamily="monospace"
+            >
+              {`Artifact: ${shortLabel}`}
+            </text>
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 interface CanvasEdgePathsProps {
   edges: PipelineEdge[];

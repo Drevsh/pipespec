@@ -25,6 +25,9 @@ export function ShortcutsPopover({ onClose }: ShortcutsPopoverProps) {
     {
       title: 'Selection & Stations',
       items: [
+        { label: 'Add or remove station selection', keys: ['Shift', 'Click'] },
+        { label: 'Select stations in an area', keys: ['Shift', 'Drag canvas'] },
+        { label: 'Move selected stations', keys: ['Drag station'] },
         { label: 'Duplicate selected station', keys: [mod, 'D'] },
         { label: 'Delete station or edge', keys: ['Del'] },
         { label: 'Fine nudge station (8px)', keys: ['Arrows'] },

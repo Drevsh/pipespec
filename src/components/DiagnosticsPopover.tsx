@@ -11,6 +11,7 @@ import type { LintDiagnostic, PipelineLintReport } from '../utils/pipelineLinter
 
 interface DiagnosticsPopoverProps {
   report: PipelineLintReport;
+  initialDiagnosticId?: string;
   onSelectDiagnostic: (diagnostic: LintDiagnostic) => void;
   onClose: () => void;
 }
@@ -19,15 +20,19 @@ type FilterTab = 'all' | 'error' | 'warning' | 'info';
 
 export function DiagnosticsPopover({
   report,
+  initialDiagnosticId,
   onSelectDiagnostic,
   onClose,
 }: DiagnosticsPopoverProps) {
   const [filter, setFilter] = useState<FilterTab>('all');
+  const [focusedId, setFocusedId] = useState(initialDiagnosticId);
+  const activeFocusedId = focusedId && report.diagnostics.some((d) => d.id === focusedId) ? focusedId : undefined;
 
   const filtered = useMemo(() => {
+    if (activeFocusedId) return report.diagnostics.filter((d) => d.id === activeFocusedId);
     if (filter === 'all') return report.diagnostics;
     return report.diagnostics.filter((d) => d.severity === filter);
-  }, [report.diagnostics, filter]);
+  }, [report.diagnostics, filter, activeFocusedId]);
 
   const targetActionLabel = (diagnostic: LintDiagnostic): string => {
     switch (diagnostic.target.kind) {
@@ -76,6 +81,11 @@ export function DiagnosticsPopover({
 
       {/* Segmented severity filter */}
       <div className="px-3 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
+        {activeFocusedId && (
+          <button type="button" onClick={() => setFocusedId(undefined)} className="mb-2 text-xs text-blue-700 dark:text-blue-400 underline">
+            Show all diagnostics
+          </button>
+        )}
         <div
           role="tablist"
           aria-label="Filter diagnostics by severity"
@@ -96,7 +106,7 @@ export function DiagnosticsPopover({
                 type="button"
                 role="tab"
                 aria-selected={active}
-                onClick={() => setFilter(tab.id)}
+                onClick={() => { setFocusedId(undefined); setFilter(tab.id); }}
                 className={`py-1.5 px-1.5 text-xs font-medium rounded transition-colors inline-flex items-center justify-center gap-1 font-sans ${
                   active
                     ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-2xs'

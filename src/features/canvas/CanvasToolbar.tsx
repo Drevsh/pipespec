@@ -8,6 +8,7 @@ import {
   Info,
   Keyboard,
   LayoutGrid,
+  Link2,
   Maximize2,
   Minus,
   Plus,
@@ -31,6 +32,7 @@ interface CanvasToolbarProps {
   diagnosticsOpen: boolean;
   shortcutsOpen: boolean;
   snapToGridEnabled: boolean;
+  showArtifactDependencies: boolean;
   onOpenLibraryDrawer?: () => void;
   onOpenInspectorDrawer?: () => void;
   onUndo?: () => void;
@@ -41,6 +43,7 @@ interface CanvasToolbarProps {
   onZoomIn: () => void;
   onFitView: () => void;
   onToggleSnapToGrid?: () => void;
+  onToggleArtifactDependencies: () => void;
   onAutoLayout: () => void;
   onClearCanvas: () => void;
 }
@@ -58,6 +61,7 @@ export function CanvasToolbar({
   diagnosticsOpen,
   shortcutsOpen,
   snapToGridEnabled,
+  showArtifactDependencies,
   onOpenLibraryDrawer,
   onOpenInspectorDrawer,
   onUndo,
@@ -68,6 +72,7 @@ export function CanvasToolbar({
   onZoomIn,
   onFitView,
   onToggleSnapToGrid,
+  onToggleArtifactDependencies,
   onAutoLayout,
   onClearCanvas,
 }: CanvasToolbarProps) {
@@ -253,6 +258,21 @@ export function CanvasToolbar({
             <span className="hidden lg:inline">Snap</span>
           </button>
         )}
+        <button
+          type="button"
+          data-testid="artifact-links-toggle"
+          aria-label="Show artifact dependency links"
+          aria-pressed={showArtifactDependencies}
+          title={showArtifactDependencies ? 'Hide artifact dependency links' : 'Show artifact dependency links'}
+          onClick={onToggleArtifactDependencies}
+          className={`min-w-[30px] min-h-[30px] sm:min-w-0 sm:min-h-0 inline-flex items-center justify-center p-1.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+            showArtifactDependencies
+              ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200'
+              : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
+        </button>
         <button
           type="button"
           onClick={onAutoLayout}

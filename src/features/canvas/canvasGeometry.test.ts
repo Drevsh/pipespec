@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from 'react';
+import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { CanvasEdgePaths } from './CanvasEdgeLayer';
-import { getStationWidth, zoomAtPoint } from './canvasGeometry';
+import { CanvasArtifactDependencies, CanvasEdgePaths } from './CanvasEdgeLayer';
+import { CanvasToolbar } from './CanvasToolbar';
+import { StationNodeCard } from './StationNodeCard';
+import { PipelineCanvas } from '../../components/PipelineCanvas';
+import { createInitialPipelineState } from '../../data/starterLibrary';
+import { lintPipeline } from '../../utils/pipelineLinter';
+import { boundsIntersect, getStationWidth, selectionBounds, translateStationPositions, zoomAtPoint } from './canvasGeometry';
 import type { CanvasStation } from '../../types/pipeline';
 
 test('resized stations move outgoing edge origins and legacy stations retain their width', () => {
@@ -25,6 +30,152 @@ test('resized stations move outgoing edge origins and legacy stations retain the
     onSelectStation: () => {},
   }));
   assert.match(html, /M 410 76 C/);
+});
+
+test('moving a station group preserves offsets, including off-grid positions', () => {
+  const positions = [{ id: 'a', x: 13, y: 25 }, { id: 'b', x: 320, y: -7 }];
+  assert.deepEqual(translateStationPositions(positions, 11, -9), [
+    { id: 'a', x: 24, y: 16 },
+    { id: 'b', x: 331, y: -16 },
+  ]);
+  assert.deepEqual(positions, [{ id: 'a', x: 13, y: 25 }, { id: 'b', x: 320, y: -7 }]);
+});
+
+test('selection rectangles work in either direction and include intersecting stations', () => {
+  const bounds = selectionBounds(150, 100, 50, 20);
+  assert.deepEqual(bounds, { left: 50, top: 20, right: 150, bottom: 100 });
+  assert.equal(boundsIntersect(bounds, { left: 140, top: 90, right: 200, bottom: 140 }), true);
+  assert.equal(boundsIntersect(bounds, { left: 151, top: 90, right: 200, bottom: 140 }), false);
+});
+
+test('artifact links are visually distinct and follow station width', () => {
+  const source: CanvasStation = {
+    id: 'a', definitionId: 'a', label: 'Producer', x: 10, y: 100, width: 400, agentIds: [], skillIds: [],
+  };
+  const target: CanvasStation = {
+    id: 'b', definitionId: 'b', label: 'Consumer', x: 600, y: 100, agentIds: [], skillIds: [],
+  };
+  const html = renderToStaticMarkup(createElement(CanvasArtifactDependencies, {
+    dependencies: [{ sourceId: 'a', targetId: 'b', artifacts: ['spec.md'] }],
+    stationMap: new Map([['a', source], ['b', target]]),
+    isDark: false,
+  }));
+  assert.match(html, /Visual-only artifact dependencies/);
+  assert.match(html, /M 210 100 C 210 28, 718 28, 718 100/);
+  assert.match(html, /stroke-dasharray="5 4"/);
+  assert.match(html, /Artifact: spec.md/);
+  assert.match(html, /pointer-events-none/);
+});
+
+test('artifact links are hidden by default and the toolbar indicates when they are enabled', () => {
+  const state = createInitialPipelineState();
+  const report = lintPipeline(state);
+  const canvasProps: ComponentProps<typeof PipelineCanvas> = {
+    workflowId: 'test',
+    stations: state.stations, edges: state.edges, definitions: state.definitions,
+    selectedStationId: null, selectedEdgeId: null,
+    onSelectStation: () => {}, onSelectEdge: () => {}, onMoveStation: () => {}, onResizeStation: () => {},
+    onDropNewStation: () => {}, onAssignToStation: () => {}, onRemoveFromStation: () => {},
+    onConnectStations: () => {}, onDeleteStation: () => {}, onDuplicateStation: () => {}, onDeleteEdge: () => {},
+    onOpenLibrary: () => {}, onOpenInspector: () => {}, onAutoLayout: () => {}, onClearCanvas: () => {},
+    onLoadStarterTemplate: () => {}, lintReport: report, onFocusLintTarget: () => {},
+    diagnosticsOpen: false, onToggleDiagnostics: () => {}, shortcutsOpen: false, onToggleShortcuts: () => {},
+  };
+  const html = renderToStaticMarkup(createElement(PipelineCanvas, canvasProps));
+  assert.match(html, /data-testid="artifact-links-toggle"[^>]*aria-pressed="false"/);
+  assert.doesNotMatch(html, /data-testid="artifact-dependency-/);
+  assert.match(html, /data-testid="edge-/);
+
+  const toolbar = renderToStaticMarkup(createElement(CanvasToolbar, {
+    zoom: 1, stationCount: 1, selectedStationId: null, selectedEdgeId: null,
+    canUndo: false, canRedo: false, undoLabel: null, redoLabel: null, lintReport: report,
+    diagnosticsOpen: false, shortcutsOpen: false, snapToGridEnabled: true, showArtifactDependencies: true,
+    onToggleDiagnostics: () => {}, onToggleShortcuts: () => {}, onZoomOut: () => {}, onZoomIn: () => {},
+    onFitView: () => {}, onToggleArtifactDependencies: () => {}, onAutoLayout: () => {}, onClearCanvas: () => {},
+  }));
+  assert.match(toolbar, /data-testid="artifact-links-toggle"[^>]*aria-pressed="true"/);
+});
+
+test('canvas warns on missing inputs and clears warnings when an upstream station provides them', () => {
+  const state = createInitialPipelineState();
+  const consumer = state.stations.find((station) => station.id === 'st-impl')!;
+  const producer = state.stations.find((station) => station.id === 'st-intake')!;
+  const definitions = state.definitions.map((definition) =>
+    definition.id === consumer.definitionId
+      ? { ...definition, inputs: [...(definition.inputs || []), 'missing.md'] }
+      : definition,
+  );
+  const renderCanvas = (defs: typeof definitions) => renderToStaticMarkup(createElement(PipelineCanvas, {
+    workflowId: 'test',
+    stations: state.stations, edges: state.edges, definitions: defs,
+    selectedStationId: null, selectedEdgeId: null,
+    onSelectStation: () => {}, onSelectEdge: () => {}, onMoveStation: () => {}, onResizeStation: () => {},
+    onDropNewStation: () => {}, onAssignToStation: () => {}, onRemoveFromStation: () => {},
+    onConnectStations: () => {}, onDeleteStation: () => {}, onDuplicateStation: () => {}, onDeleteEdge: () => {},
+    onOpenLibrary: () => {}, onOpenInspector: () => {}, onAutoLayout: () => {}, onClearCanvas: () => {},
+    onLoadStarterTemplate: () => {}, lintReport: lintPipeline({ ...state, definitions: defs }), onFocusLintTarget: () => {},
+    diagnosticsOpen: false, onToggleDiagnostics: () => {}, shortcutsOpen: false, onToggleShortcuts: () => {},
+  }));
+  const missing = renderCanvas(definitions);
+  assert.match(missing, /aria-label="1 missing input"[^>]*group-open:hidden/);
+  assert.match(missing, /<li[^>]*bg-amber-50[^>]*><span[^>]*>IN :<\/span><span[^>]*>missing\.md<\/span>/);
+  assert.match(missing, />missing\.md<\/span><button[^>]*aria-label="Show missing input diagnostic for missing\.md"/);
+  assert.match(missing, /aria-label="Show missing input diagnostic for missing\.md"[^>]*><span[^>]*bg-amber-600/);
+  assert.match(missing, /\d+ of \d+ inputs matched/);
+  assert.match(missing, /\d+ external inputs?/);
+  assert.doesNotMatch(missing, />\s*Missing\s*</);
+
+  const satisfied = renderCanvas(definitions.map((definition) =>
+    definition.id === producer.definitionId
+      ? { ...definition, outputs: [...(definition.outputs || []), 'missing.md'] }
+      : definition,
+  ));
+  assert.doesNotMatch(satisfied, /aria-label="Show missing input diagnostic for missing\.md"/);
+  assert.doesNotMatch(satisfied, /aria-label="1 missing input"/);
+  assert.match(satisfied, />missing\.md<\/span><span[^>]*aria-label="Input matched upstream"[^>]*bg-emerald-600/);
+  assert.match(satisfied, />missing\.md<\/span><span[^>]*aria-label="Output used downstream"[^>]*bg-emerald-600/);
+  assert.doesNotMatch(satisfied, />Raw user brief<\/span><span[^>]*aria-label="Input matched upstream"/);
+});
+
+test('station inputs and outputs render collapsed with labels, scrolling, and an empty state', () => {
+  const props: ComponentProps<typeof StationNodeCard> = {
+    station: { id: 'a', definitionId: 'a', label: 'A', x: 0, y: 0, agentIds: [], skillIds: [] },
+    definition: {
+      id: 'a', kind: 'station', name: 'A', filename: 'a.md', description: '', tags: [], content: '',
+      inputs: [' input-file1.md ', '', 'input-file2.md'],
+      outputs: [' result.md ', ''],
+    },
+    assignedAgents: [], assignedSkills: [], orderNum: 1, isSelected: false, isHighlighted: false,
+    isDropTarget: false, isDraggingAssignable: false, isConnectTargetCandidate: false, isWireSourceActive: false,
+    isDraggingNode: false, isResizing: false, zoom: 1, draggingDefinition: null,
+    onDragEnter: () => {}, onDragOver: () => {}, onDragLeave: () => {}, onDrop: () => {},
+    onClickStation: () => {}, onInputPortClick: () => {}, onStartWireFromOutput: () => {},
+    onStartNodeDrag: () => {}, onPreviewWidth: () => {}, onResizeStation: () => {},
+    onDeleteStation: () => {}, onRemoveFromStation: () => {}, onOpenDiagnostics: () => {},
+  };
+  const html = renderToStaticMarkup(createElement(StationNodeCard, props));
+  assert.match(html, /<details data-station-artifacts="true" class="group">/);
+  assert.match(html, /Inputs &amp; outputs \(3\)/);
+  assert.match(html, /data-canvas-scroll="true"/);
+  assert.match(html, />IN :<\/span><span[^>]*>input-file1\.md<\/span>/);
+  assert.match(html, />IN :<\/span><span[^>]*>input-file2\.md<\/span>/);
+  assert.match(html, />OUT:<\/span><span[^>]*>result\.md<\/span>/);
+
+  const inputsOnly = renderToStaticMarkup(createElement(StationNodeCard, {
+    ...props, definition: { ...props.definition!, outputs: [] },
+  }));
+  assert.match(inputsOnly, /Inputs &amp; outputs \(2\)/);
+  assert.doesNotMatch(inputsOnly, /No declared inputs or outputs/);
+
+  const outputsOnly = renderToStaticMarkup(createElement(StationNodeCard, {
+    ...props, definition: { ...props.definition!, inputs: [] },
+  }));
+  assert.match(outputsOnly, /Inputs &amp; outputs \(1\)/);
+  assert.match(outputsOnly, />OUT:<\/span><span[^>]*>result\.md<\/span>/);
+
+  const empty = renderToStaticMarkup(createElement(StationNodeCard, { ...props, definition: undefined }));
+  assert.match(empty, /Inputs &amp; outputs \(0\)/);
+  assert.match(empty, /No declared inputs or outputs/);
 });
 
 test('wheel zoom keeps the canvas point under the pointer stationary', () => {

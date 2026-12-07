@@ -94,6 +94,8 @@ import {
   generateWorkflowMarkdown,
   snapToGrid,
 } from '../utils/workflowGenerator';
+import { applyNewWorkflowDefaults } from '../utils/workflowDefaults';
+import { applyBulkStationAction, type BulkStationAction } from '../utils/bulkStations';
 import { getInitialStationWidth, getStationWidth } from '../features/canvas/canvasGeometry';
 import { normalizePipelineState } from '../utils/workspaceMigrations';
 import {
@@ -178,6 +180,7 @@ export interface WorkspaceContextValue {
   handleEndStationDrag: () => void;
   handleUpdateStation: (stationId: string, patch: Partial<CanvasStation>) => void;
   handleDuplicateStation: (stationId: string) => void;
+  handleBulkStations: (stationIds: string[], action: BulkStationAction) => void;
   handleDeleteStation: (stationId: string) => void;
   handleAssignToStation: (
     stationId: string,
@@ -245,6 +248,7 @@ export interface WorkspaceContextValue {
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+let bulkIdCounter = 0;
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
@@ -474,6 +478,45 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [ui.selectedStationId, ui.selectedEdgeId, showNotice]);
 
   // Station & edge actions
+  const handleBulkStations = useCallback((stationIds: string[], action: BulkStationAction) => {
+    if (action.kind === 'assign') {
+      const def = state.definitions.find((item) => item.id === action.definitionId && item.kind === action.definitionKind);
+      if (!def || !isDefinitionCompatibleWithHarness(def, activeWorkflowHarness)) {
+        showNotice('The selected definition is unavailable or incompatible with this harness.');
+        return;
+      }
+    }
+    const chosen = new Set(stationIds);
+    const stationCount = state.stations.filter((station) => chosen.has(station.id)).length;
+    if (stationCount < 2) return;
+    const edgeCount = state.edges.filter((edge) => chosen.has(edge.sourceId) && chosen.has(edge.targetId)).length;
+    const existingIds = new Set([...state.stations.map((station) => station.id), ...state.edges.map((edge) => edge.id)]);
+    const timestamp = Date.now().toString(36);
+    const makeId = (prefix: string) => {
+      let id: string;
+      do {
+        id = `${prefix}-${timestamp}-${++bulkIdCounter}`;
+      } while (existingIds.has(id));
+      existingIds.add(id);
+      return id;
+    };
+    const stationIdsForCopies = action.kind === 'duplicate' ? Array.from({ length: stationCount }, () => makeId('st')) : [];
+    const edgeIdsForCopies = action.kind === 'duplicate' ? Array.from({ length: edgeCount }, () => makeId('edge')) : [];
+    const labels: Record<BulkStationAction['kind'], string> = {
+      delete: 'Delete stations', duplicate: 'Duplicate stations', assign: 'Assign to stations',
+      'align-x': 'Align stations', 'align-y': 'Align stations',
+      'distribute-x': 'Distribute stations', 'distribute-y': 'Distribute stations',
+    };
+    commitState((prev) => {
+      let stationIndex = 0;
+      let edgeIndex = 0;
+      return applyBulkStationAction(prev, stationIds, action, (prefix) =>
+        prefix === 'st' ? stationIdsForCopies[stationIndex++] : edgeIdsForCopies[edgeIndex++],
+      );
+    }, labels[action.kind]);
+    if (action.kind === 'delete') dispatchUi({ type: 'CLEAR_SELECTION' });
+  }, [state.stations, state.edges, state.definitions, activeWorkflowHarness, commitState, showNotice]);
+
   const handleDuplicateStation = useCallback(
     (stationId: string) => {
       const original = state.stations.find((s) => s.id === stationId);
@@ -1701,6 +1744,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         };
       }
 
+      if (!sourceRecord) {
+        const result = applyNewWorkflowDefaults(nextState);
+        if ('error' in result) {
+          showNotice(result.error);
+          return;
+        }
+        nextState = result.state;
+      }
+
       const newId = generateWorkflowRecordId();
       const nowIso = new Date().toISOString();
       setActiveWorkflowId(newId);
@@ -2431,6 +2483,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleEndStationDrag,
     handleUpdateStation,
     handleDuplicateStation,
+    handleBulkStations,
     handleDeleteStation,
     handleAssignToStation,
     handleRemoveFromStation,

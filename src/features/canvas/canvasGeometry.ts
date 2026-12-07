@@ -4,6 +4,40 @@ export const STATION_CARD_WIDTH = 236;
 export const MAX_STATION_CARD_WIDTH = 720;
 export const PORT_OFFSET_Y = 56;
 
+export interface StationPosition {
+  id: string;
+  x: number;
+  y: number;
+}
+
+interface Bounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export function selectionBounds(x1: number, y1: number, x2: number, y2: number): Bounds {
+  return {
+    left: Math.min(x1, x2),
+    top: Math.min(y1, y2),
+    right: Math.max(x1, x2),
+    bottom: Math.max(y1, y2),
+  };
+}
+
+export function boundsIntersect(a: Bounds, b: Bounds): boolean {
+  return a.right >= b.left && a.left <= b.right && a.bottom >= b.top && a.top <= b.bottom;
+}
+
+export function translateStationPositions(
+  positions: StationPosition[],
+  dx: number,
+  dy: number,
+): StationPosition[] {
+  return positions.map(({ id, x, y }) => ({ id, x: x + dx, y: y + dy }));
+}
+
 export function clampStationWidth(width: number): number {
   return Math.round(Math.min(MAX_STATION_CARD_WIDTH, Math.max(STATION_CARD_WIDTH, width)));
 }

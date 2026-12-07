@@ -9,7 +9,8 @@ import type {
   WorkflowHarness,
 } from '../types/pipeline';
 import type { StationArtifactContract } from '../utils/artifactContracts';
-import { getWorkflowHarnessLabel } from '../utils/frontmatterValidator';
+import type { BulkStationAction } from '../utils/bulkStations';
+import { getWorkflowHarnessLabel, isDefinitionCompatibleWithHarness } from '../utils/frontmatterValidator';
 import { WorkflowPreviewPane } from '../features/inspector/WorkflowPreviewPane';
 import { StationInspectorView } from '../features/inspector/StationInspectorView';
 import { EdgeInspectorView } from '../features/inspector/EdgeInspectorView';
@@ -23,6 +24,8 @@ interface InspectorPanelProps {
   mcpServers?: McpServerConfig[];
   selectedStationId: string | null;
   selectedEdgeId: string | null;
+  selectedStationIds?: string[];
+  onBulkStations?: (stationIds: string[], action: BulkStationAction) => void;
   generatedMarkdown: string;
   resolveVariables: boolean;
   onToggleResolveVariables: (resolve: boolean) => void;
@@ -48,6 +51,56 @@ interface InspectorPanelProps {
 
 type PanelTab = 'inspector' | 'markdown';
 
+function BulkStationInspector({ stationIds, definitions, harness, onAction }: {
+  stationIds: string[];
+  definitions: MarkdownDefinition[];
+  harness: WorkflowHarness;
+  onAction: (stationIds: string[], action: BulkStationAction) => void;
+}) {
+  const [definitionId, setDefinitionId] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const available = definitions.filter((def) =>
+    (def.kind === 'agent' || def.kind === 'skill') && isDefinitionCompatibleWithHarness(def, harness),
+  );
+  const selectedDefinition = available.find((def) => def.id === definitionId);
+  const buttonClass = 'rounded border border-slate-200 px-2 py-1.5 text-xs hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800';
+
+  return (
+    <div className="flex-1 overflow-y-auto p-4 space-y-4">
+      <h3 className="font-display text-sm font-semibold">{stationIds.length} stations selected</h3>
+      <div className="grid grid-cols-2 gap-2">
+        <button type="button" className={buttonClass} onClick={() => onAction(stationIds, { kind: 'duplicate' })}>Duplicate</button>
+        <button type="button" className={buttonClass} onClick={() => setConfirmDelete(true)}>Delete</button>
+        <button type="button" className={buttonClass} onClick={() => onAction(stationIds, { kind: 'align-x' })}>Align left</button>
+        <button type="button" className={buttonClass} onClick={() => onAction(stationIds, { kind: 'align-y' })}>Align top</button>
+        <button type="button" className={buttonClass} disabled={stationIds.length < 3} onClick={() => onAction(stationIds, { kind: 'distribute-x' })}>Distribute horizontally</button>
+        <button type="button" className={buttonClass} disabled={stationIds.length < 3} onClick={() => onAction(stationIds, { kind: 'distribute-y' })}>Distribute vertically</button>
+      </div>
+      {confirmDelete && (
+        <div role="alert" className="space-y-2 text-xs">
+          <p>Delete these stations and their connections?</p>
+          <div className="flex gap-2">
+            <button type="button" className={buttonClass} onClick={() => onAction(stationIds, { kind: 'delete' })}>Confirm delete</button>
+            <button type="button" className={buttonClass} onClick={() => setConfirmDelete(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      <div className="space-y-2">
+        <label htmlFor="bulk-definition" className="block text-xs font-medium">Assign agent or skill</label>
+        <select id="bulk-definition" value={definitionId} onChange={(event) => setDefinitionId(event.target.value)} className="w-full rounded border border-slate-200 bg-white px-2 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+          <option value="">Select a compatible definition</option>
+          {available.map((def) => <option key={def.id} value={def.id}>{def.kind === 'agent' ? 'Agent' : 'Skill'}: {def.name}</option>)}
+        </select>
+        <button type="button" className={buttonClass} disabled={!selectedDefinition} onClick={() => {
+          if (selectedDefinition && (selectedDefinition.kind === 'agent' || selectedDefinition.kind === 'skill')) {
+            onAction(stationIds, { kind: 'assign', definitionId: selectedDefinition.id, definitionKind: selectedDefinition.kind });
+          }
+        }}>Assign to selected</button>
+      </div>
+    </div>
+  );
+}
+
 export function InspectorPanel({
   workflow,
   stations,
@@ -56,6 +109,8 @@ export function InspectorPanel({
   mcpServers = [],
   selectedStationId,
   selectedEdgeId,
+  selectedStationIds = [],
+  onBulkStations,
   generatedMarkdown,
   resolveVariables,
   onToggleResolveVariables,
@@ -84,6 +139,10 @@ export function InspectorPanel({
   const stationMap = useMemo(() => new Map(stations.map((s) => [s.id, s])), [stations]);
 
   const selectedStation = selectedStationId ? stationMap.get(selectedStationId) : undefined;
+  const selectedStations = selectedStationId && selectedStationIds.includes(selectedStationId)
+    ? selectedStationIds.filter((id) => stationMap.has(id))
+    : [];
+  const showBulk = selectedStations.length > 1 && Boolean(onBulkStations);
   const selectedEdge = selectedEdgeId ? edges.find((e) => e.id === selectedEdgeId) : undefined;
   const selectedStationContract = selectedStation
     ? artifactContracts[selectedStation.id]
@@ -121,7 +180,9 @@ export function InspectorPanel({
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
-            {selectedStation
+            {showBulk
+              ? 'Stations Inspector'
+              : selectedStation
               ? 'Station Inspector'
               : selectedEdge
                 ? 'Edge Inspector'
@@ -172,6 +233,14 @@ export function InspectorPanel({
           workflowVariables={workflowVariables}
           resolveVariables={resolveVariables}
           onToggleResolveVariables={onToggleResolveVariables}
+        />
+      ) : showBulk && onBulkStations ? (
+        <BulkStationInspector
+          key={selectedStations.join('\0')}
+          stationIds={selectedStations}
+          definitions={definitions}
+          harness={targetHarness}
+          onAction={onBulkStations}
         />
       ) : selectedStation ? (
         <StationInspectorView

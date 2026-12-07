@@ -7,19 +7,25 @@ import type {
   PipelineEdge,
 } from '../types/pipeline';
 import type { LintDiagnostic, PipelineLintReport } from '../utils/pipelineLinter';
+import { findArtifactDependencies, findArtifactMatches, normalizeArtifactName } from '../utils/artifactContracts';
 import { computeTopologicalStages, snapToGrid } from '../utils/workflowGenerator';
 import { DiagnosticsPopover } from './DiagnosticsPopover';
 import { ShortcutsPopover } from './ShortcutsPopover';
 import {
   PORT_OFFSET_Y,
   STATION_CARD_WIDTH,
+  boundsIntersect,
   getStationWidth,
+  selectionBounds,
+  translateStationPositions,
   zoomAtPoint,
+  type StationPosition,
   type WireDragState,
 } from '../features/canvas/canvasGeometry';
 import {
   CanvasEdgeLabels,
   CanvasEdgePaths,
+  CanvasArtifactDependencies,
 } from '../features/canvas/CanvasEdgeLayer';
 import { StationNodeCard } from '../features/canvas/StationNodeCard';
 import { CanvasToolbar } from '../features/canvas/CanvasToolbar';
@@ -28,11 +34,13 @@ import { CanvasContextMenu, type CanvasMenuItem } from '../features/canvas/Canva
 export { STATION_CARD_WIDTH };
 
 interface PipelineCanvasProps {
+  workflowId: string;
   stations: CanvasStation[];
   edges: PipelineEdge[];
   definitions: MarkdownDefinition[];
   selectedStationId: string | null;
   selectedEdgeId: string | null;
+  onMultiSelectionChange?: (stationIds: string[]) => void;
   onSelectStation: (stationId: string | null) => void;
   onSelectEdge: (edgeId: string | null) => void;
   onMoveStation: (stationId: string, x: number, y: number) => void;
@@ -81,11 +89,19 @@ interface PipelineCanvasProps {
 }
 
 interface NodeDragState {
-  stationId: string;
+  positions: StationPosition[];
   pointerStartX: number;
   pointerStartY: number;
   originX: number;
   originY: number;
+  currentX: number;
+  currentY: number;
+}
+
+interface SelectionDragState {
+  pointerId: number;
+  startX: number;
+  startY: number;
   currentX: number;
   currentY: number;
 }
@@ -98,11 +114,13 @@ interface PanState {
 }
 
 export function PipelineCanvas({
+  workflowId,
   stations,
   edges,
   definitions,
   selectedStationId,
   selectedEdgeId,
+  onMultiSelectionChange,
   onSelectStation,
   onSelectEdge,
   onMoveStation,
@@ -153,10 +171,19 @@ export function PipelineCanvas({
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
   const hasAutoFittedRef = useRef(false);
+  const selectionWorkflowRef = useRef(workflowId);
 
   const [zoom, setZoom] = useState(0.94);
   const [pan, setPan] = useState({ x: 18, y: 18 });
+  const [showArtifactDependencies, setShowArtifactDependencies] = useState(false);
+  const [artifactTrace, setArtifactTrace] = useState<{ stationId: string; kind: 'input' | 'output'; name: string } | null>(null);
+  const [diagnosticFocus, setDiagnosticFocus] = useState<{ id: string; sequence: number } | undefined>();
+  const diagnosticSequence = useRef(0);
+  const [selectedStationIds, setSelectedStationIds] = useState<Set<string>>(
+    () => new Set(selectedStationId ? [selectedStationId] : []),
+  );
   const [nodeDrag, setNodeDrag] = useState<NodeDragState | null>(null);
+  const [selectionDrag, setSelectionDrag] = useState<SelectionDragState | null>(null);
   const [nodeResize, setNodeResize] = useState<{ stationId: string; width: number } | null>(null);
   const [panDrag, setPanDrag] = useState<PanState | null>(null);
   const [wireDrag, setWireDrag] = useState<WireDragState | null>(null);
@@ -172,10 +199,36 @@ export function PipelineCanvas({
   viewRef.current = { zoom, pan };
 
   useEffect(() => {
+    onMultiSelectionChange?.([...selectedStationIds]);
+  }, [selectedStationIds, onMultiSelectionChange]);
+
+  useEffect(() => {
+    if (selectionWorkflowRef.current === workflowId) return;
+    selectionWorkflowRef.current = workflowId;
+    setSelectedStationIds(new Set(selectedStationId ? [selectedStationId] : []));
+  }, [workflowId, selectedStationId]);
+
+  useEffect(() => {
+    setSelectedStationIds((previous) => {
+      if (!selectedStationId) return previous.size ? new Set() : previous;
+      if (previous.has(selectedStationId)) return previous;
+      return new Set([selectedStationId]);
+    });
+  }, [selectedStationId]);
+
+  useEffect(() => {
+    const stationIds = new Set(stations.map((station) => station.id));
+    setSelectedStationIds((previous) => {
+      const remaining = [...previous].filter((id) => stationIds.has(id));
+      return remaining.length === previous.size ? previous : new Set(remaining);
+    });
+  }, [stations]);
+
+  useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const onWheel = (event: WheelEvent) => {
-      if ((event.target as Element).closest('[data-canvas-overlay]')) return;
+      if ((event.target as Element).closest('[data-canvas-overlay], [data-canvas-scroll]')) return;
       event.preventDefault();
       const rect = viewport.getBoundingClientRect();
       const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? rect.height : 1);
@@ -199,9 +252,16 @@ export function PipelineCanvas({
   // Locally projected stations while dragging so 60fps movement avoids root workspace recomputation
   const displayStations = useMemo(() => {
     if (!nodeDrag && !nodeResize) return stations;
+    const positions = nodeDrag
+      ? new Map(translateStationPositions(
+          nodeDrag.positions,
+          nodeDrag.currentX - nodeDrag.originX,
+          nodeDrag.currentY - nodeDrag.originY,
+        ).map((position) => [position.id, position]))
+      : new Map<string, StationPosition>();
     return stations.map((st) =>
-      st.id === nodeDrag?.stationId
-        ? { ...st, x: nodeDrag.currentX, y: nodeDrag.currentY }
+      positions.has(st.id)
+        ? { ...st, ...positions.get(st.id)! }
         : st.id === nodeResize?.stationId
           ? { ...st, width: nodeResize.width }
         : st,
@@ -212,6 +272,25 @@ export function PipelineCanvas({
     () => new Map(displayStations.map((s) => [s.id, s])),
     [displayStations],
   );
+
+  const artifactDependencies = useMemo(
+    () => showArtifactDependencies ? findArtifactDependencies(stations, edges, definitions) : [],
+    [stations, edges, definitions, showArtifactDependencies],
+  );
+  const artifactMatches = useMemo(
+    () => findArtifactMatches(stations, edges, definitions),
+    [stations, edges, definitions],
+  );
+  const tracedStations = useMemo(() => {
+    const ids = new Set<string>();
+    if (!artifactTrace) return ids;
+    for (const match of artifactMatches) {
+      if (!match.artifacts.some((artifact) => normalizeArtifactName(artifact) === normalizeArtifactName(artifactTrace.name))) continue;
+      if (artifactTrace.kind === 'input' && match.targetId === artifactTrace.stationId) ids.add(match.sourceId);
+      if (artifactTrace.kind === 'output' && match.sourceId === artifactTrace.stationId) ids.add(match.targetId);
+    }
+    return ids;
+  }, [artifactMatches, artifactTrace]);
 
   const stageIndexByStationId = useMemo(() => {
     const topo = computeTopologicalStages(stations, edges);
@@ -240,10 +319,23 @@ export function PipelineCanvas({
       pinchStartRef.current = { dist: Math.max(dist, 1), zoom };
       setPanDrag(null);
       setNodeDrag(null);
+      setSelectionDrag(null);
       return;
     }
 
     if (e.target === e.currentTarget || (e.target as HTMLElement).dataset.canvasBg === 'true') {
+      if (e.shiftKey && e.pointerType === 'mouse') {
+        setSelectionDrag({
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          currentX: e.clientX,
+          currentY: e.clientY,
+        });
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+      setSelectedStationIds(new Set());
       onSelectStation(null);
       onSelectEdge(null);
       setClickConnectSourceId(null);
@@ -268,6 +360,11 @@ export function PipelineCanvas({
       const scaleFactor = dist / pinchStartRef.current.dist;
       const nextZoom = Math.min(1.5, Math.max(0.35, pinchStartRef.current.zoom * scaleFactor));
       setZoom(Number(nextZoom.toFixed(2)));
+      return;
+    }
+
+    if (selectionDrag && e.pointerId === selectionDrag.pointerId) {
+      setSelectionDrag((previous) => previous ? { ...previous, currentX: e.clientX, currentY: e.clientY } : null);
       return;
     }
 
@@ -308,6 +405,30 @@ export function PipelineCanvas({
       pinchStartRef.current = null;
     }
 
+    if (e.type === 'pointercancel') {
+      setNodeDrag(null);
+      setSelectionDrag(null);
+      setPanDrag(null);
+      setWireDrag(null);
+      return;
+    }
+
+    if (selectionDrag && e.pointerId === selectionDrag.pointerId) {
+      const bounds = selectionBounds(selectionDrag.startX, selectionDrag.startY, e.clientX, e.clientY);
+      if (bounds.right - bounds.left >= 4 || bounds.bottom - bounds.top >= 4) {
+        const matches = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[data-station-id]'))
+          .filter((node) => boundsIntersect(bounds, node.getBoundingClientRect()))
+          .map((node) => node.dataset.stationId)
+          .filter((id): id is string => Boolean(id));
+        if (matches.length) {
+          setSelectedStationIds(new Set([...selectedStationIds, ...matches]));
+          onSelectStation(matches[matches.length - 1]);
+          onSelectEdge(null);
+        }
+      }
+      setSelectionDrag(null);
+    }
+
     if (wireDrag) {
       const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
       const targetStationEl = el?.closest('[data-station-id]') as HTMLElement | null;
@@ -337,11 +458,13 @@ export function PipelineCanvas({
       setNodeDrag(null);
       if (moved) {
         onBeginStationDrag?.();
-        onMoveStation(
-          committedDrag.stationId,
-          committedDrag.currentX,
-          committedDrag.currentY,
-        );
+        for (const position of translateStationPositions(
+          committedDrag.positions,
+          committedDrag.currentX - committedDrag.originX,
+          committedDrag.currentY - committedDrag.originY,
+        )) {
+          onMoveStation(position.id, position.x, position.y);
+        }
         onEndStationDrag?.();
       }
     }
@@ -630,11 +753,14 @@ export function PipelineCanvas({
     (e: React.PointerEvent, station: CanvasStation) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       if ((e.target as HTMLElement).closest('button')) return;
+      if (e.shiftKey) return;
       e.stopPropagation();
+      const group = selectedStationIds.has(station.id) ? selectedStationIds : new Set([station.id]);
+      setSelectedStationIds(group);
       onSelectStation(station.id);
       onSelectEdge(null);
       setNodeDrag({
-        stationId: station.id,
+        positions: stations.filter((item) => group.has(item.id)).map(({ id, x, y }) => ({ id, x, y })),
         pointerStartX: e.clientX,
         pointerStartY: e.clientY,
         originX: station.x,
@@ -644,7 +770,7 @@ export function PipelineCanvas({
       });
       viewportRef.current?.setPointerCapture(e.pointerId);
     },
-    [onSelectStation, onSelectEdge],
+    [onSelectStation, onSelectEdge, selectedStationIds, stations],
   );
 
   const handleClickStation = useCallback(
@@ -655,10 +781,19 @@ export function PipelineCanvas({
         setClickConnectSourceId(null);
         return;
       }
-      onSelectStation(stationId);
+      if (e.shiftKey) {
+        const next = new Set(selectedStationIds);
+        if (next.has(stationId)) next.delete(stationId);
+        else next.add(stationId);
+        setSelectedStationIds(next);
+        onSelectStation(next.has(stationId) ? stationId : [...next].pop() || null);
+      } else {
+        setSelectedStationIds(new Set([stationId]));
+        onSelectStation(stationId);
+      }
       onSelectEdge(null);
     },
-    [clickConnectSourceId, onConnectStations, onSelectStation, onSelectEdge],
+    [clickConnectSourceId, onConnectStations, onSelectStation, onSelectEdge, selectedStationIds],
   );
 
   const handleInputPortClick = useCallback(
@@ -675,6 +810,7 @@ export function PipelineCanvas({
   );
 
   const handleOpenDiagnostics = useCallback(() => {
+    setDiagnosticFocus(undefined);
     onToggleDiagnostics(true);
   }, [onToggleDiagnostics]);
 
@@ -849,6 +985,12 @@ export function PipelineCanvas({
           onSelectStation={onSelectStation}
         />
 
+        <CanvasArtifactDependencies
+          dependencies={artifactDependencies}
+          stationMap={stationMap}
+          isDark={isDark}
+        />
+
         {/* Station Nodes Layer */}
         {displayStations.map((station) => {
           const def = defMap.get(station.definitionId);
@@ -867,8 +1009,8 @@ export function PipelineCanvas({
               assignedAgents={assignedAgents}
               assignedSkills={assignedSkills}
               orderNum={stageIndexByStationId.get(station.id) || 0}
-              isSelected={selectedStationId === station.id}
-              isHighlighted={highlightedStationId === station.id}
+              isSelected={selectedStationIds.has(station.id)}
+              isHighlighted={highlightedStationId === station.id || tracedStations.has(station.id)}
               isDropTarget={
                 dropTargetStationId === station.id || touchDropTargetStationId === station.id
               }
@@ -879,11 +1021,18 @@ export function PipelineCanvas({
               isWireSourceActive={
                 clickConnectSourceId === station.id || wireDrag?.sourceId === station.id
               }
-              isDraggingNode={nodeDrag?.stationId === station.id}
+              isDraggingNode={Boolean(nodeDrag?.positions.some((position) => position.id === station.id))}
               isResizing={nodeResize?.stationId === station.id}
               zoom={zoom}
               draggingDefinition={draggingDefinition}
               lintSeverity={lintReport.stationSeverity[station.id]}
+              artifactContract={lintReport.artifactContracts[station.id]}
+              onTraceArtifact={(stationId, kind, name) => setArtifactTrace({ stationId, kind, name })}
+              onClearArtifactTrace={() => setArtifactTrace(null)}
+              onMissingArtifact={(stationId) => {
+                setDiagnosticFocus({ id: `missing-artifact-${stationId}`, sequence: ++diagnosticSequence.current });
+                onToggleDiagnostics(true);
+              }}
               onDragEnter={handleStationDragEnter}
               onDragOver={handleStationDragOver}
               onDragLeave={handleStationDragLeave}
@@ -911,10 +1060,39 @@ export function PipelineCanvas({
         />
       </div>
 
+      {selectionDrag && viewportRef.current && (
+        <div
+          data-testid="station-selection-box"
+          aria-hidden="true"
+          className="absolute z-10 pointer-events-none border border-blue-600 bg-blue-500/10 dark:border-blue-400 dark:bg-blue-400/10"
+          style={{
+            left: Math.min(selectionDrag.startX, selectionDrag.currentX) - viewportRef.current.getBoundingClientRect().left,
+            top: Math.min(selectionDrag.startY, selectionDrag.currentY) - viewportRef.current.getBoundingClientRect().top,
+            width: Math.abs(selectionDrag.currentX - selectionDrag.startX),
+            height: Math.abs(selectionDrag.currentY - selectionDrag.startY),
+          }}
+        />
+      )}
+
+      {stations.length > 0 && (
+        <div data-canvas-overlay="true" className={`absolute top-3 right-3 ${rightSidebarCollapsed ? 'xl:right-28' : ''} z-20 flex gap-1 rounded-md border border-slate-200 bg-white p-1 shadow-xs dark:border-slate-700 dark:bg-slate-900`}>
+          <button type="button" className="rounded px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+            onClick={() => viewportRef.current?.querySelectorAll<HTMLDetailsElement>('details[data-station-artifacts]').forEach((details) => { details.open = true; })}>
+            Expand all I/O
+          </button>
+          <button type="button" className="rounded px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"
+            onClick={() => viewportRef.current?.querySelectorAll<HTMLDetailsElement>('details[data-station-artifacts]').forEach((details) => { details.open = false; })}>
+            Collapse all I/O
+          </button>
+        </div>
+      )}
+
       {/* Diagnostics & Shortcuts Popovers */}
       {diagnosticsOpen && (
         <DiagnosticsPopover
+          key={diagnosticFocus?.sequence || 'all'}
           report={lintReport}
+          initialDiagnosticId={diagnosticFocus?.id}
           onSelectDiagnostic={onFocusLintTarget}
           onClose={() => onToggleDiagnostics(false)}
         />
@@ -938,16 +1116,21 @@ export function PipelineCanvas({
         diagnosticsOpen={diagnosticsOpen}
         shortcutsOpen={shortcutsOpen}
         snapToGridEnabled={snapToGridEnabled}
+        showArtifactDependencies={showArtifactDependencies}
         onOpenLibraryDrawer={onOpenLibraryDrawer}
         onOpenInspectorDrawer={onOpenInspectorDrawer}
         onUndo={onUndo}
         onRedo={onRedo}
-        onToggleDiagnostics={onToggleDiagnostics}
+        onToggleDiagnostics={(open) => {
+          setDiagnosticFocus(undefined);
+          onToggleDiagnostics(open);
+        }}
         onToggleShortcuts={onToggleShortcuts}
         onZoomOut={() => setZoom((z) => Math.max(0.35, Number((z - 0.1).toFixed(2))))}
         onZoomIn={() => setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))))}
         onFitView={handleFitView}
         onToggleSnapToGrid={onToggleSnapToGrid}
+        onToggleArtifactDependencies={() => setShowArtifactDependencies((visible) => !visible)}
         onAutoLayout={onAutoLayout}
         onClearCanvas={onClearCanvas}
       />

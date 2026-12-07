@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { PIPELINE_PRESETS } from '../data/starterLibrary';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
@@ -38,6 +38,8 @@ function loadPanelWidths(
 }
 
 export function EditorWorkspace() {
+  const [multiSelection, setMultiSelection] = useState<string[]>([]);
+  const handleMultiSelectionChange = useCallback((ids: string[]) => setMultiSelection(ids), []);
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1024 : window.innerWidth,
   );
@@ -101,6 +103,7 @@ export function EditorWorkspace() {
     handleEndStationDrag,
     handleUpdateStation,
     handleDuplicateStation,
+    handleBulkStations,
     handleDeleteStation,
     handleAssignToStation,
     handleRemoveFromStation,
@@ -174,7 +177,7 @@ export function EditorWorkspace() {
     globalAgentIds: state.workflow.globalAgentIds,
     globalSkillIds: state.workflow.globalSkillIds,
     workflowTemplateId: state.workflow.workflowTemplateId,
-    selectedStation,
+    selectedStation: multiSelection.length > 1 && ui.selectedStationId && multiSelection.includes(ui.selectedStationId) ? undefined : selectedStation,
     stationUsageCounts,
     canContribute,
     canEditDefinition,
@@ -203,6 +206,8 @@ export function EditorWorkspace() {
     mcpServers: state.mcpServers || [],
     selectedStationId: ui.selectedStationId,
     selectedEdgeId: ui.selectedEdgeId,
+    selectedStationIds: multiSelection,
+    onBulkStations: handleBulkStations,
     generatedMarkdown,
     resolveVariables: ui.resolveVariables,
     onToggleResolveVariables: (resolve: boolean) =>
@@ -306,11 +311,13 @@ export function EditorWorkspace() {
         />
 
         <PipelineCanvas
+          workflowId={workspace.activeWorkflowId}
           stations={state.stations}
           edges={state.edges}
           definitions={state.definitions}
           selectedStationId={ui.selectedStationId}
           selectedEdgeId={ui.selectedEdgeId}
+          onMultiSelectionChange={handleMultiSelectionChange}
           draggingDefinition={draggingDefinition}
           touchDropTargetStationId={touchDrag?.hoverStationId || null}
           onDragEndDefinition={() => setDraggingDefinition(null)}

@@ -3,12 +3,14 @@ import {
   AlertCircle,
   AlertTriangle,
   Bot,
+  ChevronDown,
   Info,
   Sparkles,
   X,
   GripVertical,
 } from 'lucide-react';
 import type { CanvasStation, MarkdownDefinition } from '../../types/pipeline';
+import type { StationArtifactContract } from '../../utils/artifactContracts';
 import type { LintSeverity } from '../../utils/pipelineLinter';
 import {
   clampStationWidth,
@@ -35,6 +37,10 @@ interface StationNodeCardProps {
   zoom: number;
   draggingDefinition: MarkdownDefinition | null;
   lintSeverity?: LintSeverity;
+  artifactContract?: StationArtifactContract;
+  onTraceArtifact?: (stationId: string, kind: 'input' | 'output', name: string) => void;
+  onClearArtifactTrace?: () => void;
+  onMissingArtifact?: (stationId: string) => void;
   onDragEnter: (e: React.DragEvent, stationId: string) => void;
   onDragOver: (e: React.DragEvent, stationId: string) => void;
   onDragLeave: (e: React.DragEvent, stationId: string) => void;
@@ -67,6 +73,10 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   zoom,
   draggingDefinition,
   lintSeverity,
+  artifactContract,
+  onTraceArtifact,
+  onClearArtifactTrace,
+  onMissingArtifact,
   onDragEnter,
   onDragOver,
   onDragLeave,
@@ -82,6 +92,9 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   onOpenDiagnostics,
 }: StationNodeCardProps) {
   const width = getStationWidth(station);
+  const inputs = (definition?.inputs || []).map((input) => input.trim()).filter(Boolean);
+  const outputs = (definition?.outputs || []).map((output) => output.trim()).filter(Boolean);
+  const missingInputs = artifactContract?.missingInputs || [];
   const resizeRef = useRef<{ pointerId: number; x: number; width: number; current: number; zoom: number } | null>(null);
 
   const endResize = (event: React.PointerEvent, commit: boolean) => {
@@ -288,6 +301,101 @@ export const StationNodeCard = React.memo(function StationNodeCard({
 
       {/* Station Assignments Body */}
       <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
+        <details data-station-artifacts="true" className="group" onClick={(event) => event.stopPropagation()}>
+          <summary
+            data-testid={`station-artifacts-toggle-${station.id}`}
+            className="flex items-center justify-between gap-2 cursor-pointer list-none text-[11px] font-medium text-slate-600 dark:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+          >
+            <span>
+              Inputs &amp; outputs ({inputs.length + outputs.length})
+              {inputs.length > 0 && artifactContract && (
+                <span className="block font-normal text-slate-500 dark:text-slate-400 group-open:hidden">
+                  {artifactContract.isEntryStation
+                    ? `${inputs.length} external ${inputs.length === 1 ? 'input' : 'inputs'}`
+                    : `${inputs.length - missingInputs.length} of ${inputs.length} inputs matched`}
+                </span>
+              )}
+            </span>
+            <span className="inline-flex items-center gap-1 shrink-0">
+              {missingInputs.length > 0 && (
+                <span
+                  role="img"
+                  aria-label={`${missingInputs.length} missing ${missingInputs.length === 1 ? 'input' : 'inputs'}`}
+                  title={`${missingInputs.length} missing ${missingInputs.length === 1 ? 'input' : 'inputs'}`}
+                  className="h-1.5 w-1.5 rounded-full bg-amber-600 dark:bg-amber-400 group-open:hidden"
+                />
+              )}
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+          </summary>
+          {inputs.length + outputs.length > 0 ? (
+            <ul data-canvas-scroll="true" className="mt-1 max-h-28 overflow-y-auto overscroll-contain touch-pan-y space-y-1">
+              {inputs.map((input, index) => {
+                const isMissing = missingInputs.includes(input);
+                const isSatisfied = !artifactContract?.isEntryStation && artifactContract?.satisfiedInputs.includes(input);
+                return (
+                  <li
+                    key={`input-${input}-${index}`}
+                    tabIndex={0}
+                    onMouseEnter={() => onTraceArtifact?.(station.id, 'input', input)}
+                    onMouseLeave={onClearArtifactTrace}
+                    onFocus={() => onTraceArtifact?.(station.id, 'input', input)}
+                    onBlur={onClearArtifactTrace}
+                    className={`flex items-start rounded px-1 font-mono text-[11px] text-slate-700 dark:text-slate-200 ${
+                      isMissing ? 'bg-amber-50 dark:bg-amber-950/60' : ''
+                    }`}
+                  >
+                    <span className="w-10 shrink-0">IN :</span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{input}</span>
+                    {isMissing ? (
+                      <button
+                        type="button"
+                        aria-label={`Show missing input diagnostic for ${input}`}
+                        title="Show missing input diagnostic"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onMissingArtifact?.(station.id);
+                        }}
+                        className="ml-1 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                      >
+                        <span className="h-2 w-2 rounded-full bg-amber-600 dark:bg-amber-400" />
+                      </button>
+                    ) : isSatisfied && (
+                      <span
+                        role="img"
+                        title="Matched upstream output or incoming edge label; availability is not verified"
+                        aria-label="Input matched upstream"
+                        className="ml-1 mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                      />
+                    )}
+                  </li>
+                );
+              })}
+              {outputs.map((output, index) => (
+                <li key={`output-${output}-${index}`} tabIndex={0}
+                  onMouseEnter={() => onTraceArtifact?.(station.id, 'output', output)}
+                  onMouseLeave={onClearArtifactTrace}
+                  onFocus={() => onTraceArtifact?.(station.id, 'output', output)}
+                  onBlur={onClearArtifactTrace}
+                  className="flex items-start rounded px-1 font-mono text-[11px] text-slate-700 dark:text-slate-200">
+                  <span className="w-10 shrink-0">OUT:</span>
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{output}</span>
+                  {artifactContract?.usedOutputs.includes(output) && (
+                    <span
+                      role="img"
+                      title="Declared as an input by a downstream station; availability is not verified"
+                      aria-label="Output used downstream"
+                      className="ml-1 mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-600 dark:bg-emerald-400"
+                    />
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-1 text-[11px] text-slate-400 dark:text-slate-500 italic">No declared inputs or outputs</p>
+          )}
+        </details>
+
         {/* Assigned Agents */}
         <div>
           <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mb-1">
