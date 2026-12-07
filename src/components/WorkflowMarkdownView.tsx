@@ -3,6 +3,7 @@ import { Check, Copy, Download, FileCode2, SlidersHorizontal } from 'lucide-reac
 import type { ExportHarnessPreset, WorkflowConfig } from '../types/pipeline';
 import { HARNESS_PRESETS } from '../utils/harnessPresets';
 import { downloadSingleMarkdown, formatBytes } from '../utils/zipExporter';
+import { MarkdownPreview } from './MarkdownPreview';
 
 interface WorkflowMarkdownViewProps {
   workflow: WorkflowConfig;
@@ -30,6 +31,7 @@ export function WorkflowMarkdownView({
   onOpenExport,
 }: WorkflowMarkdownViewProps) {
   const [copied, setCopied] = useState(false);
+  const [rendered, setRendered] = useState(false);
   const [mobilePane, setMobilePane] = useState<'preview' | 'settings'>('preview');
   const bytes = new TextEncoder().encode(generatedMarkdown).length;
   const lineCount = generatedMarkdown.split('\n').length;
@@ -377,12 +379,16 @@ export function WorkflowMarkdownView({
           </button>
         </div>
 
-        <pre
+        <div role="group" aria-label="Workflow markdown display" className="flex gap-1 px-3 py-2 sm:px-6">
+          <button type="button" aria-pressed={!rendered} onClick={() => setRendered(false)} className="rounded border border-slate-200 px-2 py-1 text-xs aria-pressed:bg-slate-200 dark:border-slate-700 dark:aria-pressed:bg-slate-700">Source</button>
+          <button type="button" aria-pressed={rendered} onClick={() => setRendered(true)} className="rounded border border-slate-200 px-2 py-1 text-xs aria-pressed:bg-slate-200 dark:border-slate-700 dark:aria-pressed:bg-slate-700">Preview</button>
+        </div>
+        {!rendered ? <pre
           data-testid="workflow-markdown-pre"
           className="flex-1 min-h-0 overflow-auto p-3.5 sm:p-6 font-mono text-xs leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words select-text"
         >
           {generatedMarkdown}
-        </pre>
+        </pre> : <div className="flex-1 min-h-0 overflow-auto p-3.5 sm:p-6"><MarkdownPreview markdown={generatedMarkdown} /></div>}
       </section>
     </main>
   );

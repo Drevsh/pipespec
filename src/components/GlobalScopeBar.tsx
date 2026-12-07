@@ -26,6 +26,7 @@ import type {
   WorkflowHarness,
 } from '../types/pipeline';
 import { formatBinaryFileSize } from '../utils/binaryFiles';
+import { hasNativeFileDrag, readLibraryFileDrag } from '../utils/droppedBinaryFiles';
 import {
   getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
@@ -70,6 +71,7 @@ interface GlobalScopeBarProps {
   onAssignGlobal: (defId: string, kind: DefinitionKind) => void;
   onRemoveGlobal: (defId: string, kind: DefinitionKind) => void;
   onToggleWorkflowBinaryFile?: (fileId: string) => void;
+  onDropBinaryFiles?: (files: File[]) => void;
   onUploadBinaryFile?: () => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
   onCreateMcpServer?: () => void;
@@ -111,6 +113,7 @@ export function GlobalScopeBar({
   onAssignGlobal,
   onRemoveGlobal,
   onToggleWorkflowBinaryFile,
+  onDropBinaryFiles,
   onUploadBinaryFile,
   onToggleWorkflowMcp,
   onCreateMcpServer,
@@ -124,6 +127,7 @@ export function GlobalScopeBar({
   onImportWorkspaceBackup,
 }: GlobalScopeBarProps) {
   const [isDragOver, setIsDragOver] = useState(false);
+  const [isExternalDrag, setIsExternalDrag] = useState(false);
   const [scopePopoverOpen, setScopePopoverOpen] = useState(false);
   const [collectionPopoverOpen, setCollectionPopoverOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
@@ -208,13 +212,15 @@ export function GlobalScopeBar({
       );
     }
     const types = Array.from(e.dataTransfer.types || []);
-    return types.includes('application/x-pipespec-def') || types.includes('text/plain');
+    return types.includes('application/x-pipespec-def') || types.includes('application/x-pipespec-file') ||
+      types.includes('text/plain') || hasNativeFileDrag(e.dataTransfer);
   };
 
   const handleDragEnter = (e: React.DragEvent) => {
     if (canAcceptDrag(e)) {
       e.preventDefault();
       setIsDragOver(true);
+      setIsExternalDrag(hasNativeFileDrag(e.dataTransfer));
     }
   };
 
@@ -223,19 +229,34 @@ export function GlobalScopeBar({
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
       setIsDragOver(true);
+      setIsExternalDrag(hasNativeFileDrag(e.dataTransfer));
     }
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
       setIsDragOver(false);
+      setIsExternalDrag(false);
     }
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setIsDragOver(false);
+    setIsExternalDrag(false);
     onDragEndDefinition?.();
+
+    if (hasNativeFileDrag(e.dataTransfer)) {
+      onDropBinaryFiles?.(Array.from(e.dataTransfer.files));
+      return;
+    }
+    const fileId = readLibraryFileDrag(e.dataTransfer);
+    if (fileId) {
+      if (!globalBinaryFileIds.includes(fileId) && binaryFiles.some((file) => file.id === fileId)) {
+        onToggleWorkflowBinaryFile?.(fileId);
+      }
+      return;
+    }
 
     let payload: { id: string; kind: DefinitionKind } | null = null;
     const raw = e.dataTransfer.getData('application/x-pipespec-def');
@@ -357,7 +378,7 @@ export function GlobalScopeBar({
           {/* Local draft / Shared DB status & quick publish */}
           {activeDropHighlight ? (
             <span className="hidden md:inline text-xs font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">
-              Release to assign globally
+              {isExternalDrag ? 'Drop to upload publicly and attach' : 'Release to assign globally'}
             </span>
           ) : (
             onPublishActiveWorkflow && (

@@ -10,6 +10,7 @@ import type {
 import type { LintDiagnostic, PipelineLintReport } from '../utils/pipelineLinter';
 import { findArtifactDependencies, findArtifactMatches, normalizeArtifactName } from '../utils/artifactContracts';
 import { computeTopologicalStages, snapToGrid } from '../utils/workflowGenerator';
+import { hasNativeFileDrag } from '../utils/droppedBinaryFiles';
 import { DiagnosticsPopover } from './DiagnosticsPopover';
 import { ShortcutsPopover } from './ShortcutsPopover';
 import {
@@ -52,6 +53,8 @@ interface PipelineCanvasProps {
   onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
   onAssignBinaryFileToStation?: (stationId: string, fileId: string) => void;
   onRemoveBinaryFileFromStation?: (stationId: string, fileId: string) => void;
+  onAssignBinaryFileToWorkflow?: (fileId: string) => void;
+  onDropBinaryFiles?: (files: File[], stationId: string | null) => void;
   onConnectStations: (sourceId: string, targetId: string) => void;
   onDeleteStation: (stationId: string) => void;
   onDuplicateStation: (stationId: string) => void;
@@ -135,6 +138,8 @@ export function PipelineCanvas({
   onRemoveFromStation,
   onAssignBinaryFileToStation,
   onRemoveBinaryFileFromStation,
+  onAssignBinaryFileToWorkflow,
+  onDropBinaryFiles,
   onConnectStations,
   onDeleteStation,
   onDuplicateStation,
@@ -197,6 +202,7 @@ export function PipelineCanvas({
   const [clickConnectSourceId, setClickConnectSourceId] = useState<string | null>(null);
   const [dropTargetStationId, setDropTargetStationId] = useState<string | null>(null);
   const [isCanvasDropActive, setIsCanvasDropActive] = useState(false);
+  const [externalFilesOver, setExternalFilesOver] = useState(false);
   const [contextMenu, setContextMenu] = useState<
     | { kind: 'canvas'; x: number; y: number }
     | { kind: 'station' | 'edge'; id: string; x: number; y: number }
@@ -540,6 +546,7 @@ export function PipelineCanvas({
       return (
         types.includes('application/x-pipespec-def') ||
         types.includes('application/x-pipespec-file') ||
+        hasNativeFileDrag(e.dataTransfer) ||
         types.includes('text/plain')
       );
     },
@@ -553,6 +560,7 @@ export function PipelineCanvas({
     if (isPipeSpecDragEvent(e)) {
       e.preventDefault();
       e.dataTransfer.dropEffect = 'copy';
+      setExternalFilesOver(hasNativeFileDrag(e.dataTransfer));
       if (!isDraggingAssignable) {
         setIsCanvasDropActive(true);
       }
@@ -563,6 +571,7 @@ export function PipelineCanvas({
     if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
       setIsCanvasDropActive(false);
       setDropTargetStationId(null);
+      setExternalFilesOver(false);
     }
   };
 
@@ -570,6 +579,11 @@ export function PipelineCanvas({
     e.preventDefault();
     setIsCanvasDropActive(false);
     setDropTargetStationId(null);
+    setExternalFilesOver(false);
+    if (hasNativeFileDrag(e.dataTransfer)) {
+      onDropBinaryFiles?.(Array.from(e.dataTransfer.files), null);
+      return;
+    }
     const payload = extractDragPayload(e);
     onDragEndDefinition?.();
     if (!payload) return;
@@ -601,6 +615,8 @@ export function PipelineCanvas({
           onAssignToStation(hitStation.id, payload.id, payload.kind);
         }
         onSelectStation(hitStation.id);
+      } else if (payload.kind === 'file') {
+        onAssignBinaryFileToWorkflow?.(payload.id);
       }
     }
   };
@@ -611,6 +627,7 @@ export function PipelineCanvas({
         e.preventDefault();
         e.stopPropagation();
         setDropTargetStationId(stationId);
+        setExternalFilesOver(hasNativeFileDrag(e.dataTransfer));
       }
     },
     [isPipeSpecDragEvent],
@@ -623,6 +640,7 @@ export function PipelineCanvas({
         e.stopPropagation();
         e.dataTransfer.dropEffect = 'copy';
         setDropTargetStationId(stationId);
+        setExternalFilesOver(hasNativeFileDrag(e.dataTransfer));
       }
     },
     [isPipeSpecDragEvent],
@@ -640,6 +658,12 @@ export function PipelineCanvas({
       e.stopPropagation();
       setDropTargetStationId(null);
       setIsCanvasDropActive(false);
+      setExternalFilesOver(false);
+      if (hasNativeFileDrag(e.dataTransfer)) {
+        onDropBinaryFiles?.(Array.from(e.dataTransfer.files), stationId);
+        onSelectStation(stationId);
+        return;
+      }
       const payload = extractDragPayload(e);
       onDragEndDefinition?.();
       if (!payload) return;
@@ -670,6 +694,7 @@ export function PipelineCanvas({
       onDragEndDefinition,
       onAssignToStation,
       onAssignBinaryFileToStation,
+      onDropBinaryFiles,
       onSelectStation,
       onDropNewStation,
       pan.x,
@@ -916,6 +941,7 @@ export function PipelineCanvas({
       onPointerUp={handleCanvasPointerUp}
       onPointerCancel={handleCanvasPointerUp}
       onContextMenu={handleContextMenu}
+      onDragEnter={handleCanvasDragOver}
       onDragOver={handleCanvasDragOver}
       onDragLeave={handleCanvasDragLeave}
       onDrop={handleCanvasDrop}
@@ -1053,6 +1079,7 @@ export function PipelineCanvas({
               isDropTarget={
                 dropTargetStationId === station.id || touchDropTargetStationId === station.id
               }
+              isExternalFileDrop={externalFilesOver && dropTargetStationId === station.id}
               isDraggingAssignable={isDraggingAssignable}
               isConnectTargetCandidate={
                 Boolean(clickConnectSourceId) && clickConnectSourceId !== station.id
@@ -1114,6 +1141,11 @@ export function PipelineCanvas({
         />
       )}
 
+      {externalFilesOver && isCanvasDropActive && !dropTargetStationId && (
+        <div className="pointer-events-none absolute bottom-20 left-1/2 z-20 -translate-x-1/2 rounded bg-blue-700 px-3 py-2 text-xs font-medium text-white shadow">
+          Drop to attach to the workflow and upload publicly
+        </div>
+      )}
       {stations.length > 0 && (
         <div data-canvas-overlay="true" className={`absolute top-3 right-3 ${rightSidebarCollapsed ? 'xl:right-28' : ''} z-20 flex gap-1 rounded-md border border-slate-200 bg-white p-1 shadow-xs dark:border-slate-700 dark:bg-slate-900`}>
           <button type="button" className="rounded px-2 py-1 text-xs hover:bg-slate-100 dark:hover:bg-slate-800"

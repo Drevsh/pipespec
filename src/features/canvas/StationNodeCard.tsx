@@ -31,6 +31,7 @@ interface StationNodeCardProps {
   isSelected: boolean;
   isHighlighted: boolean;
   isDropTarget: boolean;
+  isExternalFileDrop?: boolean;
   isDraggingAssignable: boolean;
   isConnectTargetCandidate: boolean;
   isWireSourceActive: boolean;
@@ -69,6 +70,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   isSelected,
   isHighlighted,
   isDropTarget,
+  isExternalFileDrop = false,
   isDraggingAssignable,
   isConnectTargetCandidate,
   isWireSourceActive,
@@ -518,9 +520,9 @@ export const StationNodeCard = React.memo(function StationNodeCard({
 
         {isDropTarget && (
           <div className="pt-1.5 border-t border-blue-200 dark:border-blue-800 text-[11px] font-semibold text-blue-700 dark:text-blue-300">
-            Release to assign{' '}
-            {draggingDefinition ? draggingDefinition.name : 'definition'} to{' '}
-            {station.label}
+            {isExternalFileDrop
+              ? `Drop to attach to ${station.label} and upload publicly`
+              : `Release to assign ${draggingDefinition ? draggingDefinition.name : 'definition'} to ${station.label}`}
           </div>
         )}
       </div>

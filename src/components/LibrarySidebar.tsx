@@ -41,6 +41,7 @@ import {
   validateDefinitionFrontmatter,
 } from '../utils/frontmatterValidator';
 import { getTagColors } from '../utils/tagColors';
+import { hasNativeFileDrag } from '../utils/droppedBinaryFiles';
 
 interface LibrarySidebarProps {
   definitions: MarkdownDefinition[];
@@ -72,6 +73,7 @@ interface LibrarySidebarProps {
   onEditMcpServer?: (server: McpServerConfig) => void;
   onToggleWorkflowMcpServer?: (serverId: string) => void;
   onUploadBinaryFile?: (initialFile?: File) => void;
+  onDropBinaryFiles?: (files: File[]) => void;
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onToggleWorkflowBinaryFile?: (fileId: string) => void;
   onDragStartDefinition?: (def: MarkdownDefinition) => void;
@@ -172,6 +174,7 @@ export function LibrarySidebar({
   onEditMcpServer,
   onToggleWorkflowMcpServer,
   onUploadBinaryFile,
+  onDropBinaryFiles,
   onEditBinaryFile,
   onToggleWorkflowBinaryFile,
   onDragStartDefinition,
@@ -1105,7 +1108,7 @@ export function LibrarySidebar({
               <section
                 data-testid="library-section-files"
                 onDragOver={(e) => {
-                  if (Array.from(e.dataTransfer.types).includes('Files')) {
+                  if (hasNativeFileDrag(e.dataTransfer)) {
                     e.preventDefault();
                     setDropSectionKind('files');
                   }
@@ -1116,10 +1119,10 @@ export function LibrarySidebar({
                   }
                 }}
                 onDrop={(e) => {
-                  if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                  if (hasNativeFileDrag(e.dataTransfer)) {
                     e.preventDefault();
                     setDropSectionKind(null);
-                    onUploadBinaryFile?.(e.dataTransfer.files[0]);
+                    onDropBinaryFiles?.(Array.from(e.dataTransfer.files));
                   }
                 }}
                 className={

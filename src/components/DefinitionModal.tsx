@@ -26,6 +26,7 @@ import {
   type FrontmatterStandard,
 } from '../utils/frontmatterValidator';
 import { getTagColors } from '../utils/tagColors';
+import { MarkdownPreview } from './MarkdownPreview';
 
 interface DefinitionModalProps {
   initialDefinition: MarkdownDefinition | null;
@@ -146,6 +147,7 @@ export function DefinitionModal({
     initialDefinition?.content || makeInitialContent('', []),
   );
   const [contentTouched, setContentTouched] = useState(!isNew);
+  const [markdownView, setMarkdownView] = useState<'source' | 'preview'>('source');
   const [validationTarget, setValidationTarget] = useState<ValidationTarget>(
     isNew && supportsSpecValidation ? workflowHarness : 'either',
   );
@@ -617,6 +619,10 @@ export function DefinitionModal({
                 </div>
               )}
             </div>
+            <div role="group" aria-label="Markdown display" className="mb-2 flex gap-1">
+              <button type="button" aria-pressed={markdownView === 'source'} onClick={() => setMarkdownView('source')} className="rounded border border-slate-200 px-2 py-1 text-xs aria-pressed:bg-slate-200 dark:border-slate-700 dark:aria-pressed:bg-slate-700">Source</button>
+              <button type="button" aria-pressed={markdownView === 'preview'} onClick={() => setMarkdownView('preview')} className="rounded border border-slate-200 px-2 py-1 text-xs aria-pressed:bg-slate-200 dark:border-slate-700 dark:aria-pressed:bg-slate-700">Preview</button>
+            </div>
             <textarea
               id="def-markdown-textarea"
               rows={12}
@@ -625,8 +631,14 @@ export function DefinitionModal({
               onChange={(e) => {
                 if (!isReadOnly) handleMarkdownChange(e.target.value);
               }}
+              hidden={markdownView !== 'source'}
               className="w-full p-3 font-mono text-xs leading-relaxed bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:bg-white dark:focus:bg-slate-950 focus:border-blue-600"
             />
+            {markdownView === 'preview' && (
+              <div className="max-h-96 overflow-auto rounded-md border border-slate-200 p-3 dark:border-slate-700">
+                <MarkdownPreview markdown={content} />
+              </div>
+            )}
           </div>
 
           <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">

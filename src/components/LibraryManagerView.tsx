@@ -29,6 +29,7 @@ import {
 } from '../utils/frontmatterValidator';
 import { summarizeMcpServerTarget } from '../utils/mcpConfig';
 import { getTagColors } from '../utils/tagColors';
+import { hasNativeFileDrag } from '../utils/droppedBinaryFiles';
 import { BinaryFilesSection } from '../features/library/BinaryFilesSection';
 import { McpServersSection } from '../features/library/McpServersSection';
 
@@ -56,6 +57,7 @@ interface LibraryManagerViewProps {
   onDeleteMcpServer?: (serverId: string) => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
   onUploadBinaryFile?: (initialFile?: File) => void;
+  onDropBinaryFiles?: (files: File[]) => void;
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onDeleteBinaryFile?: (file: BinaryFileAsset) => void;
   onToggleWorkflowBinaryFile?: (fileId: string) => void;
@@ -92,6 +94,7 @@ export function LibraryManagerView({
   onDeleteMcpServer,
   onToggleWorkflowMcp,
   onUploadBinaryFile,
+  onDropBinaryFiles,
   onEditBinaryFile,
   onDeleteBinaryFile,
   onToggleWorkflowBinaryFile,
@@ -176,12 +179,9 @@ export function LibraryManagerView({
   }, [definitions]);
 
   const handleDrop = (e: React.DragEvent) => {
+    if (isFilesTab) return;
     e.preventDefault();
     setDragActive(false);
-    if (isFilesTab && e.dataTransfer.files?.length) {
-      onUploadBinaryFile?.(e.dataTransfer.files[0]);
-      return;
-    }
     if (!canContribute) return;
     if (isSubTab && e.dataTransfer.files?.length) {
       onUploadFiles(e.dataTransfer.files, filter);
@@ -240,7 +240,26 @@ export function LibraryManagerView({
   };
 
   return (
-    <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
+    <main
+      className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950"
+      onDragOver={(e) => {
+        if (isFilesTab && hasNativeFileDrag(e.dataTransfer)) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          setDragActive(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragActive(false);
+      }}
+      onDrop={(e) => {
+        if (isFilesTab && hasNativeFileDrag(e.dataTransfer)) {
+          e.preventDefault();
+          setDragActive(false);
+          onDropBinaryFiles?.(Array.from(e.dataTransfer.files));
+        }
+      }}
+    >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-2">
@@ -503,10 +522,11 @@ export function LibraryManagerView({
           <div
             data-testid={isFilesTab ? 'library-files-dropzone' : undefined}
             onDragOver={(e) => {
+              if (isFilesTab) return;
               e.preventDefault();
               setDragActive(true);
             }}
-            onDragLeave={() => setDragActive(false)}
+            onDragLeave={() => { if (!isFilesTab) setDragActive(false); }}
             onDrop={handleDrop}
             onClick={isFilesTab ? () => onUploadBinaryFile?.() : undefined}
             className={`p-4 rounded-lg border border-dashed text-center transition-colors ${
@@ -519,9 +539,9 @@ export function LibraryManagerView({
           >
             {isFilesTab ? (
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                Drop any binary or data file here (up to{' '}
+                Drop binary or data files anywhere on this page (up to{' '}
                 <strong className="text-slate-900 dark:text-slate-100">{MAX_BINARY_FILE_LABEL}</strong>) or
-                click to upload — add an optional description so AI agents know when to read it.
+                click to upload. Dropped files are uploaded to the public library; add descriptions later.
               </p>
             ) : filter === 'station' ? (
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300">

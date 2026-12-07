@@ -76,7 +76,7 @@ export interface PublicCatalogSyncState {
   removeDefinition: (defId: string) => Promise<boolean>;
   persistMcpServer: (server: McpServerConfig) => Promise<boolean>;
   removeMcpServer: (serverId: string) => Promise<boolean>;
-  uploadAndPersistBinaryFile: (input: UploadBinaryFileInput) => Promise<BinaryFileAsset | null>;
+  uploadAndPersistBinaryFile: (input: UploadBinaryFileInput, onFailure?: (message: string) => void) => Promise<BinaryFileAsset | null>;
   persistBinaryFileMetadata: (asset: BinaryFileAsset) => Promise<boolean>;
   removeBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
   persistWorkflow: (record: SavedWorkflowRecord) => Promise<boolean>;
@@ -129,16 +129,17 @@ export function useCloudWorkspaceSync(params: {
 
   const handleError = useCallback((error: unknown) => {
     if (isQuotaExceededError(error)) {
+      const message = 'Daily free-tier Firestore quota exceeded. Quotas reset daily at midnight Pacific.';
       setCloudSyncStatus('quota-exceeded');
-      setCloudError(
-        'Daily free-tier Firestore quota exceeded. Quotas reset daily at midnight Pacific.',
-      );
+      setCloudError(message);
       onNotifyRef.current('Firestore daily quota exceeded. Quotas reset at midnight Pacific.');
+      return message;
     } else {
       const readable = extractReadableError(error);
       setCloudSyncStatus('error');
       setCloudError(readable);
       onNotifyRef.current(`Database sync failed: ${readable}`);
+      return readable;
     }
   }, []);
 
@@ -436,9 +437,11 @@ export function useCloudWorkspaceSync(params: {
   );
 
   const uploadAndPersistBinaryFile = useCallback(
-    async (input: UploadBinaryFileInput): Promise<BinaryFileAsset | null> => {
+    async (input: UploadBinaryFileInput, onFailure?: (message: string) => void): Promise<BinaryFileAsset | null> => {
       if (!canContribute || !uid) {
-        onNotifyRef.current('Sign in with Google to upload files to the shared library.');
+        const message = 'Sign in with Google to upload files to the shared library.';
+        onNotifyRef.current(message);
+        onFailure?.(message);
         return null;
       }
       const fileId = generateBinaryFileId();
@@ -477,7 +480,8 @@ export function useCloudWorkspaceSync(params: {
           // Best-effort cleanup if Firestore metadata save failed after Storage upload
           void deleteBinaryFileFromStorage(fileId, uploadedStoragePath).catch(() => {});
         }
-        handleError(error);
+        const message = handleError(error);
+        onFailure?.(message);
         return null;
       }
     },

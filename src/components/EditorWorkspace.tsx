@@ -114,6 +114,7 @@ export function EditorWorkspace() {
     handleToggleGlobalAssignment,
     handleToggleWorkflowMcp,
     handleToggleWorkflowBinaryFile,
+    handleDropBinaryFiles,
     handleAssignBinaryFileToStation,
     handleRemoveBinaryFileFromStation,
     handleToggleSelectedStationBinaryFile,
@@ -218,6 +219,7 @@ export function EditorWorkspace() {
     onToggleWorkflowMcpServer: handleToggleWorkflowMcp,
     onUploadBinaryFile: (initialFile?: File) =>
       handleOpenUploadBinaryFile(initialFile),
+    onDropBinaryFiles: (files: File[]) => void handleDropBinaryFiles(files, null),
     onEditBinaryFile: (file: BinaryFileAsset) =>
       openModal({ type: 'binary-file', file }),
     onToggleWorkflowBinaryFile: handleToggleWorkflowBinaryFile,
@@ -323,6 +325,7 @@ export function EditorWorkspace() {
           onAssignGlobal={handleAssignGlobal}
           onRemoveGlobal={handleRemoveGlobal}
           onToggleWorkflowBinaryFile={handleToggleWorkflowBinaryFile}
+          onDropBinaryFiles={(files) => void handleDropBinaryFiles(files, { kind: 'workflow' })}
           onUploadBinaryFile={() =>
             handleOpenUploadBinaryFile(undefined, { assignToWorkflow: true })
           }
@@ -375,6 +378,18 @@ export function EditorWorkspace() {
           onAssignToStation={handleAssignToStation}
           onRemoveFromStation={handleRemoveFromStation}
           onAssignBinaryFileToStation={handleAssignBinaryFileToStation}
+          onAssignBinaryFileToWorkflow={(fileId) => {
+            if (
+              (state.binaryFiles || []).some((file) => file.id === fileId) &&
+              !(state.workflow.globalBinaryFileIds || []).includes(fileId)
+            ) {
+              handleToggleWorkflowBinaryFile(fileId);
+            }
+          }}
+          onDropBinaryFiles={(files, stationId) => void handleDropBinaryFiles(
+            files,
+            stationId ? { kind: 'station', stationId } : { kind: 'workflow' },
+          )}
           onRemoveBinaryFileFromStation={handleRemoveBinaryFileFromStation}
           onConnectStations={handleConnectStations}
           onDeleteStation={handleDeleteStation}

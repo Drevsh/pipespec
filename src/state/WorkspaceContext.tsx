@@ -98,6 +98,8 @@ import {
 } from '../utils/workflowGenerator';
 import { applyNewWorkflowDefaults } from '../utils/workflowDefaults';
 import { applyBulkStationAction, type BulkStationAction } from '../utils/bulkStations';
+import { attachDroppedBinaryFiles, uploadDroppedBinaryFiles, type BinaryFileDropTarget } from '../utils/droppedBinaryFiles';
+import { deriveBinaryDisplayName, validateBinaryFileUpload } from '../utils/binaryFiles';
 import { getInitialStationWidth, getStationWidth } from '../features/canvas/canvasGeometry';
 import { normalizePipelineState } from '../utils/workspaceMigrations';
 import {
@@ -171,6 +173,7 @@ export interface WorkspaceContextValue {
   handleDeleteMcpServer: (serverId: string) => void;
   handleToggleWorkflowMcp: (serverId: string) => void;
   handleUploadBinaryFile: (input: BinaryFileUploadSubmit) => Promise<boolean>;
+  handleDropBinaryFiles: (files: File[], target: BinaryFileDropTarget | null) => Promise<void>;
   handleUpdateBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
   handleDeleteBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
   handleToggleWorkflowBinaryFile: (fileId: string) => void;
@@ -279,6 +282,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     createHistoryState(initialDraftRef.current!.state),
   );
   const state = history.present;
+  const dropContextRef = useRef({ workflowId: activeWorkflowId, stations: state.stations });
+  dropContextRef.current = { workflowId: activeWorkflowId, stations: state.stations };
 
   const [ui, dispatchUi] = useReducer(editorUiReducer, undefined, () =>
     createInitialEditorUiState({
@@ -1030,6 +1035,44 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       openModal,
       showNotice,
     ],
+  );
+
+  const handleDropBinaryFiles = useCallback(
+    async (files: File[], target: BinaryFileDropTarget | null) => {
+      if (!files.length) {
+        showNotice('No files were dropped. Drop files rather than folders.');
+        return;
+      }
+      if (!canContribute) {
+        showNotice('Sign in with Google to upload files to the public shared library.');
+        return;
+      }
+      for (const file of files) {
+        const validation = validateBinaryFileUpload(file);
+        if (!validation.valid) {
+          showNotice(validation.error);
+          return;
+        }
+      }
+      const workflowId = activeWorkflowId;
+      showNotice(`Uploading ${files.length} file${files.length === 1 ? '' : 's'} to the public library...`);
+      const { uploaded, failed } = await uploadDroppedBinaryFiles(files, (file, onFailure) =>
+        uploadAndPersistBinaryFile(
+          { file, name: deriveBinaryDisplayName(file.name), description: '', tags: [] },
+          onFailure,
+        ),
+      );
+      const sameWorkflow = dropContextRef.current.workflowId === workflowId;
+      const targetExists = !target || target.kind === 'workflow' || dropContextRef.current.stations.some((station) => station.id === target.stationId);
+      if (uploaded.length) {
+        commitState((prev) => attachDroppedBinaryFiles(prev, uploaded, sameWorkflow && targetExists ? target : null), `Upload ${uploaded.length} file${uploaded.length === 1 ? '' : 's'}`);
+      }
+      const parts: string[] = [];
+      if (uploaded.length) parts.push(`Uploaded ${uploaded.length} file${uploaded.length === 1 ? '' : 's'}${!target ? ' to the library' : sameWorkflow && targetExists ? ' and assigned them' : ' to the library; the original target is no longer active'}`);
+      if (failed.length) parts.push(`Failed: ${failed.join('; ')}`);
+      showNotice(parts.join('. '));
+    },
+    [activeWorkflowId, canContribute, commitState, showNotice, uploadAndPersistBinaryFile],
   );
 
   const handleUploadBinaryFile = useCallback(
@@ -2779,6 +2822,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleDeleteMcpServer,
     handleToggleWorkflowMcp,
     handleUploadBinaryFile,
+    handleDropBinaryFiles,
     handleUpdateBinaryFile,
     handleDeleteBinaryFile,
     handleToggleWorkflowBinaryFile,

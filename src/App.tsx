@@ -28,6 +28,7 @@ function AppShell() {
     openModal,
     showNotice,
     handleUploadFiles,
+    handleDropBinaryFiles,
     handleDeleteDefinition,
     handleDeleteMcpServer,
     handleToggleWorkflowMcp,
@@ -164,6 +165,7 @@ function AppShell() {
               initialSelectedFile: initialFile ?? null,
             })
           }
+          onDropBinaryFiles={(files) => void handleDropBinaryFiles(files, null)}
           onEditBinaryFile={(file) => openModal({ type: 'binary-file', file })}
           onDeleteBinaryFile={(file) => {
             void handleDeleteBinaryFile(file);

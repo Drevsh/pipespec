@@ -13,6 +13,7 @@ import {
 } from './binaryFiles';
 import { createInitialPipelineState } from '../data/starterLibrary';
 import type { BinaryFileAsset } from '../types/pipeline';
+import { attachDroppedBinaryFiles, hasNativeFileDrag, readLibraryFileDrag, uploadDroppedBinaryFiles } from './droppedBinaryFiles';
 
 function makeAsset(overrides: Partial<BinaryFileAsset> & { id: string }): BinaryFileAsset {
   return {
@@ -27,6 +28,59 @@ function makeAsset(overrides: Partial<BinaryFileAsset> & { id: string }): Binary
     ...overrides,
   };
 }
+
+test('dropped files attach only to the intended workflow or station', () => {
+  const state = createInitialPipelineState();
+  const files = [makeAsset({ id: 'one' }), makeAsset({ id: 'two' })];
+  const stationId = state.stations[0].id;
+  const stationResult = attachDroppedBinaryFiles(state, files, { kind: 'station', stationId });
+  assert.deepEqual(stationResult.stations[0].binaryFileIds, ['one', 'two']);
+  assert.deepEqual(stationResult.workflow.globalBinaryFileIds || [], []);
+  assert.deepEqual(state.stations[0].binaryFileIds || [], []);
+  const workflowResult = attachDroppedBinaryFiles(stationResult, [files[0]], { kind: 'workflow' });
+  assert.deepEqual(workflowResult.workflow.globalBinaryFileIds, ['one']);
+  assert.deepEqual(workflowResult.stations[0].binaryFileIds, ['one', 'two']);
+  assert.equal(workflowResult.binaryFiles?.length, 2);
+  const libraryOnly = attachDroppedBinaryFiles(state, files, null);
+  assert.deepEqual(libraryOnly.workflow.globalBinaryFileIds || [], []);
+  assert.deepEqual(libraryOnly.stations[0].binaryFileIds || [], []);
+});
+
+test('library file drag reads its custom payload or plain-text fallback', () => {
+  const data = (custom: string, plain: string) => ({
+    getData: (type: string) => type === 'application/x-pipespec-file' ? custom : plain,
+  });
+  assert.equal(readLibraryFileDrag(data('{"id":"file-1"}', '')), 'file-1');
+  assert.equal(readLibraryFileDrag(data('invalid', 'pipespec:file:file-2')), 'file-2');
+  assert.equal(readLibraryFileDrag(data('', 'pipespec:agent:agent-1')), null);
+});
+
+test('native file drags are detected even when files are protected until drop', () => {
+  const data = (types: string[], kinds: string[], fileCount = 0) => ({
+    types,
+    items: kinds.map((kind) => ({ kind })),
+    files: { length: fileCount },
+  });
+  assert.equal(hasNativeFileDrag(data(['Files'], [])), true);
+  assert.equal(hasNativeFileDrag(data([], ['file'])), true);
+  assert.equal(hasNativeFileDrag(data([], [], 1)), true);
+  assert.equal(hasNativeFileDrag(data(['text/plain'], ['string'])), false);
+});
+
+test('batch drops retain successful uploads and report individual failures', async () => {
+  const files = [{ name: 'good.bin' }, { name: 'bad.bin' }] as File[];
+  const result = await uploadDroppedBinaryFiles(files, async (file, fail) => {
+    if (file.name === 'bad.bin') {
+      fail('Storage unavailable');
+      return null;
+    }
+    return makeAsset({ id: 'good' });
+  });
+  assert.deepEqual(result.uploaded.map((file) => file.id), ['good']);
+  assert.deepEqual(result.failed, ['bad.bin: Storage unavailable']);
+  const assigned = attachDroppedBinaryFiles(createInitialPipelineState(), result.uploaded, { kind: 'workflow' });
+  assert.deepEqual(assigned.workflow.globalBinaryFileIds, ['good']);
+});
 
 test('validateBinaryFileUpload accepts files up to exact 10 MB boundary and rejects larger files', () => {
   const exactMax = validateBinaryFileUpload({

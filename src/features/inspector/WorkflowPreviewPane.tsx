@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, Download } from 'lucide-react';
 import type { WorkflowVariable } from '../../types/pipeline';
 import { downloadSingleMarkdown, formatBytes } from '../../utils/zipExporter';
+import { MarkdownPreview } from '../../components/MarkdownPreview';
 
 interface WorkflowPreviewPaneProps {
   generatedMarkdown: string;
@@ -17,6 +18,7 @@ export function WorkflowPreviewPane({
   onToggleResolveVariables,
 }: WorkflowPreviewPaneProps) {
   const [copied, setCopied] = useState(false);
+  const [rendered, setRendered] = useState(false);
 
   const mdBytes = new TextEncoder().encode(generatedMarkdown).length;
   const mdLines = generatedMarkdown.split('\n').length;
@@ -107,12 +109,16 @@ export function WorkflowPreviewPane({
         )}
       </div>
 
-      <pre
+      <div role="group" aria-label="Workflow markdown display" className="flex gap-1 px-4 py-2">
+        <button type="button" aria-pressed={!rendered} onClick={() => setRendered(false)} className="rounded border border-slate-200 px-2 py-1 text-xs aria-pressed:bg-slate-200 dark:border-slate-700 dark:aria-pressed:bg-slate-700">Source</button>
+        <button type="button" aria-pressed={rendered} onClick={() => setRendered(true)} className="rounded border border-slate-200 px-2 py-1 text-xs aria-pressed:bg-slate-200 dark:border-slate-700 dark:aria-pressed:bg-slate-700">Preview</button>
+      </div>
+      {!rendered ? <pre
         data-testid="live-workflow-markdown"
         className="flex-1 min-h-0 overflow-auto p-4 font-mono text-[11.5px] leading-relaxed text-slate-800 dark:text-slate-200 bg-slate-50/40 dark:bg-slate-950/60 whitespace-pre-wrap break-words select-text"
       >
         {generatedMarkdown}
-      </pre>
+      </pre> : <div className="flex-1 min-h-0 overflow-auto p-4"><MarkdownPreview markdown={generatedMarkdown} /></div>}
     </div>
   );
 }
