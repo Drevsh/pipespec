@@ -175,6 +175,7 @@ service cloud.firestore {
           'targetHarness',
           'globalAgentIds',
           'globalSkillIds',
+          'globalBinaryFileIds',
           'mcpServerIds',
           'workflowTemplateId',
           'inlineDefinitions',
@@ -197,6 +198,7 @@ service cloud.firestore {
         data.targetHarness in ['opencode', 'github-claude'] &&
         isBoundedStringList(data.globalAgentIds, 100) &&
         isBoundedStringList(data.globalSkillIds, 100) &&
+        (!('globalBinaryFileIds' in data) || isBoundedStringList(data.globalBinaryFileIds, 100)) &&
         isBoundedStringList(data.mcpServerIds, 100) &&
         data.workflowTemplateId is string &&
         (data.workflowTemplateId == '' || isValidId(data.workflowTemplateId)) &&
@@ -204,6 +206,62 @@ service cloud.firestore {
         isBoundedMapList(data.variables, 100) &&
         isBoundedMapList(data.stations, 200) &&
         isBoundedMapList(data.edges, 400) &&
+        data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBinaryFile(data, fileId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'visibility',
+          'name',
+          'filename',
+          'description',
+          'mimeType',
+          'sizeBytes',
+          'storagePath',
+          'downloadUrl',
+          'tags',
+          'clientUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'visibility',
+          'name',
+          'filename',
+          'description',
+          'mimeType',
+          'sizeBytes',
+          'storagePath',
+          'downloadUrl',
+          'tags',
+          'clientUpdatedAt',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == fileId &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.visibility == 'public' &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.filename is string && data.filename.size() >= 1 && data.filename.size() <= 200 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 128 &&
+        data.sizeBytes is int && data.sizeBytes >= 0 && data.sizeBytes <= 10485760 &&
+        data.storagePath is string &&
+        data.storagePath.size() >= 1 &&
+        data.storagePath.size() <= 512 &&
+        data.storagePath.matches('^public_files/' + request.auth.uid + '/' + fileId + '/[^/]+$') &&
+        data.downloadUrl is string &&
+        data.downloadUrl.size() <= 2048 &&
+        (data.downloadUrl == '' || data.downloadUrl.matches('^https://.*')) &&
+        isBoundedStringList(data.tags, 30) &&
         data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
@@ -370,6 +428,7 @@ service cloud.firestore {
             'targetHarness',
             'globalAgentIds',
             'globalSkillIds',
+            'globalBinaryFileIds',
             'mcpServerIds',
             'workflowTemplateId',
             'inlineDefinitions',
@@ -383,6 +442,43 @@ service cloud.firestore {
 
       allow delete: if isVerifiedUser() &&
         isValidId(workflowId) &&
+        existing().ownerId == request.auth.uid;
+    }
+
+    match /binaryFiles/{fileId} {
+      allow get: if isValidId(fileId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+
+      allow create: if isVerifiedUser() &&
+        isValidId(fileId) &&
+        isValidBinaryFile(incoming(), fileId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(fileId) &&
+        isValidBinaryFile(incoming(), fileId) &&
+        existing().ownerId == request.auth.uid &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().id == existing().id &&
+        incoming().visibility == existing().visibility &&
+        incoming().storagePath == existing().storagePath &&
+        incoming().sizeBytes == existing().sizeBytes &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          // Action: Update binary file display name, optional agent description, and tags
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name',
+            'description',
+            'tags',
+            'clientUpdatedAt',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(fileId) &&
         existing().ownerId == request.auth.uid;
     }
 

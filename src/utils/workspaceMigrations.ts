@@ -1,5 +1,6 @@
 import { STARTER_DEFINITIONS } from '../data/starterLibrary';
 import type {
+  BinaryFileAsset,
   CanvasStation,
   MarkdownDefinition,
   McpServerConfig,
@@ -114,16 +115,24 @@ export function normalizePipelineState(parsed: PipelineState): PipelineState {
     ? parsed.workflow.mcpServerIds.filter((id) => validMcpIds.has(id))
     : [];
 
+  const normalizedBinaryFiles: BinaryFileAsset[] = Array.isArray(parsed.binaryFiles)
+    ? parsed.binaryFiles.filter((f): f is BinaryFileAsset => Boolean(f && typeof f.id === 'string'))
+    : [];
+
   return {
     ...parsed,
     workflow: {
       ...parsed.workflow,
       targetHarness,
+      globalBinaryFileIds: Array.isArray(parsed.workflow.globalBinaryFileIds)
+        ? parsed.workflow.globalBinaryFileIds.filter((id) => typeof id === 'string')
+        : [],
       mcpServerIds: normalizedMcpServerIds,
       variables: Array.isArray(parsed.workflow.variables) ? parsed.workflow.variables : [],
     },
     definitions,
     mcpServers: normalizedMcpServers,
+    binaryFiles: normalizedBinaryFiles,
   };
 }
 
@@ -171,11 +180,13 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
     const normalized = normalizePipelineState(raw as unknown as PipelineState);
     const definitions = normalized.definitions;
     const mcpServers = normalized.mcpServers || [];
+    const binaryFiles = normalized.binaryFiles || [];
     return {
       version: CURRENT_WORKSPACE_SCHEMA_VERSION,
       activeWorkflowId: 'wf-default',
       definitions,
       mcpServers,
+      binaryFiles,
       workflows: [
         {
           id: 'wf-default',
@@ -184,6 +195,7 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
             ...normalized,
             definitions,
             mcpServers,
+            binaryFiles,
           },
         },
       ],
@@ -273,6 +285,12 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
 
   const validMcpIds = new Set(normalizedMcp.map((s) => s.id));
 
+  const sharedBinaryFiles: BinaryFileAsset[] = Array.isArray(raw.binaryFiles)
+    ? (raw.binaryFiles as BinaryFileAsset[]).filter(
+        (f): f is BinaryFileAsset => Boolean(f && typeof f.id === 'string'),
+      )
+    : [];
+
   const workflows: SavedWorkflowRecord[] = parsedEntries.map((entry) => {
     const targetHarness: WorkflowHarness =
       entry.workflow.targetHarness === 'github-claude' ? 'github-claude' : 'opencode';
@@ -287,11 +305,15 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
         workflow: {
           ...entry.workflow,
           targetHarness,
+          globalBinaryFileIds: Array.isArray(entry.workflow.globalBinaryFileIds)
+            ? entry.workflow.globalBinaryFileIds.filter((id) => typeof id === 'string')
+            : [],
           mcpServerIds,
           variables: Array.isArray(entry.workflow.variables) ? entry.workflow.variables : [],
         },
         definitions: normalizedDefs,
         mcpServers: normalizedMcp,
+        binaryFiles: sharedBinaryFiles,
         stations: entry.stations,
         edges: entry.edges,
       },
@@ -303,6 +325,7 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
     activeWorkflowId,
     definitions: normalizedDefs,
     mcpServers: normalizedMcp,
+    binaryFiles: sharedBinaryFiles,
     workflows,
   };
 }

@@ -2,16 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isQuotaExceededError } from '../firebase';
 import { useAuth } from '../state/AuthContext';
 import type {
+  BinaryFileAsset,
   MarkdownDefinition,
   McpServerConfig,
   WorkflowCollection,
 } from '../types/pipeline';
 import {
+  deleteBinaryFileFromStorage,
+  uploadBinaryFileToStorage,
+} from '../utils/firebaseStorageService';
+import { generateBinaryFileId } from '../utils/firestoreSerializer';
+import {
+  deleteBinaryFileFromCatalog,
   deleteDefinitionFromCatalog,
   deleteMcpServerFromCatalog,
   deleteWorkflowCollectionFromCatalog,
   deleteWorkflowFromCatalog,
   loadPublicCatalogFromFirestore,
+  saveBinaryFileToCatalog,
   saveDefinitionsBatchToCatalog,
   saveDefinitionToCatalog,
   saveMcpServerToCatalog,
@@ -31,8 +39,16 @@ export type CloudSyncStatus =
 export interface CatalogOwnershipMaps {
   definitions: Record<string, string>;
   mcpServers: Record<string, string>;
+  binaryFiles: Record<string, string>;
   workflows: Record<string, string>;
   collections: Record<string, string>;
+}
+
+export interface UploadBinaryFileInput {
+  file: File;
+  name: string;
+  description: string;
+  tags: string[];
 }
 
 export interface PublicCatalogSyncState {
@@ -47,6 +63,8 @@ export interface PublicCatalogSyncState {
   canDeleteDefinition: (defId: string) => boolean;
   canEditMcpServer: (serverId: string) => boolean;
   canDeleteMcpServer: (serverId: string) => boolean;
+  canEditBinaryFile: (fileId: string) => boolean;
+  canDeleteBinaryFile: (fileId: string) => boolean;
   canEditWorkflow: (workflowId: string) => boolean;
   canDeleteWorkflow: (workflowId: string) => boolean;
   canEditCollection: (collectionId: string) => boolean;
@@ -58,6 +76,9 @@ export interface PublicCatalogSyncState {
   removeDefinition: (defId: string) => Promise<boolean>;
   persistMcpServer: (server: McpServerConfig) => Promise<boolean>;
   removeMcpServer: (serverId: string) => Promise<boolean>;
+  uploadAndPersistBinaryFile: (input: UploadBinaryFileInput) => Promise<BinaryFileAsset | null>;
+  persistBinaryFileMetadata: (asset: BinaryFileAsset) => Promise<boolean>;
+  removeBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
   persistWorkflow: (record: SavedWorkflowRecord) => Promise<boolean>;
   removeWorkflow: (workflowId: string) => Promise<boolean>;
   persistWorkflowCollection: (collectionItem: WorkflowCollection) => Promise<boolean>;
@@ -94,6 +115,7 @@ export function useCloudWorkspaceSync(params: {
   const [catalogOwners, setCatalogOwners] = useState<CatalogOwnershipMaps>({
     definitions: {},
     mcpServers: {},
+    binaryFiles: {},
     workflows: {},
     collections: {},
   });
@@ -129,6 +151,7 @@ export function useCloudWorkspaceSync(params: {
         setCatalogOwners({
           definitions: data.ownerByDefId,
           mcpServers: data.ownerByMcpId,
+          binaryFiles: data.ownerByBinaryFileId,
           workflows: data.ownerByWorkflowId,
           collections: data.ownerByCollectionId,
         });
@@ -139,7 +162,7 @@ export function useCloudWorkspaceSync(params: {
         setLastSyncedAt(new Date().toISOString());
         if (announce) {
           onNotifyRef.current(
-            `Refreshed catalog (${data.remoteCounts.collections} collections, ${data.remoteCounts.workflows} workflows, ${data.remoteCounts.definitions} definitions)`,
+            `Refreshed catalog (${data.remoteCounts.collections} collections, ${data.remoteCounts.workflows} workflows, ${data.remoteCounts.definitions} definitions, ${data.remoteCounts.binaryFiles} files)`,
           );
         }
       } catch (error) {
@@ -190,6 +213,23 @@ export function useCloudWorkspaceSync(params: {
       return catalogOwners.mcpServers[serverId] === uid;
     },
     [canContribute, uid, catalogOwners.mcpServers],
+  );
+
+  const canEditBinaryFile = useCallback(
+    (fileId: string) => {
+      if (!canContribute || !uid) return false;
+      const owner = catalogOwners.binaryFiles[fileId];
+      return !owner || owner === uid;
+    },
+    [canContribute, uid, catalogOwners.binaryFiles],
+  );
+
+  const canDeleteBinaryFile = useCallback(
+    (fileId: string) => {
+      if (!canContribute || !uid) return false;
+      return catalogOwners.binaryFiles[fileId] === uid;
+    },
+    [canContribute, uid, catalogOwners.binaryFiles],
   );
 
   const canEditWorkflow = useCallback(
@@ -395,6 +435,118 @@ export function useCloudWorkspaceSync(params: {
     [canContribute, uid, handleError],
   );
 
+  const uploadAndPersistBinaryFile = useCallback(
+    async (input: UploadBinaryFileInput): Promise<BinaryFileAsset | null> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to upload files to the shared library.');
+        return null;
+      }
+      const fileId = generateBinaryFileId();
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      let uploadedStoragePath = '';
+      try {
+        const uploaded = await uploadBinaryFileToStorage({
+          uid,
+          fileId,
+          file: input.file,
+        });
+        uploadedStoragePath = uploaded.storagePath;
+        const asset: BinaryFileAsset = {
+          id: fileId,
+          name: input.name.trim() || uploaded.sanitizedFilename,
+          filename: uploaded.sanitizedFilename,
+          description: input.description.trim(),
+          mimeType: uploaded.mimeType,
+          sizeBytes: uploaded.sizeBytes,
+          storagePath: uploaded.storagePath,
+          downloadUrl: uploaded.downloadUrl,
+          tags: input.tags,
+          updatedAt: new Date().toISOString(),
+        };
+        const savedId = await saveBinaryFileToCatalog(uid, asset, false);
+        setCatalogOwners((prev) => ({
+          ...prev,
+          binaryFiles: { ...prev.binaryFiles, [savedId]: uid },
+        }));
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return { ...asset, id: savedId };
+      } catch (error) {
+        if (uploadedStoragePath) {
+          // Best-effort cleanup if Firestore metadata save failed after Storage upload
+          void deleteBinaryFileFromStorage(fileId, uploadedStoragePath).catch(() => {});
+        }
+        handleError(error);
+        return null;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const persistBinaryFileMetadata = useCallback(
+    async (asset: BinaryFileAsset): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to update file details.');
+        return false;
+      }
+      const existingOwner = ownersRef.current.binaryFiles[asset.id];
+      if (!existingOwner || existingOwner !== uid) {
+        onNotifyRef.current('Only the original uploader can edit this file.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        await saveBinaryFileToCatalog(uid, asset, true);
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
+  const removeBinaryFile = useCallback(
+    async (asset: BinaryFileAsset): Promise<boolean> => {
+      if (!canContribute || !uid) {
+        onNotifyRef.current('Sign in with Google to delete shared files.');
+        return false;
+      }
+      const owner = ownersRef.current.binaryFiles[asset.id];
+      if (!owner || owner !== uid) {
+        onNotifyRef.current('Only the original uploader can delete this file.');
+        return false;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        await deleteBinaryFileFromCatalog(asset.id);
+        // Clean up underlying Cloud Storage object (ignore object-not-found)
+        try {
+          await deleteBinaryFileFromStorage(asset.id, asset.storagePath);
+        } catch (storageErr) {
+          console.warn('Could not delete Storage blob after Firestore delete:', storageErr);
+        }
+        setCatalogOwners((prev) => {
+          const nextFiles = { ...prev.binaryFiles };
+          delete nextFiles[asset.id];
+          return { ...prev, binaryFiles: nextFiles };
+        });
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return true;
+      } catch (error) {
+        handleError(error);
+        return false;
+      }
+    },
+    [canContribute, uid, handleError],
+  );
+
   const persistWorkflow = useCallback(
     async (record: SavedWorkflowRecord): Promise<boolean> => {
       if (!canContribute || !uid) {
@@ -549,6 +701,8 @@ export function useCloudWorkspaceSync(params: {
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
+    canEditBinaryFile,
+    canDeleteBinaryFile,
     canEditWorkflow,
     canDeleteWorkflow,
     canEditCollection,
@@ -560,6 +714,9 @@ export function useCloudWorkspaceSync(params: {
     removeDefinition,
     persistMcpServer,
     removeMcpServer,
+    uploadAndPersistBinaryFile,
+    persistBinaryFileMetadata,
+    removeBinaryFile,
     persistWorkflow,
     removeWorkflow,
     persistWorkflowCollection,

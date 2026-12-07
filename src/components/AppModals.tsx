@@ -1,4 +1,6 @@
+import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
+import { BinaryFileModal } from './BinaryFileModal';
 import { CommandPaletteModal } from './CommandPaletteModal';
 import { DefinitionModal } from './DefinitionModal';
 import { ExportModal } from './ExportModal';
@@ -9,6 +11,7 @@ import { StationUploadReviewModal } from './StationUploadReviewModal';
 import { WorkflowCollectionModal } from './WorkflowCollectionModal';
 
 export function AppModals() {
+  const { signInWithGoogle } = useAuth();
   const {
     workspace,
     state,
@@ -16,6 +19,7 @@ export function AppModals() {
     exportHarness,
     setExportHarness,
     activeWorkflowHarness,
+    selectedStation,
     paletteCommands,
     touchDrag,
     openModal,
@@ -26,6 +30,9 @@ export function AppModals() {
     handleDeleteDefinition,
     handleSaveMcpServer,
     handleDeleteMcpServer,
+    handleUploadBinaryFile,
+    handleUpdateBinaryFile,
+    handleDeleteBinaryFile,
     handleUpdateWorkflow,
     handleCommitImport,
     handleExecuteCommand,
@@ -34,6 +41,8 @@ export function AppModals() {
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
+    canEditBinaryFile,
+    canDeleteBinaryFile,
     canDeleteWorkflow,
     isWorkflowPublished,
     handleSaveWorkflowCollection,
@@ -58,6 +67,15 @@ export function AppModals() {
     modal?.type === 'mcp' &&
     Boolean(modal.server) &&
     canDeleteMcpServer(modal.server!.id);
+
+  const fileReadOnly =
+    modal?.type === 'binary-file' &&
+    Boolean(modal.file) &&
+    !canEditBinaryFile(modal.file!.id);
+  const fileCanDelete =
+    modal?.type === 'binary-file' &&
+    Boolean(modal.file) &&
+    canDeleteBinaryFile(modal.file!.id);
 
   return (
     <>
@@ -132,6 +150,28 @@ export function AppModals() {
           }
           onSave={handleSaveMcpServer}
           onDelete={mcpCanDelete ? handleDeleteMcpServer : undefined}
+          onClose={closeModal}
+        />
+      )}
+
+      {modal?.type === 'binary-file' && (
+        <BinaryFileModal
+          initialFile={modal.file}
+          initialSelectedFile={modal.initialSelectedFile ?? null}
+          selectedStationLabel={selectedStation?.label ?? null}
+          defaultAssignToWorkflow={modal.defaultAssignToWorkflow ?? false}
+          defaultAssignToSelectedStation={modal.defaultAssignToSelectedStation ?? false}
+          canContribute={canContribute}
+          readOnly={fileReadOnly}
+          readOnlyReason={
+            !canContribute
+              ? 'Read-only — sign in to edit your own uploaded files.'
+              : 'Read-only — only the contributor who uploaded this file can edit it.'
+          }
+          onRequestSignIn={() => void signInWithGoogle()}
+          onUpload={handleUploadBinaryFile}
+          onUpdate={handleUpdateBinaryFile}
+          onDelete={fileCanDelete ? handleDeleteBinaryFile : undefined}
           onClose={closeModal}
         />
       )}

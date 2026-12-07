@@ -12,6 +12,19 @@ export interface MarkdownDefinition {
   outputs?: string[];
 }
 
+export interface BinaryFileAsset {
+  id: string;
+  name: string;
+  filename: string;
+  description: string;
+  mimeType: string;
+  sizeBytes: number;
+  storagePath: string;
+  downloadUrl: string;
+  tags: string[];
+  updatedAt?: string;
+}
+
 export interface CanvasStation {
   id: string;
   definitionId: string;
@@ -21,6 +34,7 @@ export interface CanvasStation {
   width?: number;
   agentIds: string[];
   skillIds: string[];
+  binaryFileIds?: string[];
   notes?: string;
 }
 
@@ -77,6 +91,7 @@ export interface WorkflowConfig {
   targetHarness: WorkflowHarness;
   globalAgentIds: string[];
   globalSkillIds: string[];
+  globalBinaryFileIds?: string[];
   mcpServerIds?: string[];
   workflowTemplateId: string | null;
   inlineDefinitions: boolean;
@@ -87,6 +102,7 @@ export interface PipelineState {
   workflow: WorkflowConfig;
   definitions: MarkdownDefinition[];
   mcpServers?: McpServerConfig[];
+  binaryFiles?: BinaryFileAsset[];
   stations: CanvasStation[];
   edges: PipelineEdge[];
 }
@@ -100,8 +116,14 @@ export type ExportHarnessPreset =
 export interface ExportFileEntry {
   path: string;
   content: string;
-  category: 'workflow' | 'station' | 'agent' | 'skill' | 'config';
+  category: 'workflow' | 'station' | 'agent' | 'skill' | 'config' | 'asset';
   sizeBytes: number;
+  isBinary?: boolean;
+  binaryFileId?: string;
+  mimeType?: string;
+  description?: string;
+  storagePath?: string;
+  downloadUrl?: string;
 }
 
 export type CollectionHarnessPreference = 'auto' | ExportHarnessPreset;

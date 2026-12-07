@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { PanelRightClose, X } from 'lucide-react';
 import type {
+  BinaryFileAsset,
   CanvasStation,
   MarkdownDefinition,
   McpServerConfig,
@@ -21,6 +22,7 @@ interface InspectorPanelProps {
   edges: PipelineEdge[];
   definitions: MarkdownDefinition[];
   mcpServers?: McpServerConfig[];
+  binaryFiles?: BinaryFileAsset[];
   selectedStationId: string | null;
   selectedEdgeId: string | null;
   generatedMarkdown: string;
@@ -31,7 +33,11 @@ interface InspectorPanelProps {
   onChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
   onUpdateStation: (stationId: string, patch: Partial<CanvasStation>) => void;
   onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
+  onRemoveBinaryFileFromStation?: (stationId: string, fileId: string) => void;
   onRemoveGlobal: (defId: string, kind: 'agent' | 'skill') => void;
+  onToggleWorkflowBinaryFile?: (fileId: string) => void;
+  onUploadBinaryFile?: () => void;
+  onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onDuplicateStation?: (stationId: string) => void;
   onDeleteStation: (stationId: string) => void;
   onConnectStations: (sourceId: string, targetId: string) => void;
@@ -54,6 +60,7 @@ export function InspectorPanel({
   edges,
   definitions,
   mcpServers = [],
+  binaryFiles = [],
   selectedStationId,
   selectedEdgeId,
   generatedMarkdown,
@@ -64,7 +71,11 @@ export function InspectorPanel({
   onChangeWorkflowHarness,
   onUpdateStation,
   onRemoveFromStation,
+  onRemoveBinaryFileFromStation,
   onRemoveGlobal,
+  onToggleWorkflowBinaryFile,
+  onUploadBinaryFile,
+  onEditBinaryFile,
   onDuplicateStation,
   onDeleteStation,
   onConnectStations,
@@ -81,6 +92,10 @@ export function InspectorPanel({
   const [tab, setTab] = useState<PanelTab>('inspector');
 
   const defMap = useMemo(() => new Map(definitions.map((d) => [d.id, d])), [definitions]);
+  const binaryFileMap = useMemo(
+    () => new Map(binaryFiles.map((f) => [f.id, f])),
+    [binaryFiles],
+  );
   const stationMap = useMemo(() => new Map(stations.map((s) => [s.id, s])), [stations]);
 
   const selectedStation = selectedStationId ? stationMap.get(selectedStationId) : undefined;
@@ -180,11 +195,14 @@ export function InspectorPanel({
           edges={edges}
           stationMap={stationMap}
           defMap={defMap}
+          binaryFileMap={binaryFileMap}
           harnessLabel={harnessLabel}
           workflowVariables={workflowVariables}
           contract={selectedStationContract}
           onUpdateStation={onUpdateStation}
           onRemoveFromStation={onRemoveFromStation}
+          onRemoveBinaryFileFromStation={onRemoveBinaryFileFromStation}
+          onEditBinaryFile={onEditBinaryFile}
           onDuplicateStation={onDuplicateStation}
           onDeleteStation={onDeleteStation}
           onConnectStations={onConnectStations}
@@ -205,10 +223,14 @@ export function InspectorPanel({
           targetHarness={targetHarness}
           harnessLabel={harnessLabel}
           defMap={defMap}
+          binaryFileMap={binaryFileMap}
           allWorkflows={allWorkflows}
           mcpServers={mcpServers}
           onUpdateWorkflow={onUpdateWorkflow}
           onRemoveGlobal={onRemoveGlobal}
+          onToggleWorkflowBinaryFile={onToggleWorkflowBinaryFile}
+          onUploadBinaryFile={onUploadBinaryFile}
+          onEditBinaryFile={onEditBinaryFile}
           onChangeWorkflowHarness={onChangeWorkflowHarness}
           onToggleWorkflowMcp={onToggleWorkflowMcp}
           onCreateMcpServer={onCreateMcpServer}

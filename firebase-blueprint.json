@@ -231,6 +231,10 @@
           "type": "array",
           "description": "Bounded list of up to 100 global skill definition IDs."
         },
+        "globalBinaryFileIds": {
+          "type": "array",
+          "description": "Bounded list of up to 100 global binary file asset IDs attached to the workflow."
+        },
         "mcpServerIds": {
           "type": "array",
           "description": "Bounded list of up to 100 assigned MCP server IDs."
@@ -289,6 +293,107 @@
         "variables",
         "stations",
         "edges",
+        "clientUpdatedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BinaryFile": {
+      "title": "BinaryFile",
+      "description": "Metadata record for a publicly readable binary or reference file (up to 10 MB) stored in Firebase Cloud Storage and assignable to workflows or stations.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique binary file identifier matching the Firestore document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the contributor who uploaded this file.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "visibility": {
+          "type": "string",
+          "description": "Catalog visibility scope.",
+          "enum": ["public"]
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable display name for the file.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "filename": {
+          "type": "string",
+          "description": "Sanitized filename exported under files/<filename>.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional agent-facing description explaining what the file contains and when to inspect it.",
+          "maxLength": 2000
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "MIME type of the uploaded file.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "sizeBytes": {
+          "type": "integer",
+          "description": "File size in bytes (capped at 10 MB = 10485760 bytes).",
+          "minimum": 0,
+          "maximum": 10485760
+        },
+        "storagePath": {
+          "type": "string",
+          "description": "Cloud Storage object path under public_files/{uid}/{fileId}/{filename}.",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "downloadUrl": {
+          "type": "string",
+          "description": "HTTPS download URL returned by Firebase Storage.",
+          "maxLength": 2048
+        },
+        "tags": {
+          "type": "array",
+          "description": "Bounded list of up to 30 tag strings."
+        },
+        "clientUpdatedAt": {
+          "type": "string",
+          "description": "ISO timestamp of last edit for display sorting.",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when last updated."
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "visibility",
+        "name",
+        "filename",
+        "description",
+        "mimeType",
+        "sizeBytes",
+        "storagePath",
+        "downloadUrl",
+        "tags",
         "clientUpdatedAt",
         "createdAt",
         "updatedAt"
@@ -398,6 +503,10 @@
     "/workflows/{workflowId}": {
       "schema": { "$ref": "#/entities/Workflow" },
       "description": "Shared public library of AI pipeline workflows readable by anyone and writable only by verified signed-in contributors."
+    },
+    "/binaryFiles/{fileId}": {
+      "schema": { "$ref": "#/entities/BinaryFile" },
+      "description": "Shared public library of binary and reference file metadata (backed by Firebase Storage, up to 10 MB) readable by anyone and writable only by verified signed-in contributors."
     },
     "/workflowCollections/{collectionId}": {
       "schema": { "$ref": "#/entities/WorkflowCollection" },

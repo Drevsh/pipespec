@@ -3,6 +3,7 @@ import { PIPELINE_PRESETS } from '../data/starterLibrary';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 import type {
+  BinaryFileAsset,
   DefinitionKind,
   MarkdownDefinition,
   McpServerConfig,
@@ -109,6 +110,10 @@ export function EditorWorkspace() {
     handleRemoveGlobal,
     handleToggleGlobalAssignment,
     handleToggleWorkflowMcp,
+    handleToggleWorkflowBinaryFile,
+    handleAssignBinaryFileToStation,
+    handleRemoveBinaryFileFromStation,
+    handleToggleSelectedStationBinaryFile,
     handleConnectStations,
     handleUpdateEdge,
     handleDeleteEdge,
@@ -128,6 +133,7 @@ export function EditorWorkspace() {
     workflowCollections,
     canEditDefinition,
     canEditMcpServer,
+    canEditBinaryFile,
     canEditWorkflow,
     canEditCollection,
     isWorkflowPublished,
@@ -166,20 +172,37 @@ export function EditorWorkspace() {
     openModal({ type: 'mcp', server: null });
   };
 
+  const handleOpenUploadBinaryFile = (
+    initialFile?: File,
+    options?: { assignToWorkflow?: boolean; assignToSelectedStation?: boolean },
+  ) => {
+    openModal({
+      type: 'binary-file',
+      file: null,
+      initialSelectedFile: initialFile ?? null,
+      defaultAssignToWorkflow: options?.assignToWorkflow ?? false,
+      defaultAssignToSelectedStation: options?.assignToSelectedStation ?? Boolean(selectedStation),
+    });
+  };
+
   const sharedLibraryProps = {
     definitions: state.definitions,
     mcpServers: state.mcpServers || [],
+    binaryFiles: state.binaryFiles || [],
     workflowMcpServerIds: state.workflow.mcpServerIds || [],
     targetHarness: activeWorkflowHarness,
     globalAgentIds: state.workflow.globalAgentIds,
     globalSkillIds: state.workflow.globalSkillIds,
+    globalBinaryFileIds: state.workflow.globalBinaryFileIds || [],
     workflowTemplateId: state.workflow.workflowTemplateId,
     selectedStation,
     stationUsageCounts,
     canContribute,
     canEditDefinition,
     canEditMcpServer,
+    canEditBinaryFile,
     onToggleStationAssignment: handleToggleSelectedStationDefinition,
+    onToggleStationBinaryFile: handleToggleSelectedStationBinaryFile,
     onClearSelectedStation: () => dispatchUi({ type: 'SELECT_STATION', stationId: null }),
     onUploadFiles: handleUploadFiles,
     onCreateNew: handleGuardedCreateNew,
@@ -190,6 +213,11 @@ export function EditorWorkspace() {
     onEditMcpServer: (server: McpServerConfig) =>
       openModal({ type: 'mcp', server }),
     onToggleWorkflowMcpServer: handleToggleWorkflowMcp,
+    onUploadBinaryFile: (initialFile?: File) =>
+      handleOpenUploadBinaryFile(initialFile),
+    onEditBinaryFile: (file: BinaryFileAsset) =>
+      openModal({ type: 'binary-file', file }),
+    onToggleWorkflowBinaryFile: handleToggleWorkflowBinaryFile,
     onDragStartDefinition: setDraggingDefinition,
     onDragEndDefinition: () => setDraggingDefinition(null),
     onStartTouchDrag: handleStartTouchDrag,
@@ -201,6 +229,7 @@ export function EditorWorkspace() {
     edges: state.edges,
     definitions: state.definitions,
     mcpServers: state.mcpServers || [],
+    binaryFiles: state.binaryFiles || [],
     selectedStationId: ui.selectedStationId,
     selectedEdgeId: ui.selectedEdgeId,
     generatedMarkdown,
@@ -212,7 +241,13 @@ export function EditorWorkspace() {
     onChangeWorkflowHarness: handleChangeWorkflowHarness,
     onUpdateStation: handleUpdateStation,
     onRemoveFromStation: handleRemoveFromStation,
+    onRemoveBinaryFileFromStation: handleRemoveBinaryFileFromStation,
     onRemoveGlobal: handleRemoveGlobal,
+    onToggleWorkflowBinaryFile: handleToggleWorkflowBinaryFile,
+    onUploadBinaryFile: () =>
+      handleOpenUploadBinaryFile(undefined, { assignToWorkflow: true }),
+    onEditBinaryFile: (file: BinaryFileAsset) =>
+      openModal({ type: 'binary-file', file }),
     onConnectStations: handleConnectStations,
     onSelectEdge: (edgeId: string | null) =>
       dispatchUi({ type: 'SELECT_EDGE', edgeId }),
@@ -254,8 +289,10 @@ export function EditorWorkspace() {
           targetHarness={activeWorkflowHarness}
           definitions={state.definitions}
           mcpServers={state.mcpServers || []}
+          binaryFiles={state.binaryFiles || []}
           globalAgentIds={state.workflow.globalAgentIds}
           globalSkillIds={state.workflow.globalSkillIds}
+          globalBinaryFileIds={state.workflow.globalBinaryFileIds || []}
           workflowMcpServerIds={state.workflow.mcpServerIds || []}
           workflowTemplateId={state.workflow.workflowTemplateId}
           workflows={workspace.workflows}
@@ -280,6 +317,10 @@ export function EditorWorkspace() {
           onDragEndDefinition={() => setDraggingDefinition(null)}
           onAssignGlobal={handleAssignGlobal}
           onRemoveGlobal={handleRemoveGlobal}
+          onToggleWorkflowBinaryFile={handleToggleWorkflowBinaryFile}
+          onUploadBinaryFile={() =>
+            handleOpenUploadBinaryFile(undefined, { assignToWorkflow: true })
+          }
           onToggleWorkflowMcp={handleToggleWorkflowMcp}
           onCreateMcpServer={handleGuardedCreateMcpServer}
           onOpenCommandPalette={() => openModal({ type: 'command-palette' })}
@@ -309,6 +350,7 @@ export function EditorWorkspace() {
           stations={state.stations}
           edges={state.edges}
           definitions={state.definitions}
+          binaryFiles={state.binaryFiles || []}
           selectedStationId={ui.selectedStationId}
           selectedEdgeId={ui.selectedEdgeId}
           draggingDefinition={draggingDefinition}
@@ -325,6 +367,8 @@ export function EditorWorkspace() {
           onDropNewStation={handleDropNewStation}
           onAssignToStation={handleAssignToStation}
           onRemoveFromStation={handleRemoveFromStation}
+          onAssignBinaryFileToStation={handleAssignBinaryFileToStation}
+          onRemoveBinaryFileFromStation={handleRemoveBinaryFileFromStation}
           onConnectStations={handleConnectStations}
           onDeleteStation={handleDeleteStation}
           onDuplicateStation={handleDuplicateStation}

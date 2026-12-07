@@ -1,4 +1,5 @@
 import type {
+  BinaryFileAsset,
   CanvasStation,
   CollectionHarnessPreference,
   DefinitionKind,
@@ -11,6 +12,12 @@ import type {
   WorkflowVariable,
 } from '../types/pipeline';
 import { getStationWidth } from '../features/canvas/canvasGeometry';
+import {
+  buildBinaryStoragePath,
+  isSafeDownloadUrl,
+  MAX_BINARY_FILE_BYTES,
+  sanitizeBinaryFilename,
+} from './binaryFiles';
 import { slugify } from './markdownParser';
 import { normalizeMcpServer } from './mcpConfig';
 import { normalizeDefinitionsList } from './workspaceMigrations';
@@ -148,12 +155,28 @@ export interface SerializedWorkflowData {
   targetHarness: WorkflowHarness;
   globalAgentIds: string[];
   globalSkillIds: string[];
+  globalBinaryFileIds: string[];
   mcpServerIds: string[];
   workflowTemplateId: string;
   inlineDefinitions: boolean;
   variables: WorkflowVariable[];
   stations: CanvasStation[];
   edges: PipelineEdge[];
+  clientUpdatedAt: string;
+}
+
+export interface SerializedBinaryFileData {
+  id: string;
+  ownerId: string;
+  visibility: 'public';
+  name: string;
+  filename: string;
+  description: string;
+  mimeType: string;
+  sizeBytes: number;
+  storagePath: string;
+  downloadUrl: string;
+  tags: string[];
   clientUpdatedAt: string;
 }
 
@@ -292,6 +315,7 @@ function sanitizeStations(stations: CanvasStation[] | undefined): CanvasStation[
   const out: CanvasStation[] = [];
   for (const st of stations) {
     if (!st || typeof st !== 'object') continue;
+    const binaryFileIds = sanitizeIdList(st.binaryFileIds, FIRESTORE_LIMITS.maxAssignedIds);
     const node: CanvasStation = {
       id: sanitizeFirestoreId(String(st.id || ''), 'st'),
       definitionId: sanitizeFirestoreId(String(st.definitionId || ''), 'def'),
@@ -301,6 +325,9 @@ function sanitizeStations(stations: CanvasStation[] | undefined): CanvasStation[
       agentIds: sanitizeIdList(st.agentIds, FIRESTORE_LIMITS.maxAssignedIds),
       skillIds: sanitizeIdList(st.skillIds, FIRESTORE_LIMITS.maxAssignedIds),
     };
+    if (binaryFileIds.length > 0) {
+      node.binaryFileIds = binaryFileIds;
+    }
     if (typeof st.notes === 'string' && st.notes.trim()) {
       node.notes = clampString(st.notes, 4000);
     }
@@ -378,6 +405,7 @@ export function serializeWorkflowForFirestore(
     targetHarness: safeHarness,
     globalAgentIds: sanitizeIdList(wf.globalAgentIds, FIRESTORE_LIMITS.maxAssignedIds),
     globalSkillIds: sanitizeIdList(wf.globalSkillIds, FIRESTORE_LIMITS.maxAssignedIds),
+    globalBinaryFileIds: sanitizeIdList(wf.globalBinaryFileIds, FIRESTORE_LIMITS.maxAssignedIds),
     mcpServerIds: sanitizeIdList(wf.mcpServerIds, FIRESTORE_LIMITS.maxAssignedIds),
     workflowTemplateId: safeTemplateId,
     inlineDefinitions: Boolean(wf.inlineDefinitions),
@@ -395,6 +423,7 @@ export function deserializeWorkflowFromFirestore(
   raw: Record<string, unknown>,
   definitions: MarkdownDefinition[],
   mcpServers: McpServerConfig[],
+  binaryFiles: BinaryFileAsset[] = [],
 ): SavedWorkflowRecord | null {
   if (typeof raw.id !== 'string' || !raw.id) return null;
   const targetHarness: WorkflowHarness = VALID_HARNESSES.includes(
@@ -426,6 +455,10 @@ export function deserializeWorkflowFromFirestore(
         targetHarness,
         globalAgentIds: sanitizeIdList(raw.globalAgentIds, FIRESTORE_LIMITS.maxAssignedIds),
         globalSkillIds: sanitizeIdList(raw.globalSkillIds, FIRESTORE_LIMITS.maxAssignedIds),
+        globalBinaryFileIds: sanitizeIdList(
+          raw.globalBinaryFileIds,
+          FIRESTORE_LIMITS.maxAssignedIds,
+        ),
         mcpServerIds: sanitizeIdList(raw.mcpServerIds, FIRESTORE_LIMITS.maxAssignedIds),
         workflowTemplateId,
         inlineDefinitions: Boolean(raw.inlineDefinitions),
@@ -433,9 +466,104 @@ export function deserializeWorkflowFromFirestore(
       },
       definitions,
       mcpServers,
+      binaryFiles,
       stations: sanitizeStations(raw.stations as CanvasStation[] | undefined),
       edges: sanitizeEdges(raw.edges as PipelineEdge[] | undefined),
     },
+  };
+}
+
+export function generateBinaryFileId(): string {
+  return `file-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+export function serializeBinaryFileForFirestore(
+  asset: BinaryFileAsset,
+  ownerId: string,
+): SerializedBinaryFileData {
+  const safeId = sanitizeFirestoreId(asset.id, 'file');
+  const safeFilename = clampString(
+    sanitizeBinaryFilename(asset.filename || asset.name || 'attachment.bin'),
+    FIRESTORE_LIMITS.maxFilenameLength,
+  );
+  const safeName = clampString(
+    (asset.name || '').trim() || safeFilename,
+    FIRESTORE_LIMITS.maxNameLength,
+  );
+  const safeMime = clampString(
+    (asset.mimeType || '').trim() || 'application/octet-stream',
+    128,
+  );
+  const rawSize =
+    typeof asset.sizeBytes === 'number' && Number.isFinite(asset.sizeBytes)
+      ? Math.round(asset.sizeBytes)
+      : 0;
+  const safeSize = Math.max(0, Math.min(MAX_BINARY_FILE_BYTES, rawSize));
+  const expectedPrefix = `public_files/${ownerId}/${safeId}/`;
+  const rawStoragePath = (asset.storagePath || '').trim();
+  const safeStoragePath =
+    rawStoragePath.startsWith(expectedPrefix) &&
+    !rawStoragePath.slice(expectedPrefix.length).includes('/') &&
+    rawStoragePath.slice(expectedPrefix.length).length > 0
+      ? clampString(rawStoragePath, 512)
+      : clampString(buildBinaryStoragePath(ownerId, safeId, safeFilename), 512);
+  const rawDownloadUrl = (asset.downloadUrl || '').trim();
+  const safeDownloadUrl = isSafeDownloadUrl(rawDownloadUrl)
+    ? clampString(rawDownloadUrl, 2048)
+    : '';
+
+  return {
+    id: safeId,
+    ownerId,
+    visibility: 'public',
+    name: safeName,
+    filename: safeFilename,
+    description: clampString(asset.description || '', FIRESTORE_LIMITS.maxDescriptionLength),
+    mimeType: safeMime,
+    sizeBytes: safeSize,
+    storagePath: safeStoragePath,
+    downloadUrl: safeDownloadUrl,
+    tags: sanitizeStringList(asset.tags, FIRESTORE_LIMITS.maxTags),
+    clientUpdatedAt: clampString(
+      asset.updatedAt || new Date().toISOString(),
+      FIRESTORE_LIMITS.maxClientUpdatedAtLength,
+    ),
+  };
+}
+
+export function deserializeBinaryFileFromFirestore(
+  raw: Record<string, unknown>,
+): BinaryFileAsset | null {
+  if (typeof raw.id !== 'string' || !raw.id) return null;
+  const filename = sanitizeBinaryFilename(
+    typeof raw.filename === 'string' && raw.filename ? raw.filename : raw.id,
+  );
+  const name =
+    typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : filename;
+  const rawDownloadUrl = typeof raw.downloadUrl === 'string' ? raw.downloadUrl.trim() : '';
+  const downloadUrl = isSafeDownloadUrl(rawDownloadUrl) ? rawDownloadUrl : '';
+  const rawSize =
+    typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes)
+      ? Math.max(0, Math.min(MAX_BINARY_FILE_BYTES, Math.round(raw.sizeBytes)))
+      : 0;
+
+  return {
+    id: raw.id,
+    name,
+    filename,
+    description: typeof raw.description === 'string' ? raw.description : '',
+    mimeType:
+      typeof raw.mimeType === 'string' && raw.mimeType.trim()
+        ? raw.mimeType.trim()
+        : 'application/octet-stream',
+    sizeBytes: rawSize,
+    storagePath: typeof raw.storagePath === 'string' ? raw.storagePath : '',
+    downloadUrl,
+    tags: sanitizeStringList(raw.tags, FIRESTORE_LIMITS.maxTags),
+    updatedAt:
+      typeof raw.clientUpdatedAt === 'string' && raw.clientUpdatedAt
+        ? raw.clientUpdatedAt
+        : new Date().toISOString(),
   };
 }
 
@@ -532,14 +660,17 @@ export function mergeCatalogWithStarters(params: {
   remoteDefinitionDocs: Record<string, unknown>[];
   remoteMcpServerDocs: Record<string, unknown>[];
   remoteWorkflowDocs: Record<string, unknown>[];
+  remoteBinaryFileDocs?: Record<string, unknown>[];
   remoteCollectionDocs?: Record<string, unknown>[];
 }): {
   definitions: MarkdownDefinition[];
   mcpServers: McpServerConfig[];
+  binaryFiles: BinaryFileAsset[];
   workflows: SavedWorkflowRecord[];
   workflowCollections: WorkflowCollection[];
   ownerByDefId: Record<string, string>;
   ownerByMcpId: Record<string, string>;
+  ownerByBinaryFileId: Record<string, string>;
   ownerByWorkflowId: Record<string, string>;
   ownerByCollectionId: Record<string, string>;
 } {
@@ -577,10 +708,22 @@ export function mergeCatalogWithStarters(params: {
       .filter((s) => !remoteMcpMap.has(s.id)),
   ];
 
+  const ownerByBinaryFileId: Record<string, string> = {};
+  const binaryFiles: BinaryFileAsset[] = [];
+  for (const raw of params.remoteBinaryFileDocs || []) {
+    const asset = deserializeBinaryFileFromFirestore(raw);
+    if (!asset) continue;
+    binaryFiles.push(asset);
+    if (typeof raw.ownerId === 'string' && raw.ownerId) {
+      ownerByBinaryFileId[asset.id] = raw.ownerId;
+    }
+  }
+  binaryFiles.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+
   const ownerByWorkflowId: Record<string, string> = {};
   const workflows: SavedWorkflowRecord[] = [];
   for (const raw of params.remoteWorkflowDocs) {
-    const wf = deserializeWorkflowFromFirestore(raw, definitions, mcpServers);
+    const wf = deserializeWorkflowFromFirestore(raw, definitions, mcpServers, binaryFiles);
     if (!wf) continue;
     workflows.push(wf);
     if (typeof raw.ownerId === 'string' && raw.ownerId) {
@@ -604,10 +747,12 @@ export function mergeCatalogWithStarters(params: {
   return {
     definitions,
     mcpServers,
+    binaryFiles,
     workflows,
     workflowCollections,
     ownerByDefId,
     ownerByMcpId,
+    ownerByBinaryFileId,
     ownerByWorkflowId,
     ownerByCollectionId,
   };

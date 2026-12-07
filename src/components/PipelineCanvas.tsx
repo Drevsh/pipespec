@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
 import type {
+  BinaryFileAsset,
   CanvasStation,
   DefinitionKind,
   MarkdownDefinition,
@@ -31,6 +32,7 @@ interface PipelineCanvasProps {
   stations: CanvasStation[];
   edges: PipelineEdge[];
   definitions: MarkdownDefinition[];
+  binaryFiles?: BinaryFileAsset[];
   selectedStationId: string | null;
   selectedEdgeId: string | null;
   onSelectStation: (stationId: string | null) => void;
@@ -40,6 +42,8 @@ interface PipelineCanvasProps {
   onDropNewStation: (definitionId: string, x: number, y: number) => void;
   onAssignToStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
   onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
+  onAssignBinaryFileToStation?: (stationId: string, fileId: string) => void;
+  onRemoveBinaryFileFromStation?: (stationId: string, fileId: string) => void;
   onConnectStations: (sourceId: string, targetId: string) => void;
   onDeleteStation: (stationId: string) => void;
   onDuplicateStation: (stationId: string) => void;
@@ -101,6 +105,7 @@ export function PipelineCanvas({
   stations,
   edges,
   definitions,
+  binaryFiles = [],
   selectedStationId,
   selectedEdgeId,
   onSelectStation,
@@ -110,6 +115,8 @@ export function PipelineCanvas({
   onDropNewStation,
   onAssignToStation,
   onRemoveFromStation,
+  onAssignBinaryFileToStation,
+  onRemoveBinaryFileFromStation,
   onConnectStations,
   onDeleteStation,
   onDuplicateStation,
@@ -194,6 +201,10 @@ export function PipelineCanvas({
   const defMap = useMemo(
     () => new Map(definitions.map((d) => [d.id, d])),
     [definitions],
+  );
+  const binaryFileMap = useMemo(
+    () => new Map(binaryFiles.map((f) => [f.id, f])),
+    [binaryFiles],
   );
 
   // Locally projected stations while dragging so 60fps movement avoids root workspace recomputation
@@ -351,9 +362,20 @@ export function PipelineCanvas({
     }
   };
 
-  // Extract dragged definition payload reliably across browsers and iframes
+  // Extract dragged definition or binary file payload reliably across browsers and iframes
   const extractDragPayload = useCallback(
-    (e: React.DragEvent): { id: string; kind: DefinitionKind } | null => {
+    (e: React.DragEvent): { id: string; kind: DefinitionKind | 'file' } | null => {
+      const filePayload = e.dataTransfer.getData('application/x-pipespec-file');
+      if (filePayload) {
+        try {
+          const parsed = JSON.parse(filePayload) as { id?: string };
+          if (parsed.id) {
+            return { id: parsed.id, kind: 'file' };
+          }
+        } catch {
+          // fall through
+        }
+      }
       const custom = e.dataTransfer.getData('application/x-pipespec-def');
       if (custom) {
         try {
@@ -371,7 +393,11 @@ export function PipelineCanvas({
         const id = rest.join(':');
         if (
           id &&
-          (kind === 'station' || kind === 'agent' || kind === 'skill' || kind === 'workflow')
+          (kind === 'station' ||
+            kind === 'agent' ||
+            kind === 'skill' ||
+            kind === 'workflow' ||
+            kind === 'file')
         ) {
           return { id, kind };
         }
@@ -390,6 +416,7 @@ export function PipelineCanvas({
       const types = Array.from(e.dataTransfer.types || []);
       return (
         types.includes('application/x-pipespec-def') ||
+        types.includes('application/x-pipespec-file') ||
         types.includes('text/plain')
       );
     },
@@ -436,7 +463,7 @@ export function PipelineCanvas({
       return;
     }
 
-    if (payload.kind === 'agent' || payload.kind === 'skill') {
+    if (payload.kind === 'agent' || payload.kind === 'skill' || payload.kind === 'file') {
       const hitStation = stations.find(
         (s) =>
           pt.x >= s.x - 16 &&
@@ -445,7 +472,11 @@ export function PipelineCanvas({
           pt.y <= s.y + 230,
       );
       if (hitStation) {
-        onAssignToStation(hitStation.id, payload.id, payload.kind);
+        if (payload.kind === 'file') {
+          onAssignBinaryFileToStation?.(hitStation.id, payload.id);
+        } else {
+          onAssignToStation(hitStation.id, payload.id, payload.kind);
+        }
         onSelectStation(hitStation.id);
       }
     }
@@ -493,6 +524,9 @@ export function PipelineCanvas({
       if (payload.kind === 'agent' || payload.kind === 'skill') {
         onAssignToStation(stationId, payload.id, payload.kind);
         onSelectStation(stationId);
+      } else if (payload.kind === 'file') {
+        onAssignBinaryFileToStation?.(stationId, payload.id);
+        onSelectStation(stationId);
       } else if (payload.kind === 'station') {
         const rect = viewportRef.current?.getBoundingClientRect();
         const pt = rect
@@ -512,6 +546,7 @@ export function PipelineCanvas({
       extractDragPayload,
       onDragEndDefinition,
       onAssignToStation,
+      onAssignBinaryFileToStation,
       onSelectStation,
       onDropNewStation,
       pan.x,
@@ -858,6 +893,9 @@ export function PipelineCanvas({
           const assignedSkills = station.skillIds
             .map((id) => defMap.get(id))
             .filter((d): d is MarkdownDefinition => Boolean(d));
+          const assignedBinaryFiles = (station.binaryFileIds || [])
+            .map((id) => binaryFileMap.get(id))
+            .filter((f): f is BinaryFileAsset => Boolean(f));
 
           return (
             <StationNodeCard
@@ -866,6 +904,7 @@ export function PipelineCanvas({
               definition={def}
               assignedAgents={assignedAgents}
               assignedSkills={assignedSkills}
+              assignedBinaryFiles={assignedBinaryFiles}
               orderNum={stageIndexByStationId.get(station.id) || 0}
               isSelected={selectedStationId === station.id}
               isHighlighted={highlightedStationId === station.id}
@@ -896,6 +935,7 @@ export function PipelineCanvas({
               onResizeStation={onResizeStation}
               onDeleteStation={onDeleteStation}
               onRemoveFromStation={onRemoveFromStation}
+              onRemoveBinaryFileFromStation={onRemoveBinaryFileFromStation}
               onOpenDiagnostics={handleOpenDiagnostics}
             />
           );

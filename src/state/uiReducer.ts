@@ -1,5 +1,6 @@
 import type { WorkspaceView } from '../components/TopBar';
 import type {
+  BinaryFileAsset,
   DefinitionKind,
   MarkdownDefinition,
   McpServerConfig,
@@ -20,6 +21,13 @@ export type ActiveModal =
       type: 'mcp';
       server: McpServerConfig | null;
       initialTab?: McpConfigTarget;
+    }
+  | {
+      type: 'binary-file';
+      file: BinaryFileAsset | null;
+      initialSelectedFile?: File | null;
+      defaultAssignToWorkflow?: boolean;
+      defaultAssignToSelectedStation?: boolean;
     }
   | {
       type: 'new-workflow';

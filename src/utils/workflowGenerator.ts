@@ -1,4 +1,5 @@
 import type {
+  BinaryFileAsset,
   CanvasStation,
   ExportFileEntry,
   ExportHarnessPreset,
@@ -8,6 +9,11 @@ import type {
   PipelineState,
 } from '../types/pipeline';
 import { getStationWidth } from '../features/canvas/canvasGeometry';
+import {
+  collectReferencedBinaryFiles,
+  formatBinaryFileSize,
+  resolveBinaryExportPaths,
+} from './binaryFiles';
 import {
   deduplicateExportPath,
   getHarnessPresetMeta,
@@ -207,6 +213,8 @@ export function formatEdgeSummary(
 export interface WorkflowMarkdownOptions {
   harness?: ExportHarnessPreset;
   resolveVariables?: boolean;
+  /** Optional pre-resolved map of BinaryFileAsset.id -> archive path (e.g., `files/spec.pdf`). */
+  binaryExportPaths?: Map<string, string>;
 }
 
 function relativeDefinitionPath(
@@ -214,6 +222,20 @@ function relativeDefinitionPath(
   harness: ExportHarnessPreset = 'generic',
 ): string {
   return resolveDefinitionExportPath(def, harness);
+}
+
+function formatAttachedBinaryFileBullet(
+  asset: BinaryFileAsset,
+  archivePath: string,
+  resolveText: (text: string) => string,
+): string {
+  const metaParts: string[] = [`\`${archivePath}\``];
+  if (asset.mimeType) {
+    metaParts.push(`\`${asset.mimeType}\``);
+  }
+  metaParts.push(formatBinaryFileSize(asset.sizeBytes));
+  const desc = asset.description?.trim() ? resolveText(asset.description.trim()) : '';
+  return `- **${asset.name}** (${metaParts.join(', ')})${desc ? ` — ${desc}` : ''}`;
 }
 
 export function generateWorkflowMarkdown(
@@ -240,6 +262,17 @@ export function generateWorkflowMarkdown(
   const globalSkills = state.workflow.globalSkillIds
     .map((id) => defMap.get(id))
     .filter((d): d is MarkdownDefinition => Boolean(d));
+  const binaryFileMap = new Map<string, BinaryFileAsset>(
+    (state.binaryFiles || []).map((f) => [f.id, f]),
+  );
+  const referencedBinaryFiles = collectReferencedBinaryFiles(state);
+  const binaryExportPaths =
+    options.binaryExportPaths ?? resolveBinaryExportPaths(referencedBinaryFiles);
+  const resolveBinaryPath = (asset: BinaryFileAsset): string =>
+    binaryExportPaths.get(asset.id) || `files/${asset.filename}`;
+  const globalBinaryFiles = (state.workflow.globalBinaryFileIds || [])
+    .map((id) => binaryFileMap.get(id))
+    .filter((f): f is BinaryFileAsset => Boolean(f));
   const mcpServerMap = new Map<string, McpServerConfig>(
     (state.mcpServers || []).map((s) => [s.id, s]),
   );
@@ -282,6 +315,12 @@ export function generateWorkflowMarkdown(
     lines.push('global_skills:');
     for (const skill of globalSkills) {
       lines.push(`  - ${relativeDefinitionPath(skill, harness)}`);
+    }
+  }
+  if (globalBinaryFiles.length > 0) {
+    lines.push('global_files:');
+    for (const asset of globalBinaryFiles) {
+      lines.push(`  - ${resolveBinaryPath(asset)}`);
     }
   }
   if (assignedMcpServers.length > 0) {
@@ -327,9 +366,10 @@ export function generateWorkflowMarkdown(
   if (
     globalAgents.length === 0 &&
     globalSkills.length === 0 &&
+    globalBinaryFiles.length === 0 &&
     assignedMcpServers.length === 0
   ) {
-    lines.push('No global agents, skills, or MCP servers are assigned to the entire workflow. Execution follows each station’s local assignments.');
+    lines.push('No global agents, skills, attached files, or MCP servers are assigned to the entire workflow. Execution follows each station’s local assignments.');
     lines.push('');
   } else {
     if (globalAgents.length > 0) {
@@ -346,6 +386,17 @@ export function generateWorkflowMarkdown(
       lines.push('');
       for (const skill of globalSkills) {
         lines.push(`- **${skill.name}** (\`${relativeDefinitionPath(skill, harness)}\`) — ${skill.description}`);
+      }
+      lines.push('');
+    }
+
+    if (globalBinaryFiles.length > 0) {
+      lines.push('### Attached Files');
+      lines.push('');
+      lines.push('Review the file descriptions below to decide which reference or binary files should be read during execution.');
+      lines.push('');
+      for (const asset of globalBinaryFiles) {
+        lines.push(formatAttachedBinaryFileBullet(asset, resolveBinaryPath(asset), resolveText));
       }
       lines.push('');
     }
@@ -448,6 +499,9 @@ export function generateWorkflowMarkdown(
       const assignedSkills = station.skillIds
         .map((id) => defMap.get(id))
         .filter((d): d is MarkdownDefinition => Boolean(d));
+      const assignedFiles = (station.binaryFileIds || [])
+        .map((id) => binaryFileMap.get(id))
+        .filter((f): f is BinaryFileAsset => Boolean(f));
 
       lines.push(`### ${idx + 1}. ${station.label}`);
       lines.push('');
@@ -511,6 +565,15 @@ export function generateWorkflowMarkdown(
         lines.push(`- **Assigned Skills:** None beyond global workflow skills`);
       }
 
+      if (assignedFiles.length > 0) {
+        lines.push('- **Attached Files:**');
+        for (const asset of assignedFiles) {
+          lines.push(
+            `  ${formatAttachedBinaryFileBullet(asset, resolveBinaryPath(asset), resolveText)}`,
+          );
+        }
+      }
+
       if (stationDef?.description) {
         lines.push('');
         lines.push(stationDef.description);
@@ -546,6 +609,9 @@ export function generateWorkflowMarkdown(
   lines.push('2. Execute stations in stage order. Stations sharing a stage with independent inputs may run in parallel.');
   lines.push('3. For each station, read its station markdown file along with every assigned agent and skill markdown file referenced above.');
   lines.push('4. Validate handoff conditions on outgoing edges before advancing artifacts to downstream stations.');
+  if (referencedBinaryFiles.length > 0) {
+    lines.push('5. Check the path, file type, and description of any **Attached Files** listed globally or per station to decide whether they are relevant before reading or parsing them.');
+  }
 
   // Approval Gates & Retry Policies
   const gatedOrRetryEdges = state.edges.filter(
@@ -656,7 +722,12 @@ export function buildExportManifest(
   const entries: ExportFileEntry[] = [];
   const usedPaths = new Set<string>();
 
-  const workflowMd = generateWorkflowMarkdown(state, { harness });
+  const binaryFilesToExport = includeUnusedLibrary
+    ? state.binaryFiles || []
+    : collectReferencedBinaryFiles(state);
+  const binaryExportPaths = resolveBinaryExportPaths(binaryFilesToExport);
+
+  const workflowMd = generateWorkflowMarkdown(state, { harness, binaryExportPaths });
   entries.push({
     path: 'WORKFLOW.md',
     content: workflowMd,
@@ -689,6 +760,32 @@ export function buildExportManifest(
     });
   }
 
+  // Emit referenced (or all library) binary/reference files under files/<filename>
+  const sortedBinaryFiles = [...binaryFilesToExport].sort((a, b) =>
+    (binaryExportPaths.get(a.id) || a.filename).localeCompare(
+      binaryExportPaths.get(b.id) || b.filename,
+    ),
+  );
+  for (const asset of sortedBinaryFiles) {
+    const candidatePath = binaryExportPaths.get(asset.id) || `files/${asset.filename}`;
+    const targetPath = deduplicateExportPath(candidatePath, usedPaths);
+    usedPaths.add(targetPath);
+    binaryExportPaths.set(asset.id, targetPath);
+
+    entries.push({
+      path: targetPath,
+      content: '',
+      category: 'asset',
+      sizeBytes: asset.sizeBytes,
+      isBinary: true,
+      binaryFileId: asset.id,
+      mimeType: asset.mimeType,
+      description: asset.description,
+      storagePath: asset.storagePath,
+      downloadUrl: asset.downloadUrl,
+    });
+  }
+
   // Emit local MCP configuration files (opencode.json, .vscode/mcp.json, .mcp.json)
   const mcpServersToExport = includeUnusedLibrary
     ? state.mcpServers || []
@@ -712,6 +809,15 @@ export function buildExportManifest(
         stations: state.stations,
         edges: state.edges,
         mcpServers: mcpServersToExport,
+        binaryFiles: sortedBinaryFiles.map((asset) => ({
+          id: asset.id,
+          name: asset.name,
+          filename: asset.filename,
+          mimeType: asset.mimeType,
+          sizeBytes: asset.sizeBytes,
+          description: asset.description,
+          path: binaryExportPaths.get(asset.id) || `files/${asset.filename}`,
+        })),
         definitions: sortedDefs.map((d) => ({
           id: d.id,
           kind: d.kind,

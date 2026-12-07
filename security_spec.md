@@ -2,11 +2,11 @@
 
 ## 1. Data Invariants & Access Model
 
-1. **Public Read Catalog (Zero PII)**: `/definitions/{definitionId}`, `/mcpServers/{serverId}`, `/workflows/{workflowId}`, and `/workflowCollections/{collectionId}` store publicly usable stations, AI agents, skills, workflow policies, MCP server configs, workflows, and curated workflow collections. Zero PII (no email, phone, or address) is stored in any document.
+1. **Public Read Catalog (Zero PII)**: `/definitions/{definitionId}`, `/mcpServers/{serverId}`, `/workflows/{workflowId}`, `/binaryFiles/{fileId}`, and `/workflowCollections/{collectionId}` store publicly usable stations, AI agents, skills, workflow policies, MCP server configs, workflows, binary/reference file metadata, and curated workflow collections. Zero PII (no email, phone, or address) is stored in any document.
 2. **Explicit Visibility Gate**: Every catalog document must have `visibility == 'public'`. Both `allow get` and `allow list` explicitly evaluate `existing().visibility == 'public'` (no blanket `allow read: if true;`), requiring client queries to filter with `where('visibility', '==', 'public')`.
-3. **Verified Authenticated Writes Only**: Unauthenticated visitors cannot create, update, or delete any document. Creating a new definition, MCP server, workflow, or workflow collection requires `request.auth != null && request.auth.token.email_verified == true` and `incoming().ownerId == request.auth.uid`.
-4. **Contributor Ownership on Update & Delete**: Only the original verified contributor (`existing().ownerId == request.auth.uid`) can update or delete an existing catalog entry. `ownerId`, `id`, `visibility`, and `createdAt` are strictly immutable.
-5. **Strict Keys, Path Hardening, Volumetric Bounds, and Temporal Integrity**: Every collection enforces `isValidId()` on single-doc operations, exact `keys().hasAll(...) && keys().hasOnly(...)`, action-based `affectedKeys().hasOnly(...)` on update, bounded strings/arrays (including required non-empty `name` and `workflowIds` on workflow collections), and `request.time` server timestamps.
+3. **Verified Authenticated Writes Only**: Unauthenticated visitors cannot create, update, or delete any document. Creating a new definition, MCP server, workflow, binary file record, or workflow collection requires `request.auth != null && request.auth.token.email_verified == true` and `incoming().ownerId == request.auth.uid`.
+4. **Contributor Ownership on Update & Delete**: Only the original verified contributor (`existing().ownerId == request.auth.uid`) can update or delete an existing catalog entry. `ownerId`, `id`, `visibility`, `storagePath`, `sizeBytes`, and `createdAt` are strictly immutable on binary file metadata.
+5. **Strict Keys, Path Hardening, Volumetric Bounds, and Temporal Integrity**: Every collection enforces `isValidId()` on single-doc operations, exact `keys().hasAll(...) && keys().hasOnly(...)`, action-based `affectedKeys().hasOnly(...)` on update, bounded strings/arrays (including 10 MB `sizeBytes <= 10485760`, scoped `public_files/{uid}/{fileId}/` storagePath, HTTPS-only `downloadUrl`), and `request.time` server timestamps.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must All Return PERMISSION_DENIED)
 
@@ -27,3 +27,6 @@
 | 13 | **Empty Collection Name or Workflows** | `/workflowCollections/col-1` | `CREATE` with `name: ""` or `workflowIds: []` or invalid `preferredHarness` | Pillar 2 & 5 / Collection Schema |
 | 14 | **Cross-User Collection Hijack** | `/workflowCollections/col-1` | `UPDATE` or `DELETE` on `alice`'s collection as verified `bob` | Contributor Ownership |
 | 15 | **Collection Extra Attachment Poisoning** | `/workflowCollections/col-1` | `CREATE`/`UPDATE` with invalid IDs or >100 items in `extraMcpServerIds` or `extraSkillIds` | Pillar 5 / Total Array Guarding |
+| 16 | **Oversized Binary File (>10 MB)** | `/binaryFiles/file-1` | `CREATE` with `sizeBytes: 10485761` (>10 MB) or negative `sizeBytes` | Volumetric 10 MB Cap |
+| 17 | **Malicious Binary URL or Storage Path Spoofing** | `/binaryFiles/file-1` | `CREATE` with `downloadUrl: "javascript:alert(1)"` or `storagePath` outside `public_files/{uid}/{fileId}/` | URL / Path Integrity |
+| 18 | **Cross-User Binary File Tampering** | `/binaryFiles/file-1` | `UPDATE` or `DELETE` on `alice`'s binary file as verified `bob` | Contributor Ownership |
