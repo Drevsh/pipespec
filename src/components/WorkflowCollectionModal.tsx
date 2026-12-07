@@ -19,6 +19,13 @@ import { getWorkflowHarnessLabel } from '../utils/frontmatterValidator';
 import { HARNESS_PRESETS } from '../utils/harnessPresets';
 import { slugify } from '../utils/markdownParser';
 import { collectWorkflowReferencedIds } from '../utils/multiWorkflowExporter';
+import {
+  computeBulkSelectUpdate,
+  filterAndSortWorkflows,
+  type WorkflowHarnessFilter,
+  type WorkflowScopeFilter,
+  type WorkflowSortOption,
+} from '../utils/workflowCollectionFilters';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
 
 export interface WorkflowCollectionInput {
@@ -39,6 +46,7 @@ interface WorkflowCollectionModalProps {
   availableSkills: MarkdownDefinition[];
   availableMcpServers: McpServerConfig[];
   isWorkflowPublished?: (workflowId: string) => boolean;
+  isWorkflowOwnedByUser?: (workflowId: string) => boolean;
   onSave: (input: WorkflowCollectionInput) => Promise<boolean>;
   onClose: () => void;
 }
@@ -56,6 +64,7 @@ export function WorkflowCollectionModal({
   availableSkills,
   availableMcpServers,
   isWorkflowPublished,
+  isWorkflowOwnedByUser,
   onSave,
   onClose,
 }: WorkflowCollectionModalProps) {
@@ -84,6 +93,12 @@ export function WorkflowCollectionModal({
     return workflows.length > 0 ? [workflows[0].id] : [];
   });
 
+  // Scalable workflow picker controls
+  const [workflowQuery, setWorkflowQuery] = useState('');
+  const [workflowScope, setWorkflowScope] = useState<WorkflowScopeFilter>('all');
+  const [workflowHarness, setWorkflowHarness] = useState<WorkflowHarnessFilter>('all');
+  const [workflowSort, setWorkflowSort] = useState<WorkflowSortOption>('selected-first');
+
   const [extraMcpIds, setExtraMcpIds] = useState<string[]>(() => {
     const validMcp = new Set(availableMcpServers.map((s) => s.id));
     return (seed?.extraMcpServerIds || []).filter((id) => validMcp.has(id));
@@ -99,6 +114,7 @@ export function WorkflowCollectionModal({
   const [skillsExpanded, setSkillsExpanded] = useState(
     () => (seed?.extraSkillIds?.length ?? 0) > 0,
   );
+  const [mcpQuery, setMcpQuery] = useState('');
   const [skillQuery, setSkillQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -120,15 +136,68 @@ export function WorkflowCollectionModal({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isSaving, onClose]);
 
+  const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const workflowById = useMemo(
+    () => new Map(workflows.map((w) => [w.id, w])),
+    [workflows],
+  );
+
   const selectedWorkflowRecords = useMemo(() => {
-    const idSet = new Set(selectedIds);
-    return workflows.filter((w) => idSet.has(w.id));
-  }, [workflows, selectedIds]);
+    return selectedIds
+      .map((id) => workflowById.get(id))
+      .filter((w): w is SavedWorkflowRecord => Boolean(w));
+  }, [selectedIds, workflowById]);
+
+  const filteredWorkflows = useMemo(
+    () =>
+      filterAndSortWorkflows(workflows, {
+        query: workflowQuery,
+        harness: workflowHarness,
+        scope: workflowScope,
+        sortBy: workflowSort,
+        selectedIds: selectedIdSet,
+        isWorkflowPublished,
+        isWorkflowOwnedByUser,
+      }),
+    [
+      workflows,
+      workflowQuery,
+      workflowHarness,
+      workflowScope,
+      workflowSort,
+      selectedIdSet,
+      isWorkflowPublished,
+      isWorkflowOwnedByUser,
+    ],
+  );
+
+  const hasActiveWorkflowFilter =
+    workflowQuery.trim().length > 0 ||
+    workflowScope !== 'all' ||
+    workflowHarness !== 'all';
+
+  const matchingIds = useMemo(
+    () => filteredWorkflows.map((w) => w.id),
+    [filteredWorkflows],
+  );
+  const allMatchingSelected =
+    matchingIds.length > 0 && matchingIds.every((id) => selectedIdSet.has(id));
 
   const inherited = useMemo(
     () => collectWorkflowReferencedIds(selectedWorkflowRecords),
     [selectedWorkflowRecords],
   );
+
+  const filteredMcpServers = useMemo(() => {
+    const q = mcpQuery.trim().toLowerCase();
+    if (!q) return availableMcpServers;
+    return availableMcpServers.filter(
+      (srv) =>
+        srv.name.toLowerCase().includes(q) ||
+        srv.key.toLowerCase().includes(q) ||
+        (srv.description || '').toLowerCase().includes(q),
+    );
+  }, [availableMcpServers, mcpQuery]);
 
   const filteredSkills = useMemo(() => {
     const q = skillQuery.trim().toLowerCase();
@@ -158,6 +227,28 @@ export function WorkflowCollectionModal({
         ? prev.filter((id) => id !== workflowId)
         : [...prev, workflowId],
     );
+  };
+
+  const handleToggleMatching = () => {
+    setError(null);
+    setSelectedIds((prev) =>
+      computeBulkSelectUpdate(
+        prev,
+        matchingIds,
+        allMatchingSelected ? 'deselect-matching' : 'select-matching',
+      ),
+    );
+  };
+
+  const handleClearSelection = () => {
+    setError(null);
+    setSelectedIds([]);
+  };
+
+  const resetWorkflowFilters = () => {
+    setWorkflowQuery('');
+    setWorkflowScope('all');
+    setWorkflowHarness('all');
   };
 
   const toggleExtraMcp = (serverId: string) => {
@@ -223,7 +314,7 @@ export function WorkflowCollectionModal({
       }}
     >
       <div
-        className="w-full max-w-xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-lg shadow-xl flex flex-col max-h-[90dvh]"
+        className="w-full max-w-2xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-lg shadow-xl flex flex-col max-h-[90dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -256,32 +347,59 @@ export function WorkflowCollectionModal({
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-            {/* Name */}
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1">
-                <label
-                  htmlFor="collection-name-input"
-                  className="text-xs font-medium text-slate-700 dark:text-slate-300"
-                >
-                  Collection Name <span className="text-red-600 dark:text-red-400">*</span>
-                </label>
-                <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500">
-                  {slugPreview}.zip
-                </span>
+            {/* Name & Default Export Layout */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label
+                    htmlFor="collection-name-input"
+                    className="text-xs font-medium text-slate-700 dark:text-slate-300"
+                  >
+                    Collection Name <span className="text-red-600 dark:text-red-400">*</span>
+                  </label>
+                  <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500 truncate">
+                    {slugPreview}.zip
+                  </span>
+                </div>
+                <input
+                  ref={nameInputRef}
+                  id="collection-name-input"
+                  data-testid="collection-name-input"
+                  type="text"
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  placeholder="e.g. Core Engineering Starter Pack"
+                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
+                />
               </div>
-              <input
-                ref={nameInputRef}
-                id="collection-name-input"
-                data-testid="collection-name-input"
-                type="text"
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  if (error) setError(null);
-                }}
-                placeholder="e.g. Core Engineering Starter Pack"
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
-              />
+
+              <div>
+                <label
+                  htmlFor="collection-harness-select"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Default Export Layout
+                </label>
+                <select
+                  id="collection-harness-select"
+                  data-testid="collection-harness-select"
+                  value={preferredHarness}
+                  onChange={(e) =>
+                    setPreferredHarness(e.target.value as CollectionHarnessPreference)
+                  }
+                  className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600 h-[38px]"
+                >
+                  <option value="auto">Auto (match workflows)</option>
+                  {HARNESS_PRESETS.map((preset) => (
+                    <option key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             {/* Description */}
@@ -303,103 +421,229 @@ export function WorkflowCollectionModal({
               />
             </div>
 
-            {/* Default Export Layout */}
-            <div>
-              <label
-                htmlFor="collection-harness-select"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-              >
-                Default Export Layout
-              </label>
-              <select
-                id="collection-harness-select"
-                data-testid="collection-harness-select"
-                value={preferredHarness}
-                onChange={(e) =>
-                  setPreferredHarness(e.target.value as CollectionHarnessPreference)
-                }
-                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
-              >
-                <option value="auto">Auto (match included workflows)</option>
-                {HARNESS_PRESETS.map((preset) => (
-                  <option key={preset.id} value={preset.id}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Included Workflows */}
-            <div>
-              <div className="flex items-center justify-between gap-2 mb-1.5">
+            {/* Included Workflows (Searchable, Filterable, Sortable Picker) */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                  Included Workflows ({selectedIds.length})
+                  Included Workflows ({selectedIds.length}
+                  {workflows.length > 0 ? ` of ${workflows.length}` : ''})
                 </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setSelectedIds(
-                      selectedIds.length === workflows.length
-                        ? []
-                        : workflows.map((w) => w.id),
-                    )
-                  }
-                  className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
-                >
-                  {selectedIds.length === workflows.length ? 'Clear all' : 'Select all'}
-                </button>
+                <div className="flex items-center gap-3">
+                  {matchingIds.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="collection-select-matching-btn"
+                      onClick={handleToggleMatching}
+                      className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                    >
+                      {hasActiveWorkflowFilter
+                        ? allMatchingSelected
+                          ? `Deselect matching (${matchingIds.length})`
+                          : `Select matching (${matchingIds.length})`
+                        : allMatchingSelected
+                          ? 'Deselect all'
+                          : 'Select all'}
+                    </button>
+                  )}
+                  {selectedIds.length > 0 && (
+                    <button
+                      type="button"
+                      data-testid="collection-clear-selection-btn"
+                      onClick={handleClearSelection}
+                      className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:underline"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800 max-h-48 overflow-y-auto">
-                {workflows.map((rec) => {
-                  const checked = selectedIds.includes(rec.id);
-                  const wfSlug = slugify(
-                    rec.state.workflow.slug || rec.state.workflow.title || rec.id,
-                  );
-                  const wfHarness = rec.state.workflow.targetHarness || 'opencode';
-                  const published = isWorkflowPublished
-                    ? isWorkflowPublished(rec.id)
-                    : true;
+              {/* Selected workflows audit strip */}
+              {selectedWorkflowRecords.length > 0 && (
+                <div
+                  data-testid="collection-selected-strip"
+                  className="flex flex-wrap items-center gap-1.5 px-2.5 py-2 rounded-md bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800 max-h-24 overflow-y-auto"
+                >
+                  {selectedWorkflowRecords.map((rec) => {
+                    const label = rec.state.workflow.title || 'Untitled AI Pipeline';
+                    return (
+                      <span
+                        key={`sel-${rec.id}`}
+                        className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 text-[11px] font-medium bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded max-w-[220px]"
+                      >
+                        <span className="truncate">{label}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleWorkflow(rec.id)}
+                          aria-label={`Remove ${label} from collection`}
+                          className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
 
-                  return (
-                    <label
-                      key={rec.id}
-                      className={`flex items-start gap-2.5 px-3 py-2.5 cursor-pointer transition-colors ${
-                        checked
-                          ? 'bg-blue-50/40 dark:bg-blue-950/25'
-                          : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                      }`}
+              {/* Search, scope, harness, and sort toolbar */}
+              <div className="space-y-1.5">
+                <div className="relative">
+                  <Search
+                    className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    data-testid="collection-workflow-search"
+                    value={workflowQuery}
+                    onChange={(e) => setWorkflowQuery(e.target.value)}
+                    placeholder="Search workflows by name, ID, or description..."
+                    aria-label="Search workflows"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    role="group"
+                    aria-label="Filter workflows by scope"
+                    className="inline-flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md"
+                  >
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'selected', label: `Selected (${selectedIds.length})` },
+                        { id: 'mine', label: 'Mine' },
+                      ] as const
+                    ).map((tab) => {
+                      const active = workflowScope === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setWorkflowScope(tab.id)}
+                          className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                            active
+                              ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <select
+                      aria-label="Filter workflows by harness"
+                      data-testid="collection-workflow-harness-filter"
+                      value={workflowHarness}
+                      onChange={(e) =>
+                        setWorkflowHarness(e.target.value as WorkflowHarnessFilter)
+                      }
+                      className="px-2 py-1 text-[11px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600"
                     >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleWorkflow(rec.id)}
-                        className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 shrink-0"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                            {rec.state.workflow.title || 'Untitled AI Pipeline'}
-                          </span>
-                          <code className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                            {wfSlug}
-                          </code>
-                        </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
-                          <span>{getWorkflowHarnessLabel(wfHarness)}</span>
-                          <span aria-hidden="true">·</span>
-                          <span>{rec.state.stations.length} stations</span>
-                          {!published && checked && (
-                            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-sans">
-                              <HardDrive className="w-3 h-3" aria-hidden="true" />
-                              Will publish to DB
+                      <option value="all">All harnesses</option>
+                      <option value="opencode">OpenCode</option>
+                      <option value="github-claude">GitHub / Claude</option>
+                    </select>
+
+                    <select
+                      aria-label="Sort workflows"
+                      data-testid="collection-workflow-sort"
+                      value={workflowSort}
+                      onChange={(e) =>
+                        setWorkflowSort(e.target.value as WorkflowSortOption)
+                      }
+                      className="px-2 py-1 text-[11px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600"
+                    >
+                      <option value="selected-first">Selected first</option>
+                      <option value="updated-desc">Recently updated</option>
+                      <option value="title-asc">Name A–Z</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Workflow checkbox list */}
+              <div
+                data-testid="collection-workflow-list"
+                className="border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800 max-h-64 overflow-y-auto"
+              >
+                {filteredWorkflows.length === 0 ? (
+                  <div className="px-3 py-5 text-center space-y-1.5">
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      No workflows match the current filter.
+                    </p>
+                    {hasActiveWorkflowFilter && (
+                      <button
+                        type="button"
+                        onClick={resetWorkflowFilters}
+                        className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                      >
+                        Reset filters
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  filteredWorkflows.map((rec) => {
+                    const checked = selectedIdSet.has(rec.id);
+                    const wfSlug = slugify(
+                      rec.state.workflow.slug || rec.state.workflow.title || rec.id,
+                    );
+                    const wfHarness = rec.state.workflow.targetHarness || 'opencode';
+                    const published = isWorkflowPublished
+                      ? isWorkflowPublished(rec.id)
+                      : true;
+
+                    return (
+                      <label
+                        key={rec.id}
+                        className={`flex items-start gap-2.5 px-3 py-2.5 cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-blue-50/40 dark:bg-blue-950/25'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleWorkflow(rec.id)}
+                          className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 shrink-0"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <span className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+                              {rec.state.workflow.title || 'Untitled AI Pipeline'}
                             </span>
+                            <code className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                              {wfSlug}
+                            </code>
+                          </div>
+                          {rec.state.workflow.description && (
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {rec.state.workflow.description}
+                            </p>
                           )}
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                            <span>{getWorkflowHarnessLabel(wfHarness)}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{rec.state.stations.length} stations</span>
+                            {!published && checked && (
+                              <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-400 font-sans">
+                                <HardDrive className="w-3 h-3" aria-hidden="true" />
+                                Will publish to DB
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </label>
-                  );
-                })}
+                      </label>
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -428,54 +672,79 @@ export function WorkflowCollectionModal({
                 </button>
 
                 {mcpExpanded && (
-                  <div
-                    data-testid="collection-extra-mcp-list"
-                    className="mt-2 border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto"
-                  >
-                    {availableMcpServers.map((srv) => {
-                      const isInherited = inherited.mcpServerIds.has(srv.id);
-                      const checked = isInherited || extraMcpIds.includes(srv.id);
-                      return (
-                        <label
-                          key={srv.id}
-                          className={`flex items-start gap-2.5 px-3 py-2 transition-colors ${
-                            isInherited
-                              ? 'bg-slate-50/70 dark:bg-slate-800/30 cursor-default'
-                              : checked
-                                ? 'bg-blue-50/40 dark:bg-blue-950/25 cursor-pointer'
-                                : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer'
-                          }`}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            disabled={isInherited}
-                            onChange={() => toggleExtraMcp(srv.id)}
-                            className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 disabled:opacity-60 shrink-0"
-                          />
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <span className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                                {srv.name}
-                              </span>
-                              <code className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                                {srv.key}
-                              </code>
-                              {isInherited && (
-                                <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                  · Included by workflow
-                                </span>
-                              )}
-                            </div>
-                            {srv.description && (
-                              <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                                {srv.description}
-                              </p>
-                            )}
-                          </div>
-                        </label>
-                      );
-                    })}
+                  <div className="mt-2 space-y-2">
+                    {availableMcpServers.length > 5 && (
+                      <div className="relative">
+                        <Search
+                          className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                          aria-hidden="true"
+                        />
+                        <input
+                          type="search"
+                          value={mcpQuery}
+                          onChange={(e) => setMcpQuery(e.target.value)}
+                          placeholder="Filter MCP servers..."
+                          aria-label="Filter extra MCP servers"
+                          className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                    )}
+
+                    <div
+                      data-testid="collection-extra-mcp-list"
+                      className="border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto"
+                    >
+                      {filteredMcpServers.length === 0 ? (
+                        <p className="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">
+                          No matching MCP servers.
+                        </p>
+                      ) : (
+                        filteredMcpServers.map((srv) => {
+                          const isInherited = inherited.mcpServerIds.has(srv.id);
+                          const checked = isInherited || extraMcpIds.includes(srv.id);
+                          return (
+                            <label
+                              key={srv.id}
+                              className={`flex items-start gap-2.5 px-3 py-2 transition-colors ${
+                                isInherited
+                                  ? 'bg-slate-50/70 dark:bg-slate-800/30 cursor-default'
+                                  : checked
+                                    ? 'bg-blue-50/40 dark:bg-blue-950/25 cursor-pointer'
+                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={isInherited}
+                                onChange={() => toggleExtraMcp(srv.id)}
+                                className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 disabled:opacity-60 shrink-0"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  <span className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                                    {srv.name}
+                                  </span>
+                                  <code className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                                    {srv.key}
+                                  </code>
+                                  {isInherited && (
+                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                      · Included by workflow
+                                    </span>
+                                  )}
+                                </div>
+                                {srv.description && (
+                                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                    {srv.description}
+                                  </p>
+                                )}
+                              </div>
+                            </label>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
                 )}
               </div>

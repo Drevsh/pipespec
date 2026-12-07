@@ -68,11 +68,14 @@ export function EditorWorkspace() {
     handleFocusLintTarget,
     showNotice,
     canContribute,
+    workflowCollections,
     canEditDefinition,
     canEditMcpServer,
     canEditWorkflow,
+    canEditCollection,
     isWorkflowPublished,
     handlePublishWorkflow,
+    handleAssignWorkflowsToCollection,
   } = useWorkspace();
 
   const leftSidebarOpen = ui.panelLayout.left;
@@ -188,6 +191,16 @@ export function EditorWorkspace() {
           canEditActiveWorkflow={canEditActiveWorkflow}
           onPublishActiveWorkflow={() => handlePublishWorkflow(workspace.activeWorkflowId)}
           onRequestSignIn={() => void signInWithGoogle()}
+          workflowCollections={workflowCollections}
+          canEditCollection={canEditCollection}
+          onAssignWorkflowToCollection={handleAssignWorkflowsToCollection}
+          onOpenNewCollectionForActive={() =>
+            openModal({
+              type: 'collection',
+              collection: null,
+              initialWorkflowIds: [workspace.activeWorkflowId],
+            })
+          }
           draggingDefinition={draggingDefinition}
           isTouchDropTarget={Boolean(touchDrag?.hoverGlobal)}
           onDragEndDefinition={() => setDraggingDefinition(null)}

@@ -53,6 +53,7 @@ function AppShell() {
     isWorkflowPublished,
     handlePublishWorkflow,
     handleSaveWorkflowCollection,
+    handleAssignWorkflowsToCollection,
     handleDeleteWorkflowCollection,
     handleReloadCatalog,
   } = useWorkspace();
@@ -168,6 +169,7 @@ function AppShell() {
           isWorkflowPublished={isWorkflowPublished}
           onPublishWorkflow={handlePublishWorkflow}
           onSaveWorkflowCollection={handleSaveWorkflowCollection}
+          onAssignWorkflowsToCollection={handleAssignWorkflowsToCollection}
           onDeleteWorkflowCollection={handleDeleteWorkflowCollection}
           onRequestSignIn={() => void signInWithGoogle()}
           onSwitchWorkflow={(workflowId) => {

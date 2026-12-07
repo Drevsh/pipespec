@@ -6,6 +6,7 @@ import { ImportModal } from './ImportModal';
 import { McpServerModal } from './McpServerModal';
 import { NewWorkflowModal } from './NewWorkflowModal';
 import { StationUploadReviewModal } from './StationUploadReviewModal';
+import { WorkflowCollectionModal } from './WorkflowCollectionModal';
 
 export function AppModals() {
   const {
@@ -33,6 +34,9 @@ export function AppModals() {
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
+    canDeleteWorkflow,
+    isWorkflowPublished,
+    handleSaveWorkflowCollection,
   } = useWorkspace();
 
   const modal = ui.activeModal;
@@ -65,6 +69,21 @@ export function AppModals() {
           initialPresetId={modal.initialPresetId}
           initialSourceWorkflowId={modal.initialSourceWorkflowId}
           onCreate={handleCreateNewWorkflow}
+          onClose={closeModal}
+        />
+      )}
+
+      {modal?.type === 'collection' && (
+        <WorkflowCollectionModal
+          initialCollection={modal.collection}
+          duplicateFrom={modal.duplicateFrom}
+          initialWorkflowIds={modal.initialWorkflowIds}
+          workflows={workspace.workflows}
+          availableSkills={state.definitions.filter((d) => d.kind === 'skill')}
+          availableMcpServers={state.mcpServers || []}
+          isWorkflowPublished={isWorkflowPublished}
+          isWorkflowOwnedByUser={canDeleteWorkflow}
+          onSave={handleSaveWorkflowCollection}
           onClose={closeModal}
         />
       )}

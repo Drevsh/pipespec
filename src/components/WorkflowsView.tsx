@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
   CloudUpload,
   Copy,
   Download,
@@ -18,6 +19,7 @@ import {
   Pencil,
   Plus,
   PlusSquare,
+  Search,
   Terminal,
   Trash2,
   Upload,
@@ -49,7 +51,17 @@ import {
   type SavedWorkflowRecord,
   type WorkspaceCollection,
 } from '../utils/workspaceStore';
+import {
+  buildWorkflowCollectionMembershipMap,
+  computeBulkSelectUpdate,
+  filterAndSortWorkflows,
+  type WorkflowCollectionFilter,
+  type WorkflowHarnessFilter,
+  type WorkflowScopeFilter,
+  type WorkflowSortOption,
+} from '../utils/workflowCollectionFilters';
 import { downloadMultiWorkflowZip, formatBytes } from '../utils/zipExporter';
+import { AddToCollectionPopover } from './AddToCollectionPopover';
 import {
   WorkflowCollectionModal,
   type WorkflowCollectionInput,
@@ -71,6 +83,11 @@ interface WorkflowsViewProps {
   isWorkflowPublished?: (workflowId: string) => boolean;
   onPublishWorkflow?: (workflowId?: string) => Promise<void>;
   onSaveWorkflowCollection?: (input: WorkflowCollectionInput) => Promise<boolean>;
+  onAssignWorkflowsToCollection?: (
+    collectionId: string,
+    workflowIds: string[],
+    mode: 'toggle' | 'add',
+  ) => Promise<boolean>;
   onDeleteWorkflowCollection?: (collectionId: string) => Promise<void>;
   onRequestSignIn?: () => void;
   onSwitchWorkflow: (workflowId: string) => void;
@@ -116,6 +133,7 @@ export function WorkflowsView({
   isWorkflowPublished,
   onPublishWorkflow,
   onSaveWorkflowCollection,
+  onAssignWorkflowsToCollection,
   onDeleteWorkflowCollection,
   onRequestSignIn,
   onSwitchWorkflow,
@@ -190,10 +208,77 @@ export function WorkflowsView({
     open: false,
   });
 
+  // Workflows list search, filters, sort & Add-to-Collection popovers
+  const [workflowQuery, setWorkflowQuery] = useState('');
+  const [workflowScopeFilter, setWorkflowScopeFilter] =
+    useState<Exclude<WorkflowScopeFilter, 'selected'>>('all');
+  const [workflowHarnessFilter, setWorkflowHarnessFilter] =
+    useState<WorkflowHarnessFilter>('all');
+  const [workflowCollectionFilter, setWorkflowCollectionFilter] =
+    useState<WorkflowCollectionFilter>('all');
+  const [workflowSort, setWorkflowSort] =
+    useState<Exclude<WorkflowSortOption, 'selected-first'>>('updated-desc');
+  const [bulkCollectionPopoverOpen, setBulkCollectionPopoverOpen] = useState(false);
+  const [rowCollectionPopoverId, setRowCollectionPopoverId] = useState<string | null>(null);
+
   // Inline rename / Workflow ID editor state
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editSlug, setEditSlug] = useState('');
+
+  const membershipMap = useMemo(
+    () => buildWorkflowCollectionMembershipMap(workflowCollections),
+    [workflowCollections],
+  );
+
+  // Reset collection filter if the filtered collection is deleted
+  useEffect(() => {
+    if (
+      workflowCollectionFilter !== 'all' &&
+      workflowCollectionFilter !== 'none' &&
+      !workflowCollections.some((c) => c.id === workflowCollectionFilter)
+    ) {
+      setWorkflowCollectionFilter('all');
+    }
+  }, [workflowCollectionFilter, workflowCollections]);
+
+  const filteredWorkflows = useMemo(
+    () =>
+      filterAndSortWorkflows(syncedWorkflows, {
+        query: workflowQuery,
+        harness: workflowHarnessFilter,
+        scope: workflowScopeFilter,
+        collectionFilter: workflowCollectionFilter,
+        sortBy: workflowSort,
+        membershipMap,
+        isWorkflowPublished,
+        isWorkflowOwnedByUser: canDeleteWorkflow,
+      }),
+    [
+      syncedWorkflows,
+      workflowQuery,
+      workflowHarnessFilter,
+      workflowScopeFilter,
+      workflowCollectionFilter,
+      workflowSort,
+      membershipMap,
+      isWorkflowPublished,
+      canDeleteWorkflow,
+    ],
+  );
+
+  const hasActiveWorkflowFilter =
+    workflowQuery.trim().length > 0 ||
+    workflowScopeFilter !== 'all' ||
+    workflowHarnessFilter !== 'all' ||
+    workflowCollectionFilter !== 'all';
+
+  const resetWorkflowFilters = () => {
+    setWorkflowQuery('');
+    setWorkflowScopeFilter('all');
+    setWorkflowHarnessFilter('all');
+    setWorkflowCollectionFilter('all');
+  };
 
   // Keep selection clean when workflows are deleted or newly added
   const validSelectedIds = useMemo(() => {
@@ -369,15 +454,22 @@ export function WorkflowsView({
     includeBothMcp,
   ]);
 
-  const allSelected =
-    syncedWorkflows.length > 0 && validSelectedIds.length === syncedWorkflows.length;
+  const visibleWorkflowIds = useMemo(
+    () => filteredWorkflows.map((w) => w.id),
+    [filteredWorkflows],
+  );
+  const allVisibleSelected =
+    visibleWorkflowIds.length > 0 &&
+    visibleWorkflowIds.every((id) => validSelectedIds.includes(id));
 
-  const toggleSelectAll = () => {
-    if (allSelected) {
-      setSelectedIds([]);
-    } else {
-      setSelectedIds(syncedWorkflows.map((w) => w.id));
-    }
+  const toggleSelectVisible = () => {
+    setSelectedIds((prev) =>
+      computeBulkSelectUpdate(
+        prev,
+        visibleWorkflowIds,
+        allVisibleSelected ? 'deselect-matching' : 'select-matching',
+      ),
+    );
   };
 
   const toggleSelectOne = (workflowId: string) => {
@@ -893,22 +985,137 @@ export function WorkflowsView({
             </h2>
           </div>
 
-          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg">
+            {/* Search & Filter Bar */}
+            <div
+              data-testid="workflows-filter-bar"
+              className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center gap-2.5 rounded-t-lg"
+            >
+              <div className="relative flex-1 min-w-0">
+                <Search
+                  className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  data-testid="workflows-search-input"
+                  value={workflowQuery}
+                  onChange={(e) => setWorkflowQuery(e.target.value)}
+                  placeholder="Search workflows by name, ID, or description..."
+                  aria-label="Search workflows"
+                  className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:bg-white dark:focus:bg-slate-800 focus:border-blue-600"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <select
+                  aria-label="Filter workflows by ownership or status"
+                  data-testid="workflows-scope-filter"
+                  value={workflowScopeFilter}
+                  onChange={(e) =>
+                    setWorkflowScopeFilter(
+                      e.target.value as Exclude<WorkflowScopeFilter, 'selected'>,
+                    )
+                  }
+                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600"
+                >
+                  <option value="all">All status</option>
+                  <option value="mine">Mine</option>
+                  <option value="shared">Shared DB</option>
+                  <option value="draft">Local draft</option>
+                </select>
+
+                <select
+                  aria-label="Filter workflows by harness"
+                  data-testid="workflows-harness-filter"
+                  value={workflowHarnessFilter}
+                  onChange={(e) =>
+                    setWorkflowHarnessFilter(e.target.value as WorkflowHarnessFilter)
+                  }
+                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600"
+                >
+                  <option value="all">All harnesses</option>
+                  <option value="opencode">OpenCode</option>
+                  <option value="github-claude">GitHub / Claude</option>
+                </select>
+
+                <select
+                  aria-label="Filter workflows by collection"
+                  data-testid="workflows-collection-filter"
+                  value={workflowCollectionFilter}
+                  onChange={(e) =>
+                    setWorkflowCollectionFilter(
+                      e.target.value as WorkflowCollectionFilter,
+                    )
+                  }
+                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600 max-w-[190px]"
+                >
+                  <option value="all">All collections</option>
+                  <option value="none">Not in any collection</option>
+                  {workflowCollections.map((col) => (
+                    <option key={col.id} value={col.id}>
+                      In: {col.name}
+                    </option>
+                  ))}
+                </select>
+
+                <select
+                  aria-label="Sort workflows"
+                  data-testid="workflows-sort-select"
+                  value={workflowSort}
+                  onChange={(e) =>
+                    setWorkflowSort(
+                      e.target.value as Exclude<WorkflowSortOption, 'selected-first'>,
+                    )
+                  }
+                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-200 focus:outline-none focus:border-blue-600"
+                >
+                  <option value="updated-desc">Recently updated</option>
+                  <option value="title-asc">Name A–Z</option>
+                </select>
+
+                {hasActiveWorkflowFilter && (
+                  <button
+                    type="button"
+                    data-testid="workflows-reset-filters-btn"
+                    onClick={resetWorkflowFilters}
+                    className="px-2 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
+            </div>
+
             {/* Multi-select & Merged Download Toolbar */}
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-300 cursor-pointer select-none">
                   <input
                     type="checkbox"
-                    checked={allSelected}
-                    onChange={toggleSelectAll}
-                    aria-label="Select all workflows for merged download"
-                    className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+                    checked={allVisibleSelected}
+                    disabled={visibleWorkflowIds.length === 0}
+                    onChange={toggleSelectVisible}
+                    aria-label={
+                      hasActiveWorkflowFilter
+                        ? 'Select all matching workflows'
+                        : 'Select all workflows for merged download'
+                    }
+                    className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 disabled:opacity-50"
                   />
                   <span className="font-mono tabular-nums">
                     {validSelectedIds.length} of {syncedWorkflows.length} selected
                   </span>
                 </label>
+
+                {hasActiveWorkflowFilter && (
+                  <span
+                    data-testid="workflows-filtered-count"
+                    className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400"
+                  >
+                    Showing {filteredWorkflows.length} of {syncedWorkflows.length}
+                  </span>
+                )}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -931,6 +1138,43 @@ export function WorkflowsView({
                   ))}
                 </select>
 
+                {onAssignWorkflowsToCollection && (
+                  <div className="relative">
+                    <button
+                      type="button"
+                      data-testid="bulk-add-to-collection-btn"
+                      disabled={selectedRecords.length === 0}
+                      aria-expanded={bulkCollectionPopoverOpen}
+                      aria-haspopup="dialog"
+                      onClick={() => {
+                        setRowCollectionPopoverId(null);
+                        setBulkCollectionPopoverOpen((prev) => !prev);
+                      }}
+                      title="Add selected workflows to an existing collection"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
+                    >
+                      <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                      Add to Collection
+                      <ChevronDown className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                    </button>
+
+                    {bulkCollectionPopoverOpen && (
+                      <AddToCollectionPopover
+                        targetWorkflowIds={validSelectedIds}
+                        mode="add"
+                        collections={workflowCollections}
+                        canContribute={canContribute}
+                        canEditCollection={canEditCollection}
+                        onAssignToCollection={onAssignWorkflowsToCollection}
+                        onCreateNewCollection={(ids) => openCreateCollection(ids)}
+                        onRequestSignIn={onRequestSignIn}
+                        onClose={() => setBulkCollectionPopoverOpen(false)}
+                        testId="bulk-add-to-collection-popover"
+                      />
+                    )}
+                  </div>
+                )}
+
                 {onSaveWorkflowCollection && (
                   <button
                     type="button"
@@ -939,7 +1183,7 @@ export function WorkflowsView({
                     onClick={() => openCreateCollection(validSelectedIds)}
                     title={
                       canContribute
-                        ? 'Save selected workflows as a reusable collection'
+                        ? 'Save selected workflows as a new reusable collection'
                         : 'Sign in with Google to save a workflow collection'
                     }
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
@@ -1022,10 +1266,30 @@ export function WorkflowsView({
 
             {/* Saved Workflow Rows */}
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {syncedWorkflows.map((rec) => {
+              {filteredWorkflows.length === 0 ? (
+                <div
+                  data-testid="workflows-empty-filtered"
+                  className="px-4 py-8 text-center space-y-2 rounded-b-lg"
+                >
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    No workflows match your current search or filters.
+                  </p>
+                  {hasActiveWorkflowFilter && (
+                    <button
+                      type="button"
+                      onClick={resetWorkflowFilters}
+                      className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                    >
+                      Reset filters
+                    </button>
+                  )}
+                </div>
+              ) : (
+              filteredWorkflows.map((rec, rowIdx) => {
                 const isActive = rec.id === workspace.activeWorkflowId;
                 const isSelected = validSelectedIds.includes(rec.id);
                 const isEditing = editingId === rec.id;
+                const isLastRow = rowIdx === filteredWorkflows.length - 1;
                 const wfSlug = slugify(
                   rec.state.workflow.slug || rec.state.workflow.title || rec.id,
                 );
@@ -1038,12 +1302,17 @@ export function WorkflowsView({
                     ? canDeleteWorkflow(rec.id)
                     : false
                   : false;
+                const memberCollections = membershipMap.get(rec.id) || [];
+                const visibleMemberCollections = memberCollections.slice(0, 3);
+                const hiddenMemberCount = memberCollections.length - visibleMemberCollections.length;
 
                 return (
                   <div
                     key={rec.id}
                     data-testid={`workflow-row-${wfSlug}`}
                     className={`px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3 transition-colors ${
+                      isLastRow ? 'rounded-b-lg' : ''
+                    } ${
                       isSelected
                         ? 'bg-blue-50/25 dark:bg-blue-950/15'
                         : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
@@ -1161,6 +1430,49 @@ export function WorkflowsView({
                               </>
                             )}
                           </div>
+                          {memberCollections.length > 0 && (
+                            <div
+                              data-testid={`workflow-collections-${wfSlug}`}
+                              className="mt-1.5 flex flex-wrap items-center gap-1.5"
+                            >
+                              {visibleMemberCollections.map((col) => {
+                                const isFilteredByThis = workflowCollectionFilter === col.id;
+                                return (
+                                  <button
+                                    key={col.id}
+                                    type="button"
+                                    aria-pressed={isFilteredByThis}
+                                    onClick={() =>
+                                      setWorkflowCollectionFilter((prev) =>
+                                        prev === col.id ? 'all' : col.id,
+                                      )
+                                    }
+                                    title={
+                                      isFilteredByThis
+                                        ? `Showing workflows in "${col.name}" — click to clear filter`
+                                        : `Filter workflows in collection "${col.name}"`
+                                    }
+                                    className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
+                                      isFilteredByThis
+                                        ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300'
+                                        : 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-600'
+                                    }`}
+                                  >
+                                    <Layers className="w-2.5 h-2.5 shrink-0 opacity-70" aria-hidden="true" />
+                                    {col.name}
+                                  </button>
+                                );
+                              })}
+                              {hiddenMemberCount > 0 && (
+                                <span
+                                  title={memberCollections.map((c) => c.name).join(', ')}
+                                  className="text-[11px] font-mono text-slate-400 dark:text-slate-500"
+                                >
+                                  +{hiddenMemberCount} more
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1253,6 +1565,50 @@ export function WorkflowsView({
                               <Plus className="w-3 h-3" aria-hidden="true" />
                               New from This
                             </button>
+                            {onAssignWorkflowsToCollection && (
+                              <div className="relative">
+                                <button
+                                  type="button"
+                                  data-testid={`workflow-add-collection-${wfSlug}`}
+                                  aria-expanded={rowCollectionPopoverId === rec.id}
+                                  aria-haspopup="dialog"
+                                  aria-label={`Manage collections for ${rec.state.workflow.title}`}
+                                  title={
+                                    memberCollections.length > 0
+                                      ? `In ${memberCollections.length} ${memberCollections.length === 1 ? 'collection' : 'collections'} — manage collections`
+                                      : 'Add to collection'
+                                  }
+                                  onClick={() => {
+                                    setBulkCollectionPopoverOpen(false);
+                                    setRowCollectionPopoverId((prev) =>
+                                      prev === rec.id ? null : rec.id,
+                                    );
+                                  }}
+                                  className={`p-1.5 rounded-md transition-colors ${
+                                    memberCollections.length > 0
+                                      ? 'text-blue-700 dark:text-blue-400 bg-blue-50/70 dark:bg-blue-950/40 hover:bg-blue-100/70 dark:hover:bg-blue-950'
+                                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
+                                  }`}
+                                >
+                                  <Layers className="w-3.5 h-3.5" aria-hidden="true" />
+                                </button>
+
+                                {rowCollectionPopoverId === rec.id && (
+                                  <AddToCollectionPopover
+                                    targetWorkflowIds={[rec.id]}
+                                    mode="toggle"
+                                    collections={workflowCollections}
+                                    canContribute={canContribute}
+                                    canEditCollection={canEditCollection}
+                                    onAssignToCollection={onAssignWorkflowsToCollection}
+                                    onCreateNewCollection={(ids) => openCreateCollection(ids)}
+                                    onRequestSignIn={onRequestSignIn}
+                                    onClose={() => setRowCollectionPopoverId(null)}
+                                    testId={`workflow-collection-popover-${wfSlug}`}
+                                  />
+                                )}
+                              </div>
+                            )}
                             {canRenameThis && (
                               <button
                                 type="button"
@@ -1291,7 +1647,8 @@ export function WorkflowsView({
                     )}
                   </div>
                 );
-              })}
+              })
+              )}
             </div>
           </div>
         </section>
@@ -1446,6 +1803,7 @@ export function WorkflowsView({
           availableSkills={availableSkills}
           availableMcpServers={availableMcpServers}
           isWorkflowPublished={isWorkflowPublished}
+          isWorkflowOwnedByUser={canDeleteWorkflow}
           onSave={onSaveWorkflowCollection}
           onClose={() => setCollectionModal({ open: false })}
         />

@@ -105,6 +105,7 @@ import {
 } from '../utils/workspaceStore';
 import { generateWorkflowCollectionId } from '../utils/firestoreSerializer';
 import type { PublicCatalogData } from '../utils/firestoreWorkspaceService';
+import { computeCollectionMembershipUpdate } from '../utils/workflowCollectionFilters';
 import {
   createInitialEditorUiState,
   editorUiReducer,
@@ -233,6 +234,11 @@ export interface WorkspaceContextValue {
   isWorkflowPublished: (workflowId: string) => boolean;
   handlePublishWorkflow: (workflowId?: string) => Promise<void>;
   handleSaveWorkflowCollection: (input: WorkflowCollectionInput) => Promise<boolean>;
+  handleAssignWorkflowsToCollection: (
+    collectionId: string,
+    workflowIds: string[],
+    mode: 'toggle' | 'add',
+  ) => Promise<boolean>;
   handleDeleteWorkflowCollection: (collectionId: string) => Promise<void>;
   handleReloadCatalog: () => Promise<void>;
 }
@@ -1517,6 +1523,81 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const handleAssignWorkflowsToCollection = useCallback(
+    async (
+      collectionId: string,
+      workflowIds: string[],
+      mode: 'toggle' | 'add',
+    ): Promise<boolean> => {
+      if (!canContribute) {
+        showNotice('Sign in with Google to update workflow collections.');
+        return false;
+      }
+      const targetCollection = workflowCollections.find((c) => c.id === collectionId);
+      if (!targetCollection) {
+        showNotice('Collection not found.');
+        return false;
+      }
+      if (!canEditCollection(collectionId)) {
+        showNotice('Only the creator of this collection can edit it.');
+        return false;
+      }
+
+      const update = computeCollectionMembershipUpdate(
+        targetCollection.workflowIds,
+        workflowIds,
+        mode,
+      );
+
+      if (update.blockedBecauseEmpty) {
+        showNotice(
+          `Collection "${targetCollection.name}" needs at least one workflow. Delete the collection instead.`,
+        );
+        return false;
+      }
+
+      if (!update.changed) {
+        showNotice(`Already included in "${targetCollection.name}"`);
+        return true;
+      }
+
+      const saved = await handleSaveWorkflowCollection({
+        id: targetCollection.id,
+        name: targetCollection.name,
+        description: targetCollection.description,
+        workflowIds: update.nextWorkflowIds,
+        extraMcpServerIds: targetCollection.extraMcpServerIds || [],
+        extraSkillIds: targetCollection.extraSkillIds || [],
+        preferredHarness: targetCollection.preferredHarness,
+      });
+
+      if (saved) {
+        if (update.addedCount > 0) {
+          showNotice(
+            update.addedCount === 1
+              ? `Added workflow to "${targetCollection.name}"`
+              : `Added ${update.addedCount} workflows to "${targetCollection.name}"`,
+          );
+        } else if (update.removedCount > 0) {
+          showNotice(
+            update.removedCount === 1
+              ? `Removed workflow from "${targetCollection.name}"`
+              : `Removed ${update.removedCount} workflows from "${targetCollection.name}"`,
+          );
+        }
+      }
+
+      return saved;
+    },
+    [
+      canContribute,
+      workflowCollections,
+      canEditCollection,
+      handleSaveWorkflowCollection,
+      showNotice,
+    ],
+  );
+
   const handleDeleteWorkflowCollection = useCallback(
     async (collectionId: string): Promise<void> => {
       if (!canDeleteCollection(collectionId)) {
@@ -2388,6 +2469,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     isWorkflowPublished,
     handlePublishWorkflow,
     handleSaveWorkflowCollection,
+    handleAssignWorkflowsToCollection,
     handleDeleteWorkflowCollection,
     handleReloadCatalog,
   };

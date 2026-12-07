@@ -8,6 +8,7 @@ import {
   FilePlus2,
   Globe,
   HardDrive,
+  Layers,
   Plus,
   Search,
   Server,
@@ -19,6 +20,7 @@ import type {
   DefinitionKind,
   MarkdownDefinition,
   McpServerConfig,
+  WorkflowCollection,
   WorkflowHarness,
 } from '../types/pipeline';
 import {
@@ -30,6 +32,7 @@ import {
   evaluateMcpServer,
 } from '../utils/mcpConfig';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
+import { AddToCollectionPopover } from './AddToCollectionPopover';
 import { WorkspaceSwitcherPopover } from './WorkspaceSwitcherPopover';
 
 interface GlobalScopeBarProps {
@@ -48,6 +51,14 @@ interface GlobalScopeBarProps {
   canEditActiveWorkflow?: boolean;
   onPublishActiveWorkflow?: () => Promise<void>;
   onRequestSignIn?: () => void;
+  workflowCollections?: WorkflowCollection[];
+  canEditCollection?: (collectionId: string) => boolean;
+  onAssignWorkflowToCollection?: (
+    collectionId: string,
+    workflowIds: string[],
+    mode: 'toggle' | 'add',
+  ) => Promise<boolean>;
+  onOpenNewCollectionForActive?: () => void;
   draggingDefinition?: MarkdownDefinition | null;
   isTouchDropTarget?: boolean;
   onDragEndDefinition?: () => void;
@@ -81,6 +92,10 @@ export function GlobalScopeBar({
   canEditActiveWorkflow = false,
   onPublishActiveWorkflow,
   onRequestSignIn,
+  workflowCollections = [],
+  canEditCollection,
+  onAssignWorkflowToCollection,
+  onOpenNewCollectionForActive,
   draggingDefinition = null,
   isTouchDropTarget = false,
   onDragEndDefinition,
@@ -99,10 +114,14 @@ export function GlobalScopeBar({
 }: GlobalScopeBarProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [scopePopoverOpen, setScopePopoverOpen] = useState(false);
+  const [collectionPopoverOpen, setCollectionPopoverOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
 
   const scopePopoverRef = useRef<HTMLDivElement>(null);
+  const activeCollectionCount = workflowCollections.filter((col) =>
+    col.workflowIds.includes(activeWorkflowId),
+  ).length;
 
   useEffect(() => {
     if (!scopePopoverOpen) return;
@@ -261,7 +280,7 @@ export function GlobalScopeBar({
       <div className="flex items-center justify-between gap-2">
         {/* Left: Workspace Switcher + Harness + Local/Shared DB status */}
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="relative min-w-0 max-w-full">
+          <div className="relative min-w-0 max-w-full sm:max-w-[240px] lg:max-w-[300px]">
             <button
               type="button"
               data-testid="workspace-switcher-button"
@@ -269,12 +288,13 @@ export function GlobalScopeBar({
               aria-haspopup="dialog"
               onClick={() => {
                 setScopePopoverOpen(false);
+                setCollectionPopoverOpen(false);
                 setSwitcherOpen((prev) => !prev);
               }}
-              className="inline-flex items-center gap-1.5 px-2 py-1 -ml-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-full sm:max-w-[260px] lg:max-w-[340px]"
+              className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-full"
               title="Switch, duplicate, or back up saved workflows"
             >
-              <span className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
+              <span className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 truncate min-w-0">
                 {workflowTitle || 'Untitled AI Pipeline'}
               </span>
               {workflows.length > 1 && (
@@ -417,12 +437,68 @@ export function GlobalScopeBar({
             <span className="2xl:hidden">New</span>
           </button>
 
+          {onAssignWorkflowToCollection && onOpenNewCollectionForActive && (
+            <div className="relative">
+              <button
+                type="button"
+                data-testid="editor-collections-button"
+                aria-expanded={collectionPopoverOpen}
+                aria-haspopup="dialog"
+                aria-label={
+                  activeCollectionCount > 0
+                    ? `Collections (${activeCollectionCount})`
+                    : 'Add workflow to collection'
+                }
+                title={
+                  activeCollectionCount > 0
+                    ? `In ${activeCollectionCount} ${activeCollectionCount === 1 ? 'collection' : 'collections'} — manage collections`
+                    : 'Add workflow to a collection'
+                }
+                onClick={() => {
+                  setSwitcherOpen(false);
+                  setScopePopoverOpen(false);
+                  setCollectionPopoverOpen((prev) => !prev);
+                }}
+                className={`inline-flex items-center gap-1 min-h-[32px] px-2 sm:px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  activeCollectionCount > 0
+                    ? 'text-blue-700 dark:text-blue-300 bg-blue-50/70 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 hover:bg-blue-100/70 dark:hover:bg-blue-950'
+                    : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+                }`}
+              >
+                <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="hidden 2xl:inline">Collections</span>
+                {activeCollectionCount > 0 && (
+                  <span className="font-mono tabular-nums text-[10.5px]">
+                    ({activeCollectionCount})
+                  </span>
+                )}
+              </button>
+
+              {collectionPopoverOpen && (
+                <AddToCollectionPopover
+                  targetWorkflowIds={[activeWorkflowId]}
+                  mode="toggle"
+                  collections={workflowCollections}
+                  canContribute={canContribute}
+                  canEditCollection={canEditCollection}
+                  onAssignToCollection={onAssignWorkflowToCollection}
+                  onCreateNewCollection={() => onOpenNewCollectionForActive()}
+                  onRequestSignIn={onRequestSignIn}
+                  onClose={() => setCollectionPopoverOpen(false)}
+                  testId="editor-collections-popover"
+                  title="Workflow Collections"
+                />
+              )}
+            </div>
+          )}
+
           <div className="relative" ref={scopePopoverRef}>
             <button
               type="button"
               data-testid="assign-global-button"
               onClick={() => {
                 setSwitcherOpen(false);
+                setCollectionPopoverOpen(false);
                 setScopePopoverOpen((prev) => !prev);
               }}
               aria-expanded={scopePopoverOpen}

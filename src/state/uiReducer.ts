@@ -3,6 +3,7 @@ import type {
   DefinitionKind,
   MarkdownDefinition,
   McpServerConfig,
+  WorkflowCollection,
   WorkflowHarness,
 } from '../types/pipeline';
 import type { McpConfigTarget } from '../utils/mcpConfig';
@@ -25,6 +26,12 @@ export type ActiveModal =
       initialHarness: WorkflowHarness;
       initialPresetId: string | 'blank';
       initialSourceWorkflowId?: string;
+    }
+  | {
+      type: 'collection';
+      collection: WorkflowCollection | null;
+      duplicateFrom?: WorkflowCollection | null;
+      initialWorkflowIds?: string[];
     }
   | {
       type: 'station-upload-review';
