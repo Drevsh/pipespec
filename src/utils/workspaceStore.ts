@@ -1,4 +1,5 @@
 import type {
+  BinaryFileAsset,
   MarkdownDefinition,
   McpServerConfig,
   PipelineState,
@@ -24,6 +25,8 @@ export interface WorkspaceCollection {
   definitions: MarkdownDefinition[];
   /** Shared workspace library of MCP server configurations across all workflows. */
   mcpServers: McpServerConfig[];
+  /** Shared workspace library of binary/reference files across all workflows. */
+  binaryFiles?: BinaryFileAsset[];
   workflows: SavedWorkflowRecord[];
 }
 
@@ -31,23 +34,42 @@ export function generateWorkflowRecordId(): string {
   return `wf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
 
+function mergeBinaryFiles(
+  base: BinaryFileAsset[],
+  incoming: BinaryFileAsset[],
+): BinaryFileAsset[] {
+  const byId = new Map<string, BinaryFileAsset>();
+  const order: string[] = [];
+  for (const item of [...base, ...incoming]) {
+    if (!item?.id) continue;
+    if (!byId.has(item.id)) order.push(item.id);
+    byId.set(item.id, item);
+  }
+  return order.map((id) => byId.get(id)!);
+}
+
 /**
- * Ensures every workflow record points to the same canonical shared `definitions`
- * and `mcpServers` arrays, pruning any deleted MCP references cleanly.
+ * Ensures every workflow record points to the same canonical shared `definitions`,
+ * `mcpServers`, and `binaryFiles` arrays, pruning any deleted references cleanly.
  */
 function hydrateWorkspaceRecords(
   workflows: SavedWorkflowRecord[],
   definitions: MarkdownDefinition[],
   mcpServers: McpServerConfig[],
+  binaryFiles: BinaryFileAsset[],
 ): SavedWorkflowRecord[] {
   const validMcpIds = new Set(mcpServers.map((s) => s.id));
   const validDefIds = new Set(definitions.map((d) => d.id));
+  const validBinaryIds = new Set(binaryFiles.map((f) => f.id));
 
   return workflows.map((rec) => {
     const wf = rec.state.workflow;
     const filteredMcpIds = (wf.mcpServerIds || []).filter((id) => validMcpIds.has(id));
     const filteredGlobalAgents = wf.globalAgentIds.filter((id) => validDefIds.has(id));
     const filteredGlobalSkills = wf.globalSkillIds.filter((id) => validDefIds.has(id));
+    const filteredGlobalBinaryFiles = (wf.globalBinaryFileIds || []).filter((id) =>
+      validBinaryIds.has(id),
+    );
     const templateId =
       wf.workflowTemplateId && validDefIds.has(wf.workflowTemplateId)
         ? wf.workflowTemplateId
@@ -61,11 +83,13 @@ function hydrateWorkspaceRecords(
           ...wf,
           globalAgentIds: filteredGlobalAgents,
           globalSkillIds: filteredGlobalSkills,
+          globalBinaryFileIds: filteredGlobalBinaryFiles,
           workflowTemplateId: templateId,
           mcpServerIds: filteredMcpIds,
         },
         definitions,
         mcpServers,
+        binaryFiles,
       },
     };
   });
@@ -78,10 +102,12 @@ export function createInitialWorkspace(
 ): WorkspaceCollection {
   const definitions = normalizeDefinitionsList(initialState.definitions || []);
   const mcpServers = (initialState.mcpServers || []).map(normalizeMcpServer);
+  const binaryFiles = Array.isArray(initialState.binaryFiles) ? initialState.binaryFiles : [];
   const hydratedState: PipelineState = {
     ...initialState,
     definitions,
     mcpServers,
+    binaryFiles,
   };
 
   return {
@@ -89,6 +115,7 @@ export function createInitialWorkspace(
     activeWorkflowId: id,
     definitions,
     mcpServers,
+    binaryFiles,
     workflows: [
       {
         id,
@@ -119,6 +146,7 @@ export function upsertActiveWorkflowState(
 ): WorkspaceCollection {
   const sharedDefs = nextState.definitions;
   const sharedMcp = (nextState.mcpServers || []).map(normalizeMcpServer);
+  const sharedBinaryFiles = nextState.binaryFiles ?? workspace.binaryFiles ?? [];
 
   const exists = workspace.workflows.some((w) => w.id === workspace.activeWorkflowId);
   if (!exists) {
@@ -129,7 +157,8 @@ export function upsertActiveWorkflowState(
       activeWorkflowId: id,
       definitions: sharedDefs,
       mcpServers: sharedMcp,
-      workflows: hydrateWorkspaceRecords(rawWorkflows, sharedDefs, sharedMcp),
+      binaryFiles: sharedBinaryFiles,
+      workflows: hydrateWorkspaceRecords(rawWorkflows, sharedDefs, sharedMcp, sharedBinaryFiles),
     };
   }
 
@@ -144,7 +173,8 @@ export function upsertActiveWorkflowState(
     activeWorkflowId: workspace.activeWorkflowId,
     definitions: sharedDefs,
     mcpServers: sharedMcp,
-    workflows: hydrateWorkspaceRecords(updatedWorkflows, sharedDefs, sharedMcp),
+    binaryFiles: sharedBinaryFiles,
+    workflows: hydrateWorkspaceRecords(updatedWorkflows, sharedDefs, sharedMcp, sharedBinaryFiles),
   };
 }
 
@@ -162,6 +192,10 @@ export function addWorkflowToWorkspace(
     workspace.mcpServers || [],
     state.mcpServers || [],
   );
+  const sharedBinaryFiles = mergeBinaryFiles(
+    workspace.binaryFiles || [],
+    state.binaryFiles || [],
+  );
 
   const newRecordId = customId || generateWorkflowRecordId();
   const rawWorkflows: SavedWorkflowRecord[] = [
@@ -172,12 +206,13 @@ export function addWorkflowToWorkspace(
         ...state,
         definitions: sharedDefs,
         mcpServers: sharedMcp,
+        binaryFiles: sharedBinaryFiles,
       },
     },
     ...workspace.workflows,
   ];
 
-  const hydrated = hydrateWorkspaceRecords(rawWorkflows, sharedDefs, sharedMcp);
+  const hydrated = hydrateWorkspaceRecords(rawWorkflows, sharedDefs, sharedMcp, sharedBinaryFiles);
   const record = hydrated[0];
 
   return {
@@ -187,6 +222,7 @@ export function addWorkflowToWorkspace(
       activeWorkflowId: record.id,
       definitions: sharedDefs,
       mcpServers: sharedMcp,
+      binaryFiles: sharedBinaryFiles,
       workflows: hydrated,
     },
   };
@@ -234,6 +270,7 @@ export function duplicateWorkspaceWorkflow(
     },
     definitions: workspace.definitions,
     mcpServers: workspace.mcpServers,
+    binaryFiles: workspace.binaryFiles || [],
     stations: JSON.parse(JSON.stringify(source.state.stations)),
     edges: JSON.parse(JSON.stringify(source.state.edges)),
   };
@@ -281,6 +318,7 @@ export function serializeWorkspaceBackup(workspace: WorkspaceCollection): string
       activeWorkflowId: workspace.activeWorkflowId,
       definitions: workspace.definitions,
       mcpServers: workspace.mcpServers,
+      binaryFiles: workspace.binaryFiles || [],
       workflows: workspace.workflows.map((w) => ({
         id: w.id,
         updatedAt: w.updatedAt,

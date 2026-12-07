@@ -153,3 +153,70 @@ test('generateWorkflowMarkdown emits variables table, resolves placeholders on d
   assert.ok(resolvedMd.includes('Run typecheck and `npm test` before handoff.'));
 });
 
+test('generateWorkflowMarkdown and buildExportManifest include global and station binary files with descriptions', () => {
+  const state = createInitialPipelineState('opencode');
+  state.binaryFiles = [
+    {
+      id: 'file-arch-pdf',
+      name: 'System Architecture PDF',
+      filename: 'architecture.pdf',
+      description: 'Contains core microservice boundaries and API contracts.',
+      mimeType: 'application/pdf',
+      sizeBytes: 2_097_152,
+      storagePath: 'public_files/uid1/file-arch-pdf/architecture.pdf',
+      downloadUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/architecture.pdf',
+      tags: ['architecture'],
+    },
+    {
+      id: 'file-wireframe',
+      name: 'Checkout Wireframe',
+      filename: 'checkout.png',
+      description: '',
+      mimeType: 'image/png',
+      sizeBytes: 51_200,
+      storagePath: 'public_files/uid1/file-wireframe/checkout.png',
+      downloadUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/checkout.png',
+      tags: ['ui'],
+    },
+    {
+      id: 'file-unused',
+      name: 'Unused Sample',
+      filename: 'unused.zip',
+      description: 'Not assigned anywhere',
+      mimeType: 'application/zip',
+      sizeBytes: 1024,
+      storagePath: 'public_files/uid1/file-unused/unused.zip',
+      downloadUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/unused.zip',
+      tags: [],
+    },
+  ];
+  state.workflow.globalBinaryFileIds = ['file-arch-pdf'];
+  state.stations[0].binaryFileIds = ['file-wireframe'];
+
+  const md = generateWorkflowMarkdown(state);
+  assert.ok(md.includes('global_files:\n  - files/architecture.pdf'));
+  assert.ok(md.includes('### Attached Files'));
+  assert.ok(
+    md.includes(
+      '- **System Architecture PDF** (`files/architecture.pdf`, `application/pdf`, 2.00 MB) — Contains core microservice boundaries and API contracts.',
+    ),
+  );
+  assert.ok(md.includes('- **Attached Files:**'));
+  assert.ok(md.includes('- **Checkout Wireframe** (`files/checkout.png`, `image/png`, 50.0 KB)'));
+  assert.ok(!md.includes('unused.zip'));
+  assert.ok(md.includes('Check the path, file type, and description of any **Attached Files**'));
+
+  const manifest = buildExportManifest(state, { includeUnusedLibrary: false });
+  const binaryEntries = manifest.filter((e) => e.isBinary);
+  assert.deepEqual(
+    binaryEntries.map((e) => e.path),
+    ['files/architecture.pdf', 'files/checkout.png'],
+  );
+  assert.equal(binaryEntries[0].category, 'asset');
+  assert.equal(binaryEntries[0].binaryFileId, 'file-arch-pdf');
+
+  const fullManifest = buildExportManifest(state, { includeUnusedLibrary: true });
+  assert.ok(fullManifest.some((e) => e.path === 'files/unused.zip' && e.isBinary));
+});
+
+

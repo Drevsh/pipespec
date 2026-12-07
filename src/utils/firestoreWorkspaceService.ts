@@ -14,12 +14,14 @@ import {
 import { STARTER_DEFINITIONS } from '../data/starterLibrary';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
+  BinaryFileAsset,
   MarkdownDefinition,
   McpServerConfig,
   WorkflowCollection,
 } from '../types/pipeline';
 import {
   mergeCatalogWithStarters,
+  serializeBinaryFileForFirestore,
   serializeDefinitionForFirestore,
   serializeMcpServerForFirestore,
   serializeWorkflowCollectionForFirestore,
@@ -34,27 +36,31 @@ const MAX_BATCH_OPS = 400;
 export interface PublicCatalogData {
   definitions: MarkdownDefinition[];
   mcpServers: McpServerConfig[];
+  binaryFiles: BinaryFileAsset[];
   workflows: SavedWorkflowRecord[];
   workflowCollections: WorkflowCollection[];
   ownerByDefId: Record<string, string>;
   ownerByMcpId: Record<string, string>;
+  ownerByBinaryFileId: Record<string, string>;
   ownerByWorkflowId: Record<string, string>;
   ownerByCollectionId: Record<string, string>;
   remoteCounts: {
     definitions: number;
     mcpServers: number;
+    binaryFiles: number;
     workflows: number;
     collections: number;
   };
 }
 
 /**
- * Loads all publicly readable shared definitions, MCP servers, workflows, and
+ * Loads all publicly readable shared definitions, MCP servers, binary files, workflows, and
  * workflow collections from Firestore. Available to every visitor regardless of sign-in state.
  */
 export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogData> {
   let remoteDefinitionDocs: Record<string, unknown>[] = [];
   let remoteMcpServerDocs: Record<string, unknown>[] = [];
+  let remoteBinaryFileDocs: Record<string, unknown>[] = [];
   let remoteWorkflowDocs: Record<string, unknown>[] = [];
   let remoteCollectionDocs: Record<string, unknown>[] = [];
 
@@ -100,6 +106,19 @@ export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogDat
   try {
     const snap = await getDocs(
       query(
+        collection(db, 'binaryFiles'),
+        where('visibility', '==', 'public'),
+        limit(COLLECTION_QUERY_LIMIT),
+      ),
+    );
+    remoteBinaryFileDocs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'binaryFiles');
+  }
+
+  try {
+    const snap = await getDocs(
+      query(
         collection(db, 'workflowCollections'),
         where('visibility', '==', 'public'),
         limit(COLLECTION_QUERY_LIMIT),
@@ -115,6 +134,7 @@ export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogDat
     starterMcpServers: STARTER_MCP_SERVERS,
     remoteDefinitionDocs,
     remoteMcpServerDocs,
+    remoteBinaryFileDocs,
     remoteWorkflowDocs,
     remoteCollectionDocs,
   });
@@ -124,6 +144,7 @@ export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogDat
     remoteCounts: {
       definitions: remoteDefinitionDocs.length,
       mcpServers: remoteMcpServerDocs.length,
+      binaryFiles: remoteBinaryFileDocs.length,
       workflows: remoteWorkflowDocs.length,
       collections: remoteCollectionDocs.length,
     },
@@ -288,6 +309,7 @@ export async function saveWorkflowToCatalog(
         targetHarness: payload.targetHarness,
         globalAgentIds: payload.globalAgentIds,
         globalSkillIds: payload.globalSkillIds,
+        globalBinaryFileIds: payload.globalBinaryFileIds,
         mcpServerIds: payload.mcpServerIds,
         workflowTemplateId: payload.workflowTemplateId,
         inlineDefinitions: payload.inlineDefinitions,
@@ -318,6 +340,50 @@ export async function deleteWorkflowFromCatalog(workflowId: string): Promise<voi
   const path = `workflows/${workflowId}`;
   try {
     await deleteDoc(doc(db, 'workflows', workflowId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function saveBinaryFileToCatalog(
+  uid: string,
+  asset: BinaryFileAsset,
+  existsInCatalog: boolean,
+): Promise<string> {
+  const payload = serializeBinaryFileForFirestore(asset, uid);
+  const path = `binaryFiles/${payload.id}`;
+  const ref = doc(db, 'binaryFiles', payload.id);
+
+  if (existsInCatalog) {
+    try {
+      await updateDoc(ref, {
+        name: payload.name,
+        description: payload.description,
+        tags: payload.tags,
+        clientUpdatedAt: payload.clientUpdatedAt,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  } else {
+    try {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+  return payload.id;
+}
+
+export async function deleteBinaryFileFromCatalog(fileId: string): Promise<void> {
+  const path = `binaryFiles/${fileId}`;
+  try {
+    await deleteDoc(doc(db, 'binaryFiles', fileId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }

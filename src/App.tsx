@@ -31,6 +31,8 @@ function AppShell() {
     handleDeleteDefinition,
     handleDeleteMcpServer,
     handleToggleWorkflowMcp,
+    handleDeleteBinaryFile,
+    handleToggleWorkflowBinaryFile,
     handleUpdateWorkflow,
     handleSwitchWorkflow,
     handleRenameWorkflow,
@@ -46,6 +48,8 @@ function AppShell() {
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
+    canEditBinaryFile,
+    canDeleteBinaryFile,
     canEditWorkflow,
     canDeleteWorkflow,
     canEditCollection,
@@ -119,13 +123,17 @@ function AppShell() {
         <LibraryManagerView
           definitions={state.definitions}
           mcpServers={state.mcpServers || []}
+          binaryFiles={state.binaryFiles || []}
           workflowMcpServerIds={state.workflow.mcpServerIds || []}
+          globalBinaryFileIds={state.workflow.globalBinaryFileIds || []}
           activeWorkflowHarness={activeWorkflowHarness}
           canContribute={canContribute}
           canEditDefinition={canEditDefinition}
           canDeleteDefinition={canDeleteDefinition}
           canEditMcpServer={canEditMcpServer}
           canDeleteMcpServer={canDeleteMcpServer}
+          canEditBinaryFile={canEditBinaryFile}
+          canDeleteBinaryFile={canDeleteBinaryFile}
           onRequestSignIn={() => void signInWithGoogle()}
           onUploadFiles={handleUploadFiles}
           onCreateNew={(inferredKind) => {
@@ -149,6 +157,18 @@ function AppShell() {
           onEditMcpServer={(server) => openModal({ type: 'mcp', server })}
           onDeleteMcpServer={handleDeleteMcpServer}
           onToggleWorkflowMcp={handleToggleWorkflowMcp}
+          onUploadBinaryFile={(initialFile) =>
+            openModal({
+              type: 'binary-file',
+              file: null,
+              initialSelectedFile: initialFile ?? null,
+            })
+          }
+          onEditBinaryFile={(file) => openModal({ type: 'binary-file', file })}
+          onDeleteBinaryFile={(file) => {
+            void handleDeleteBinaryFile(file);
+          }}
+          onToggleWorkflowBinaryFile={handleToggleWorkflowBinaryFile}
         />
       )}
 

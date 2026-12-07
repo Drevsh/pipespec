@@ -5,11 +5,12 @@ import {
   Bot,
   ChevronDown,
   Info,
+  Paperclip,
   Sparkles,
   X,
   GripVertical,
 } from 'lucide-react';
-import type { CanvasStation, MarkdownDefinition } from '../../types/pipeline';
+import type { BinaryFileAsset, CanvasStation, MarkdownDefinition } from '../../types/pipeline';
 import type { StationArtifactContract } from '../../utils/artifactContracts';
 import type { LintSeverity } from '../../utils/pipelineLinter';
 import {
@@ -25,6 +26,7 @@ interface StationNodeCardProps {
   definition?: MarkdownDefinition;
   assignedAgents: MarkdownDefinition[];
   assignedSkills: MarkdownDefinition[];
+  assignedBinaryFiles?: BinaryFileAsset[];
   orderNum: number;
   isSelected: boolean;
   isHighlighted: boolean;
@@ -53,6 +55,7 @@ interface StationNodeCardProps {
   onResizeStation: (stationId: string, width: number) => void;
   onDeleteStation: (stationId: string) => void;
   onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
+  onRemoveBinaryFileFromStation?: (stationId: string, fileId: string) => void;
   onOpenDiagnostics: () => void;
 }
 
@@ -61,6 +64,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   definition,
   assignedAgents,
   assignedSkills,
+  assignedBinaryFiles = [],
   orderNum,
   isSelected,
   isHighlighted,
@@ -89,6 +93,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   onResizeStation,
   onDeleteStation,
   onRemoveFromStation,
+  onRemoveBinaryFileFromStation,
   onOpenDiagnostics,
 }: StationNodeCardProps) {
   const width = getStationWidth(station);
@@ -469,6 +474,47 @@ export const StationNodeCard = React.memo(function StationNodeCard({
             </ul>
           )}
         </div>
+
+        {/* Attached Files (shown when present) */}
+        {assignedBinaryFiles.length > 0 && (
+          <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+            <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mb-1">
+              Files
+            </div>
+            <ul className="space-y-1">
+              {assignedBinaryFiles.map((asset) => (
+                <li
+                  key={asset.id}
+                  className="flex items-center justify-between gap-1.5 text-slate-700 dark:text-slate-200"
+                >
+                  <span
+                    title={asset.description ? `${asset.filename} — ${asset.description}` : asset.filename}
+                    className="inline-flex items-center gap-1.5 min-w-0"
+                  >
+                    <Paperclip
+                      className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span className="truncate font-medium">{asset.name}</span>
+                  </span>
+                  {onRemoveBinaryFileFromStation && (
+                    <button
+                      type="button"
+                      aria-label={`Remove file ${asset.name} from ${station.label}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveBinaryFileFromStation(station.id, asset.id);
+                      }}
+                      className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {isDropTarget && (
           <div className="pt-1.5 border-t border-blue-200 dark:border-blue-800 text-[11px] font-semibold text-blue-700 dark:text-blue-300">

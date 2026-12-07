@@ -10,6 +10,7 @@ import {
   type Dispatch,
   type ReactNode,
 } from 'react';
+import type { BinaryFileUploadSubmit } from '../components/BinaryFileModal';
 import type { ImportCommitMode } from '../components/ImportModal';
 import type { CreateWorkflowInput } from '../components/NewWorkflowModal';
 import type { WorkflowCollectionInput } from '../components/WorkflowCollectionModal';
@@ -32,6 +33,7 @@ import {
   useWorkspacePersistence,
 } from '../hooks/useWorkspacePersistence';
 import type {
+  BinaryFileAsset,
   CanvasStation,
   DefinitionKind,
   ExportHarnessPreset,
@@ -168,6 +170,13 @@ export interface WorkspaceContextValue {
   ) => void;
   handleDeleteMcpServer: (serverId: string) => void;
   handleToggleWorkflowMcp: (serverId: string) => void;
+  handleUploadBinaryFile: (input: BinaryFileUploadSubmit) => Promise<boolean>;
+  handleUpdateBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
+  handleDeleteBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
+  handleToggleWorkflowBinaryFile: (fileId: string) => void;
+  handleAssignBinaryFileToStation: (stationId: string, fileId: string) => void;
+  handleRemoveBinaryFileFromStation: (stationId: string, fileId: string) => void;
+  handleToggleSelectedStationBinaryFile: (fileId: string) => void;
 
   // Canvas & graph actions
   handleAddStationToCanvas: (
@@ -231,6 +240,8 @@ export interface WorkspaceContextValue {
   canDeleteDefinition: (defId: string) => boolean;
   canEditMcpServer: (serverId: string) => boolean;
   canDeleteMcpServer: (serverId: string) => boolean;
+  canEditBinaryFile: (fileId: string) => boolean;
+  canDeleteBinaryFile: (fileId: string) => boolean;
   canEditWorkflow: (workflowId: string) => boolean;
   canDeleteWorkflow: (workflowId: string) => boolean;
   canEditCollection: (collectionId: string) => boolean;
@@ -342,7 +353,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }, 3200);
   }, []);
 
-  // Hydrate shared public catalog definitions & MCP servers into the active editor state
+  // Hydrate shared public catalog definitions, MCP servers & binary files into the active editor state
   // without discarding the user's current local workflow graph.
   const handleCatalogLoaded = useCallback((catalog: PublicCatalogData) => {
     setHistory((prev) => ({
@@ -351,6 +362,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         ...prev.present,
         definitions: catalog.definitions,
         mcpServers: catalog.mcpServers,
+        binaryFiles: catalog.binaryFiles,
       },
     }));
   }, []);
@@ -366,6 +378,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
+    canEditBinaryFile,
+    canDeleteBinaryFile,
     canEditWorkflow,
     canDeleteWorkflow,
     canEditCollection,
@@ -377,6 +391,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     removeDefinition,
     persistMcpServer,
     removeMcpServer,
+    uploadAndPersistBinaryFile,
+    persistBinaryFileMetadata,
+    removeBinaryFile,
     persistWorkflow,
     removeWorkflow,
     persistWorkflowCollection,
@@ -401,6 +418,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ...rw.state,
           definitions: state.definitions,
           mcpServers: state.mcpServers || [],
+          binaryFiles: state.binaryFiles || [],
         },
       }));
     return {
@@ -408,6 +426,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       activeWorkflowId,
       definitions: state.definitions,
       mcpServers: state.mcpServers || [],
+      binaryFiles: state.binaryFiles || [],
       workflows: [currentRecord, ...otherRemoteRecords],
     };
   }, [activeWorkflowId, activeUpdatedAt, state, remoteWorkflows]);
@@ -542,6 +561,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         y: original.y + 32,
         agentIds: [...original.agentIds],
         skillIds: [...original.skillIds],
+        binaryFileIds: [...(original.binaryFileIds || [])],
       };
 
       commitState(
@@ -1009,6 +1029,248 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       commitState,
       openModal,
       showNotice,
+    ],
+  );
+
+  const handleUploadBinaryFile = useCallback(
+    async (input: BinaryFileUploadSubmit): Promise<boolean> => {
+      if (!canContribute) {
+        showNotice('Sign in with Google to upload files to the shared library.');
+        return false;
+      }
+      const created = await uploadAndPersistBinaryFile({
+        file: input.file,
+        name: input.name,
+        description: input.description,
+        tags: input.tags,
+      });
+      if (!created) return false;
+
+      const targetStationId =
+        input.assignToSelectedStation && selectedStation ? selectedStation.id : null;
+
+      commitState(
+        (prev) => {
+          const currentFiles = prev.binaryFiles || [];
+          const nextFiles = [
+            created,
+            ...currentFiles.filter((existing) => existing.id !== created.id),
+          ];
+          const currentGlobal = prev.workflow.globalBinaryFileIds || [];
+          const nextGlobal =
+            input.assignToWorkflow && !currentGlobal.includes(created.id)
+              ? [...currentGlobal, created.id]
+              : currentGlobal;
+          const nextStations = targetStationId
+            ? prev.stations.map((s) => {
+                if (s.id !== targetStationId) return s;
+                const existingIds = s.binaryFileIds || [];
+                if (existingIds.includes(created.id)) return s;
+                return { ...s, binaryFileIds: [...existingIds, created.id] };
+              })
+            : prev.stations;
+          return {
+            ...prev,
+            binaryFiles: nextFiles,
+            workflow: {
+              ...prev.workflow,
+              globalBinaryFileIds: nextGlobal,
+            },
+            stations: nextStations,
+          };
+        },
+        `Upload file ${created.name}`,
+      );
+
+      const assignments: string[] = [];
+      if (input.assignToWorkflow) assignments.push('workflow');
+      if (targetStationId && selectedStation) assignments.push(selectedStation.label);
+      showNotice(
+        assignments.length > 0
+          ? `Uploaded ${created.name} and attached to ${assignments.join(' & ')}`
+          : `Uploaded ${created.name} to shared files`,
+      );
+      return true;
+    },
+    [
+      canContribute,
+      uploadAndPersistBinaryFile,
+      selectedStation,
+      commitState,
+      showNotice,
+    ],
+  );
+
+  const handleUpdateBinaryFile = useCallback(
+    async (asset: BinaryFileAsset): Promise<boolean> => {
+      if (!canContribute || !canEditBinaryFile(asset.id)) {
+        showNotice(
+          !canContribute
+            ? 'Sign in with Google to edit shared file metadata.'
+            : 'Only the contributor who uploaded this file can edit it.',
+        );
+        return false;
+      }
+      const saved = await persistBinaryFileMetadata(asset);
+      if (!saved) return false;
+
+      commitState(
+        (prev) => ({
+          ...prev,
+          binaryFiles: (prev.binaryFiles || []).map((f) =>
+            f.id === asset.id ? asset : f,
+          ),
+        }),
+        `Update file ${asset.name}`,
+      );
+      showNotice(`Updated ${asset.name}`);
+      return true;
+    },
+    [
+      canContribute,
+      canEditBinaryFile,
+      persistBinaryFileMetadata,
+      commitState,
+      showNotice,
+    ],
+  );
+
+  const handleDeleteBinaryFile = useCallback(
+    async (asset: BinaryFileAsset): Promise<boolean> => {
+      if (!canDeleteBinaryFile(asset.id)) {
+        showNotice(
+          !canContribute
+            ? 'Sign in with Google to delete shared files.'
+            : 'Only files you uploaded can be deleted from the shared library.',
+        );
+        return false;
+      }
+      const removed = await removeBinaryFile(asset);
+      if (!removed) return false;
+
+      commitState(
+        (prev) => ({
+          ...prev,
+          binaryFiles: (prev.binaryFiles || []).filter((f) => f.id !== asset.id),
+          workflow: {
+            ...prev.workflow,
+            globalBinaryFileIds: (prev.workflow.globalBinaryFileIds || []).filter(
+              (id) => id !== asset.id,
+            ),
+          },
+          stations: prev.stations.map((s) => ({
+            ...s,
+            binaryFileIds: (s.binaryFileIds || []).filter((id) => id !== asset.id),
+          })),
+        }),
+        `Delete file ${asset.name}`,
+      );
+      showNotice(`Deleted ${asset.name} from shared library`);
+      return true;
+    },
+    [
+      canContribute,
+      canDeleteBinaryFile,
+      removeBinaryFile,
+      commitState,
+      showNotice,
+    ],
+  );
+
+  const handleToggleWorkflowBinaryFile = useCallback(
+    (fileId: string) => {
+      const target = (state.binaryFiles || []).find((f) => f.id === fileId);
+      const currentlyAssigned = (state.workflow.globalBinaryFileIds || []).includes(fileId);
+      commitState(
+        (prev) => {
+          const current = prev.workflow.globalBinaryFileIds || [];
+          const next = current.includes(fileId)
+            ? current.filter((id) => id !== fileId)
+            : [...current, fileId];
+          return {
+            ...prev,
+            workflow: {
+              ...prev.workflow,
+              globalBinaryFileIds: next,
+            },
+          };
+        },
+        currentlyAssigned
+          ? `Detach file ${target?.name || 'asset'}`
+          : `Attach file ${target?.name || 'asset'}`,
+      );
+      if (target) {
+        showNotice(
+          currentlyAssigned
+            ? `Detached ${target.name} from workflow`
+            : `Attached ${target.name} to whole workflow`,
+        );
+      }
+    },
+    [state.binaryFiles, state.workflow.globalBinaryFileIds, commitState, showNotice],
+  );
+
+  const handleAssignBinaryFileToStation = useCallback(
+    (stationId: string, fileId: string) => {
+      const file = (state.binaryFiles || []).find((f) => f.id === fileId);
+      const st = state.stations.find((s) => s.id === stationId);
+      if (!file || !st) return;
+      if ((st.binaryFileIds || []).includes(fileId)) return;
+      commitState(
+        (prev) => ({
+          ...prev,
+          stations: prev.stations.map((s) =>
+            s.id === stationId
+              ? { ...s, binaryFileIds: [...(s.binaryFileIds || []), fileId] }
+              : s,
+          ),
+        }),
+        `Attach ${file.name} to ${st.label}`,
+      );
+      showNotice(`Attached ${file.name} to ${st.label}`);
+    },
+    [state.binaryFiles, state.stations, commitState, showNotice],
+  );
+
+  const handleRemoveBinaryFileFromStation = useCallback(
+    (stationId: string, fileId: string) => {
+      const file = (state.binaryFiles || []).find((f) => f.id === fileId);
+      const st = state.stations.find((s) => s.id === stationId);
+      commitState(
+        (prev) => ({
+          ...prev,
+          stations: prev.stations.map((s) =>
+            s.id === stationId
+              ? {
+                  ...s,
+                  binaryFileIds: (s.binaryFileIds || []).filter((id) => id !== fileId),
+                }
+              : s,
+          ),
+        }),
+        `Detach file from station`,
+      );
+      if (file && st) {
+        showNotice(`Detached ${file.name} from ${st.label}`);
+      }
+    },
+    [state.binaryFiles, state.stations, commitState, showNotice],
+  );
+
+  const handleToggleSelectedStationBinaryFile = useCallback(
+    (fileId: string) => {
+      if (!selectedStation) return;
+      const isAssigned = (selectedStation.binaryFileIds || []).includes(fileId);
+      if (isAssigned) {
+        handleRemoveBinaryFileFromStation(selectedStation.id, fileId);
+      } else {
+        handleAssignBinaryFileToStation(selectedStation.id, fileId);
+      }
+    },
+    [
+      selectedStation,
+      handleRemoveBinaryFileFromStation,
+      handleAssignBinaryFileToStation,
     ],
   );
 
@@ -1669,6 +1931,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const effectiveSlug = slugify(input.slug || input.title);
       const sharedDefs = state.definitions;
       const sharedMcp = state.mcpServers || [];
+      const sharedBinaryFiles = state.binaryFiles || [];
       let nextState: PipelineState;
 
       const sourceRecord = input.sourceWorkflowId
@@ -1698,6 +1961,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           },
           definitions: sharedDefs,
           mcpServers: sharedMcp,
+          binaryFiles: sharedBinaryFiles,
           stations: cloned.stations.map((s) => ({
             ...s,
             agentIds: s.agentIds.filter(keepCompatible),
@@ -1716,6 +1980,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             targetHarness: input.targetHarness,
             globalAgentIds: [],
             globalSkillIds: [],
+            globalBinaryFileIds: [],
             mcpServerIds: [],
             workflowTemplateId: null,
             inlineDefinitions: false,
@@ -1723,6 +1988,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           },
           definitions: sharedDefs,
           mcpServers: sharedMcp,
+          binaryFiles: sharedBinaryFiles,
           stations: [],
           edges: [],
         };
@@ -1741,6 +2007,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           },
           definitions: sharedDefs,
           mcpServers: sharedMcp,
+          binaryFiles: sharedBinaryFiles,
         };
       }
 
@@ -1771,7 +2038,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           : `Opened new ${label} workflow: ${input.title}`,
       );
     },
-    [workspace.workflows, state.definitions, state.mcpServers, closeModal, showNotice],
+    [
+      workspace.workflows,
+      state.definitions,
+      state.mcpServers,
+      state.binaryFiles,
+      closeModal,
+      showNotice,
+    ],
   );
 
   const handleRenameWorkflow = useCallback(
@@ -1853,6 +2127,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ...targetRecord.state,
           definitions: state.definitions,
           mcpServers: state.mcpServers || [],
+          binaryFiles: state.binaryFiles || [],
         }),
       );
       setExportHarness(
@@ -1864,7 +2139,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
       showNotice(`Loaded ${targetRecord.state.workflow.title || 'Untitled AI Pipeline'} into editor`);
     },
-    [activeWorkflowId, workspace.workflows, state.definitions, state.mcpServers, showNotice],
+    [
+      activeWorkflowId,
+      workspace.workflows,
+      state.definitions,
+      state.mcpServers,
+      state.binaryFiles,
+      showNotice,
+    ],
   );
 
   const handleDuplicateWorkflow = useCallback(
@@ -1880,6 +2162,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         },
         definitions: state.definitions,
         mcpServers: state.mcpServers || [],
+        binaryFiles: state.binaryFiles || [],
         stations: JSON.parse(JSON.stringify(source.state.stations)),
         edges: JSON.parse(JSON.stringify(source.state.edges)),
       };
@@ -1896,7 +2179,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
       showNotice(`Opened local copy: ${clonedState.workflow.title}`);
     },
-    [workspace.workflows, state.definitions, state.mcpServers, showNotice],
+    [
+      workspace.workflows,
+      state.definitions,
+      state.mcpServers,
+      state.binaryFiles,
+      showNotice,
+    ],
   );
 
   const handleDeleteWorkflow = useCallback(
@@ -1922,6 +2211,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 ...fallback.state,
                 definitions: state.definitions,
                 mcpServers: state.mcpServers || [],
+                binaryFiles: state.binaryFiles || [],
               }),
             );
           } else {
@@ -1942,6 +2232,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       remoteWorkflows,
       state.definitions,
       state.mcpServers,
+      state.binaryFiles,
       showNotice,
     ],
   );
@@ -2014,6 +2305,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               ...active.state,
               definitions: state.definitions,
               mcpServers: state.mcpServers || [],
+              binaryFiles: state.binaryFiles || [],
             }),
           );
           setExportHarness(
@@ -2032,7 +2324,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         showNotice('Could not read workspace backup file.');
       }
     },
-    [state.definitions, state.mcpServers, handleImportPipelineJson, showNotice],
+    [
+      state.definitions,
+      state.mcpServers,
+      state.binaryFiles,
+      handleImportPipelineJson,
+      showNotice,
+    ],
   );
 
   const handleAutoLayout = useCallback(() => {
@@ -2066,6 +2364,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ...next,
           definitions: prev.definitions,
           mcpServers: prev.mcpServers || [],
+          binaryFiles: prev.binaryFiles || [],
         }),
         `Load ${preset.name} (${getWorkflowHarnessLabel(targetHarness)})`,
       );
@@ -2092,6 +2391,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             ...active.state,
             definitions: state.definitions,
             mcpServers: state.mcpServers || [],
+            binaryFiles: state.binaryFiles || [],
           }),
         );
         setExportHarness(
@@ -2175,6 +2475,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           ...builtState,
           definitions: canContribute ? builtState.definitions : state.definitions,
           mcpServers: canContribute ? builtState.mcpServers : state.mcpServers,
+          binaryFiles: state.binaryFiles || [],
         }),
       );
       setExportHarness(getDefaultExportHarness(targetHarness));
@@ -2193,6 +2494,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       persistMcpServer,
       state.definitions,
       state.mcpServers,
+      state.binaryFiles,
       commitState,
       showNotice,
     ],
@@ -2476,6 +2778,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleSaveMcpServer,
     handleDeleteMcpServer,
     handleToggleWorkflowMcp,
+    handleUploadBinaryFile,
+    handleUpdateBinaryFile,
+    handleDeleteBinaryFile,
+    handleToggleWorkflowBinaryFile,
+    handleAssignBinaryFileToStation,
+    handleRemoveBinaryFileFromStation,
+    handleToggleSelectedStationBinaryFile,
     handleAddStationToCanvas,
     handleDropNewStation,
     handleBeginStationDrag,
@@ -2518,6 +2827,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     canDeleteDefinition,
     canEditMcpServer,
     canDeleteMcpServer,
+    canEditBinaryFile,
+    canDeleteBinaryFile,
     canEditWorkflow,
     canDeleteWorkflow,
     canEditCollection,

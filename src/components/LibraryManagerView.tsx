@@ -15,11 +15,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import type {
+  BinaryFileAsset,
   DefinitionKind,
   MarkdownDefinition,
   McpServerConfig,
   WorkflowHarness,
 } from '../types/pipeline';
+import { MAX_BINARY_FILE_LABEL } from '../utils/binaryFiles';
 import { getExportFolder } from '../utils/markdownParser';
 import {
   isDefinitionCompatibleWithHarness,
@@ -27,18 +29,23 @@ import {
 } from '../utils/frontmatterValidator';
 import { summarizeMcpServerTarget } from '../utils/mcpConfig';
 import { getTagColors } from '../utils/tagColors';
+import { BinaryFilesSection } from '../features/library/BinaryFilesSection';
 import { McpServersSection } from '../features/library/McpServersSection';
 
 interface LibraryManagerViewProps {
   definitions: MarkdownDefinition[];
   mcpServers?: McpServerConfig[];
+  binaryFiles?: BinaryFileAsset[];
   workflowMcpServerIds?: string[];
+  globalBinaryFileIds?: string[];
   activeWorkflowHarness: WorkflowHarness;
   canContribute?: boolean;
   canEditDefinition?: (defId: string) => boolean;
   canDeleteDefinition?: (defId: string) => boolean;
   canEditMcpServer?: (serverId: string) => boolean;
   canDeleteMcpServer?: (serverId: string) => boolean;
+  canEditBinaryFile?: (fileId: string) => boolean;
+  canDeleteBinaryFile?: (fileId: string) => boolean;
   onRequestSignIn?: () => void;
   onUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => void;
   onCreateNew: (kind: DefinitionKind) => void;
@@ -48,6 +55,10 @@ interface LibraryManagerViewProps {
   onEditMcpServer?: (server: McpServerConfig) => void;
   onDeleteMcpServer?: (serverId: string) => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
+  onUploadBinaryFile?: (initialFile?: File) => void;
+  onEditBinaryFile?: (file: BinaryFileAsset) => void;
+  onDeleteBinaryFile?: (file: BinaryFileAsset) => void;
+  onToggleWorkflowBinaryFile?: (fileId: string) => void;
 }
 
 const KIND_DISPLAY: Record<DefinitionKind, string> = {
@@ -60,13 +71,17 @@ const KIND_DISPLAY: Record<DefinitionKind, string> = {
 export function LibraryManagerView({
   definitions,
   mcpServers = [],
+  binaryFiles = [],
   workflowMcpServerIds = [],
+  globalBinaryFileIds = [],
   activeWorkflowHarness,
   canContribute = true,
   canEditDefinition,
   canDeleteDefinition,
   canEditMcpServer,
   canDeleteMcpServer,
+  canEditBinaryFile,
+  canDeleteBinaryFile,
   onRequestSignIn,
   onUploadFiles,
   onCreateNew,
@@ -76,8 +91,12 @@ export function LibraryManagerView({
   onEditMcpServer,
   onDeleteMcpServer,
   onToggleWorkflowMcp,
+  onUploadBinaryFile,
+  onEditBinaryFile,
+  onDeleteBinaryFile,
+  onToggleWorkflowBinaryFile,
 }: LibraryManagerViewProps) {
-  const [filter, setFilter] = useState<'all' | DefinitionKind | 'mcp'>('all');
+  const [filter, setFilter] = useState<'all' | DefinitionKind | 'mcp' | 'files'>('all');
   const [harnessFilter, setHarnessFilter] = useState<'all' | WorkflowHarness>('all');
   const [query, setQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -85,10 +104,11 @@ export function LibraryManagerView({
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isMcpTab = filter === 'mcp';
-  const isSubTab = filter !== 'all' && filter !== 'mcp';
+  const isFilesTab = filter === 'files';
+  const isSubTab = filter !== 'all' && filter !== 'mcp' && filter !== 'files';
 
   const filtered = useMemo(() => {
-    if (isMcpTab) return [];
+    if (isMcpTab || isFilesTab) return [];
     const rawQ = query.trim().toLowerCase();
     const cleanTagQ = rawQ.replace(/^#+/, '');
     return definitions.filter((d) => {
@@ -107,7 +127,7 @@ export function LibraryManagerView({
         matchesTag
       );
     });
-  }, [definitions, filter, isMcpTab, harnessFilter, query, selectedTag]);
+  }, [definitions, filter, isMcpTab, isFilesTab, harnessFilter, query, selectedTag]);
 
   const filteredMcp = useMemo(() => {
     const rawQ = query.trim().toLowerCase();
@@ -127,6 +147,24 @@ export function LibraryManagerView({
     });
   }, [mcpServers, query, selectedTag]);
 
+  const filteredBinaryFiles = useMemo(() => {
+    const rawQ = query.trim().toLowerCase();
+    const cleanTagQ = rawQ.replace(/^#+/, '');
+    return binaryFiles.filter((file) => {
+      if (selectedTag && !(file.tags || []).includes(selectedTag)) return false;
+      if (!rawQ) return true;
+      const matchesTag = (file.tags || []).some((t) => t.toLowerCase().includes(cleanTagQ));
+      if (rawQ.startsWith('#')) return matchesTag;
+      return (
+        file.name.toLowerCase().includes(rawQ) ||
+        file.filename.toLowerCase().includes(rawQ) ||
+        (file.description || '').toLowerCase().includes(rawQ) ||
+        (file.mimeType || '').toLowerCase().includes(rawQ) ||
+        matchesTag
+      );
+    });
+  }, [binaryFiles, query, selectedTag]);
+
   const validationById = useMemo(() => {
     const map = new Map<string, ReturnType<typeof validateDefinitionFrontmatter>>();
     for (const def of definitions) {
@@ -140,6 +178,10 @@ export function LibraryManagerView({
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     setDragActive(false);
+    if (isFilesTab && e.dataTransfer.files?.length) {
+      onUploadBinaryFile?.(e.dataTransfer.files[0]);
+      return;
+    }
     if (!canContribute) return;
     if (isSubTab && e.dataTransfer.files?.length) {
       onUploadFiles(e.dataTransfer.files, filter);
@@ -214,8 +256,35 @@ export function LibraryManagerView({
                 <Info className="w-4 h-4" aria-hidden="true" />
               </span>
             )}
+            {isFilesTab && (
+              <span
+                title={`Upload any binary or data file (up to ${MAX_BINARY_FILE_LABEL}). Attached files are listed in WORKFLOW.md with their optional descriptions and bundled under files/ in exported .zip archives.`}
+                aria-label={`Upload any file up to ${MAX_BINARY_FILE_LABEL}. Attached files are listed in WORKFLOW.md and bundled in exported archives.`}
+                className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help"
+              >
+                <Info className="w-4 h-4" aria-hidden="true" />
+              </span>
+            )}
           </div>
-          {isMcpTab && onCreateMcpServer ? (
+          {isFilesTab && onUploadBinaryFile ? (
+            <button
+              type="button"
+              data-testid="library-upload-binary-file-btn"
+              onClick={() => onUploadBinaryFile()}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
+                canContribute
+                  ? 'text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500'
+                  : 'text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              {canContribute ? (
+                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+              ) : (
+                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              {canContribute ? `Upload File (Max ${MAX_BINARY_FILE_LABEL})` : 'Sign in to Upload File'}
+            </button>
+          ) : isMcpTab && onCreateMcpServer ? (
             <button
               type="button"
               data-testid="library-new-mcp-button"
@@ -322,7 +391,7 @@ export function LibraryManagerView({
               aria-label="Library category sub-tabs"
               className="grid grid-cols-3 sm:inline-flex sm:items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-md w-full sm:w-auto"
             >
-              {(['all', 'station', 'agent', 'skill', 'workflow', 'mcp'] as const).map((tab) => (
+              {(['all', 'station', 'agent', 'skill', 'workflow', 'mcp', 'files'] as const).map((tab) => (
                 <button
                   key={tab}
                   role="tab"
@@ -332,14 +401,16 @@ export function LibraryManagerView({
                   title={
                     tab === 'mcp'
                       ? 'MCP servers assigned to the active workflow are automatically packaged into local opencode.json (OpenCode) and .vscode/mcp.json (GitHub Copilot) files on download.'
-                      : undefined
+                      : tab === 'files'
+                        ? `Binary and arbitrary files (up to ${MAX_BINARY_FILE_LABEL}) that can be assigned to workflows or stations and bundled in exports.`
+                        : undefined
                   }
                   onClick={() => {
                     setFilter(tab);
                     setSelectedTag(null);
                   }}
                   className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                    tab === 'mcp' ? '' : 'capitalize'
+                    tab === 'mcp' || tab === 'files' ? '' : 'capitalize'
                   } ${
                     filter === tab
                       ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs'
@@ -347,18 +418,20 @@ export function LibraryManagerView({
                   }`}
                 >
                   {tab === 'all'
-                    ? 'All Files'
+                    ? 'All Markdown'
                     : tab === 'workflow'
                       ? 'Policies'
                       : tab === 'mcp'
-                        ? `MCP Servers (${mcpServers.length})`
-                        : `${tab}s`}
+                        ? `MCP (${mcpServers.length})`
+                        : tab === 'files'
+                          ? `Files (${binaryFiles.length})`
+                          : `${tab}s`}
                 </button>
               ))}
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-              {!isMcpTab && (
+              {!isMcpTab && !isFilesTab && (
                 <select
                   aria-label="Filter library by harness compatibility"
                   value={harnessFilter}
@@ -384,7 +457,13 @@ export function LibraryManagerView({
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder={isMcpTab ? 'Search MCP servers or #tags...' : 'Search files or #tags...'}
+                  placeholder={
+                    isMcpTab
+                      ? 'Search MCP servers or #tags...'
+                      : isFilesTab
+                        ? 'Search uploaded files or #tags...'
+                        : 'Search files or #tags...'
+                  }
                   aria-label="Search library files or tags"
                   className="w-full pl-8 pr-3 py-2 sm:py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600"
                 />
@@ -420,34 +499,56 @@ export function LibraryManagerView({
         </div>
 
         {/* Sub-tab-scoped Upload Dropzone */}
-        {isSubTab && canContribute && (
+        {(isSubTab && canContribute) || isFilesTab ? (
           <div
+            data-testid={isFilesTab ? 'library-files-dropzone' : undefined}
             onDragOver={(e) => {
               e.preventDefault();
               setDragActive(true);
             }}
             onDragLeave={() => setDragActive(false)}
             onDrop={handleDrop}
+            onClick={isFilesTab ? () => onUploadBinaryFile?.() : undefined}
             className={`p-4 rounded-lg border border-dashed text-center transition-colors ${
+              isFilesTab ? 'cursor-pointer' : ''
+            } ${
               dragActive
                 ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/30'
-                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900'
+                : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:border-slate-400 dark:hover:border-slate-600'
             }`}
           >
-            {filter === 'station' ? (
+            {isFilesTab ? (
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Drop any binary or data file here (up to{' '}
+                <strong className="text-slate-900 dark:text-slate-100">{MAX_BINARY_FILE_LABEL}</strong>) or
+                click to upload — add an optional description so AI agents know when to read it.
+              </p>
+            ) : filter === 'station' ? (
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Drop <code className="font-mono">.md</code> station files — missing frontmatter can be edited before saving.
               </p>
             ) : (
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Drop <code className="font-mono">.md</code> files here to upload as{' '}
-                <strong className="text-slate-900 dark:text-slate-100">{KIND_DISPLAY[filter]}s</strong>
+                <strong className="text-slate-900 dark:text-slate-100">{KIND_DISPLAY[filter as DefinitionKind]}s</strong>
               </p>
             )}
           </div>
-        )}
+        ) : null}
 
-        {isMcpTab ? (
+        {isFilesTab ? (
+          <BinaryFilesSection
+            files={filteredBinaryFiles}
+            globalBinaryFileIds={globalBinaryFileIds}
+            selectedTag={selectedTag}
+            canEditBinaryFile={canEditBinaryFile}
+            canDeleteBinaryFile={canDeleteBinaryFile}
+            onToggleTag={(tag) => setSelectedTag((c) => (c === tag ? null : tag))}
+            onToggleWorkflowBinaryFile={onToggleWorkflowBinaryFile}
+            onEditBinaryFile={onEditBinaryFile}
+            onDeleteBinaryFile={onDeleteBinaryFile}
+          />
+        ) : isMcpTab ? (
           <McpServersSection
             servers={filteredMcp}
             workflowMcpServerIds={workflowMcpServerIds}

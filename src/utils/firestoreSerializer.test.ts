@@ -4,11 +4,13 @@ import { createInitialPipelineState, STARTER_DEFINITIONS } from '../data/starter
 import { STARTER_MCP_SERVERS } from './mcpConfig';
 import { createInitialWorkspace } from './workspaceStore';
 import {
+  deserializeBinaryFileFromFirestore,
   deserializeWorkflowCollectionFromFirestore,
   deserializeWorkflowFromFirestore,
   FIRESTORE_LIMITS,
   mergeCatalogWithStarters,
   sanitizeFirestoreId,
+  serializeBinaryFileForFirestore,
   serializeDefinitionForFirestore,
   serializeMcpServerForFirestore,
   serializeWorkflowCollectionForFirestore,
@@ -184,4 +186,52 @@ test('mergeCatalogWithStarters combines remote public docs with starter library 
   assert.equal(merged.workflowCollections.length, 1);
   assert.equal(merged.workflowCollections[0].name, 'Team Starter Pack');
   assert.equal(merged.ownerByCollectionId['col-onboarding'], ownerId);
+});
+
+test('binary file serializer enforces 10 MB cap, HTTPS URL, and round-trips workflow/station attachments', () => {
+  const serializedFile = serializeBinaryFileForFirestore(
+    {
+      id: 'file-spec-pdf',
+      name: 'API Specification',
+      filename: '../api spec.pdf',
+      description: 'Reference PDF for schema validation',
+      mimeType: 'application/pdf',
+      sizeBytes: 25_000_000, // exceeds 10 MB, clamped
+      storagePath: 'public_files/other-user/hack/evil.pdf', // forced into owner namespace
+      downloadUrl: 'javascript:alert(1)', // stripped
+      tags: ['api', 'pdf'],
+      updatedAt: '2026-12-07T06:00:00.000Z',
+    },
+    'uid-alice',
+  );
+
+  assert.equal(serializedFile.filename, 'api-spec.pdf');
+  assert.equal(serializedFile.sizeBytes, 10 * 1024 * 1024);
+  assert.equal(serializedFile.storagePath, 'public_files/uid-alice/file-spec-pdf/api-spec.pdf');
+  assert.equal(serializedFile.downloadUrl, '');
+
+  const restoredFile = deserializeBinaryFileFromFirestore(
+    serializedFile as unknown as Record<string, unknown>,
+  );
+  assert.ok(restoredFile);
+  assert.equal(restoredFile.filename, 'api-spec.pdf');
+  assert.equal(restoredFile.description, 'Reference PDF for schema validation');
+
+  const workspace = createInitialWorkspace(createInitialPipelineState());
+  const record = workspace.workflows[0];
+  record.state.workflow.globalBinaryFileIds = ['file-spec-pdf'];
+  record.state.stations[0].binaryFileIds = ['file-spec-pdf'];
+  const serializedWf = serializeWorkflowForFirestore(record, 'uid-alice');
+  assert.deepEqual(serializedWf.globalBinaryFileIds, ['file-spec-pdf']);
+  assert.deepEqual(serializedWf.stations[0].binaryFileIds, ['file-spec-pdf']);
+
+  const restoredWf = deserializeWorkflowFromFirestore(
+    serializedWf as unknown as Record<string, unknown>,
+    record.state.definitions,
+    [],
+    [restoredFile],
+  );
+  assert.deepEqual(restoredWf?.state.workflow.globalBinaryFileIds, ['file-spec-pdf']);
+  assert.deepEqual(restoredWf?.state.stations[0].binaryFileIds, ['file-spec-pdf']);
+  assert.equal(restoredWf?.state.binaryFiles?.length, 1);
 });

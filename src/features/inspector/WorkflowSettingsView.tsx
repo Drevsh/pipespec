@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { AlertTriangle, Braces, Info, Pencil, Plus, Server, Trash2 } from 'lucide-react';
+import { AlertTriangle, Braces, Info, Paperclip, Pencil, Plus, Server, Trash2 } from 'lucide-react';
 import type {
+  BinaryFileAsset,
   MarkdownDefinition,
   McpServerConfig,
   WorkflowConfig,
   WorkflowHarness,
   WorkflowVariable,
 } from '../../types/pipeline';
+import { formatBinaryFileSize } from '../../utils/binaryFiles';
 import {
   checkMcpServerHarnessCompatibility,
   evaluateMcpServer,
@@ -21,10 +23,14 @@ interface WorkflowSettingsViewProps {
   targetHarness: WorkflowHarness;
   harnessLabel: string;
   defMap: Map<string, MarkdownDefinition>;
+  binaryFileMap?: Map<string, BinaryFileAsset>;
   allWorkflows: MarkdownDefinition[];
   mcpServers: McpServerConfig[];
   onUpdateWorkflow: (patch: Partial<WorkflowConfig>) => void;
   onRemoveGlobal: (defId: string, kind: 'agent' | 'skill') => void;
+  onToggleWorkflowBinaryFile?: (fileId: string) => void;
+  onUploadBinaryFile?: () => void;
+  onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
   onCreateMcpServer?: () => void;
@@ -36,10 +42,14 @@ export function WorkflowSettingsView({
   targetHarness,
   harnessLabel,
   defMap,
+  binaryFileMap = new Map<string, BinaryFileAsset>(),
   allWorkflows,
   mcpServers,
   onUpdateWorkflow,
   onRemoveGlobal,
+  onToggleWorkflowBinaryFile,
+  onUploadBinaryFile,
+  onEditBinaryFile,
   onChangeWorkflowHarness,
   onToggleWorkflowMcp,
   onCreateMcpServer,
@@ -50,6 +60,7 @@ export function WorkflowSettingsView({
   const [newVarDesc, setNewVarDesc] = useState('');
 
   const workflowVariables = workflow.variables || [];
+  const globalBinaryFileIds = workflow.globalBinaryFileIds || [];
 
   const handleAddVariable = () => {
     const cleanKey = sanitizeVariableKey(newVarKey);
@@ -465,6 +476,80 @@ export function WorkflowSettingsView({
                     {skill?.name ?? `Unavailable skill (${id})`}
                   </span>
                 </label>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Workflow-wide attached files */}
+      <div
+        data-testid="workflow-attached-files-section"
+        className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+            <Paperclip className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
+            Workflow-Wide Attached Files
+          </h4>
+          {onUploadBinaryFile && (
+            <button
+              type="button"
+              onClick={onUploadBinaryFile}
+              className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
+            >
+              <Plus className="w-3 h-3" aria-hidden="true" />
+              Upload
+            </button>
+          )}
+        </div>
+        {globalBinaryFileIds.length === 0 ? (
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            No workflow-wide files attached. Assign files from the library.
+          </p>
+        ) : (
+          <div className="space-y-1.5">
+            {globalBinaryFileIds.map((id) => {
+              const asset = binaryFileMap.get(id);
+              return (
+                <div
+                  key={id}
+                  className="flex items-start justify-between gap-2 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70"
+                >
+                  <label className="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked
+                      onChange={() => onToggleWorkflowBinaryFile?.(id)}
+                      className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
+                        {asset?.name ?? `Unavailable file (${id})`}
+                      </span>
+                      {asset && (
+                        <span className="block font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                          files/{asset.filename} · {formatBinaryFileSize(asset.sizeBytes)}
+                        </span>
+                      )}
+                      {asset?.description && (
+                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
+                          {asset.description}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                  {asset && onEditBinaryFile && (
+                    <button
+                      type="button"
+                      onClick={() => onEditBinaryFile(asset)}
+                      aria-label={`Edit attached file ${asset.name}`}
+                      className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded shrink-0"
+                    >
+                      <Pencil className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>

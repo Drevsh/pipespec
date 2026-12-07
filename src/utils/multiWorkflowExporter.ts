@@ -1,10 +1,15 @@
 import type {
+  BinaryFileAsset,
   ExportFileEntry,
   ExportHarnessPreset,
   MarkdownDefinition,
   McpServerConfig,
   WorkflowHarness,
 } from '../types/pipeline';
+import {
+  collectReferencedBinaryFiles,
+  resolveBinaryExportPaths,
+} from './binaryFiles';
 import {
   deduplicateExportPath,
   resolveDefinitionExportPath,
@@ -48,6 +53,7 @@ export interface MergedBundleSummary {
   skillCount: number;
   policyCount: number;
   mcpServerCount: number;
+  binaryFileCount: number;
   totalFiles: number;
   totalBytes: number;
 }
@@ -70,6 +76,7 @@ export interface MultiWorkflowExportResult {
   workflows: MergedWorkflowEntryMeta[];
   mergedDefinitions: MarkdownDefinition[];
   mergedMcpServers: McpServerConfig[];
+  mergedBinaryFiles: BinaryFileAsset[];
   summary: MergedBundleSummary;
   harnessMismatches: WorkflowHarnessMismatch[];
   mcpHarnessWarnings: McpHarnessWarning[];
@@ -197,6 +204,24 @@ function mergeMcpServersFromRecords(
   return Array.from(byId.values());
 }
 
+function mergeBinaryFilesFromRecords(
+  records: SavedWorkflowRecord[],
+  includeUnusedLibrary: boolean,
+): BinaryFileAsset[] {
+  const byId = new Map<string, BinaryFileAsset>();
+  for (const rec of records) {
+    const assets = includeUnusedLibrary
+      ? rec.state.binaryFiles || []
+      : collectReferencedBinaryFiles(rec.state);
+    for (const asset of assets) {
+      if (!byId.has(asset.id)) {
+        byId.set(asset.id, asset);
+      }
+    }
+  }
+  return Array.from(byId.values());
+}
+
 function computeMcpHarnessWarnings(
   servers: McpServerConfig[],
   harness: ExportHarnessPreset,
@@ -295,6 +320,7 @@ export function buildMultiWorkflowExportManifest(
       workflows: [],
       mergedDefinitions: [],
       mergedMcpServers: [],
+      mergedBinaryFiles: [],
       summary: {
         workflowCount: 0,
         stationCount: 0,
@@ -302,6 +328,7 @@ export function buildMultiWorkflowExportManifest(
         skillCount: 0,
         policyCount: 0,
         mcpServerCount: 0,
+        binaryFileCount: 0,
         totalFiles: 0,
         totalBytes: 0,
       },
@@ -321,6 +348,7 @@ export function buildMultiWorkflowExportManifest(
     includeUnusedLibrary,
     extraMcpServers,
   );
+  const mergedBinaryFiles = mergeBinaryFilesFromRecords(records, includeUnusedLibrary);
   const mcpHarnessWarnings = computeMcpHarnessWarnings(mergedMcpServers, harness);
 
   const harnessMismatches: WorkflowHarnessMismatch[] = [];
@@ -411,6 +439,7 @@ export function buildMultiWorkflowExportManifest(
       workflows: [wfMeta],
       mergedDefinitions,
       mergedMcpServers,
+      mergedBinaryFiles,
       summary: {
         workflowCount: 1,
         stationCount: mergedDefinitions.filter((d) => d.kind === 'station').length,
@@ -418,6 +447,7 @@ export function buildMultiWorkflowExportManifest(
         skillCount: mergedDefinitions.filter((d) => d.kind === 'skill').length,
         policyCount: mergedDefinitions.filter((d) => d.kind === 'workflow').length,
         mcpServerCount: mergedMcpServers.length,
+        binaryFileCount: mergedBinaryFiles.length,
         totalFiles: entries.length,
         totalBytes,
       },
@@ -431,6 +461,7 @@ export function buildMultiWorkflowExportManifest(
   const usedPaths = new Set<string>(['WORKFLOW.md']);
   const workflowMetas: MergedWorkflowEntryMeta[] = [];
   const workflowEntries: ExportFileEntry[] = [];
+  const binaryExportPaths = resolveBinaryExportPaths(mergedBinaryFiles);
 
   records.forEach((rec, idx) => {
     const workflowId = uniqueSlugs[idx];
@@ -445,7 +476,10 @@ export function buildMultiWorkflowExportManifest(
         slug: workflowId,
       },
     };
-    const content = generateWorkflowMarkdown(stateWithEffectiveSlug, { harness });
+    const content = generateWorkflowMarkdown(stateWithEffectiveSlug, {
+      harness,
+      binaryExportPaths,
+    });
 
     workflowMetas.push({
       recordId: rec.id,
@@ -487,7 +521,34 @@ export function buildMultiWorkflowExportManifest(
     });
   }
 
-  // Emit root WORKFLOW.md index first, then individual workflow specs, then merged definitions
+  // Sort & emit deduplicated binary/reference files under files/
+  const sortedBinaryFiles = [...mergedBinaryFiles].sort((a, b) =>
+    (binaryExportPaths.get(a.id) || a.filename).localeCompare(
+      binaryExportPaths.get(b.id) || b.filename,
+    ),
+  );
+  const binaryEntries: ExportFileEntry[] = [];
+  for (const asset of sortedBinaryFiles) {
+    const candidatePath = binaryExportPaths.get(asset.id) || `files/${asset.filename}`;
+    const targetPath = deduplicateExportPath(candidatePath, usedPaths);
+    usedPaths.add(targetPath);
+    binaryExportPaths.set(asset.id, targetPath);
+
+    binaryEntries.push({
+      path: targetPath,
+      content: '',
+      category: 'asset',
+      sizeBytes: asset.sizeBytes,
+      isBinary: true,
+      binaryFileId: asset.id,
+      mimeType: asset.mimeType,
+      description: asset.description,
+      storagePath: asset.storagePath,
+      downloadUrl: asset.downloadUrl,
+    });
+  }
+
+  // Emit root WORKFLOW.md index first, then individual workflow specs, then merged definitions & files
   const indexMd = buildMultiWorkflowIndexMarkdown(workflowMetas, harness, {
     name: collectionName,
     description: collectionDescription,
@@ -500,6 +561,7 @@ export function buildMultiWorkflowExportManifest(
   });
   entries.push(...workflowEntries);
   entries.push(...definitionEntries);
+  entries.push(...binaryEntries);
 
   // Emit merged local MCP configs (opencode.json, .vscode/mcp.json, .mcp.json)
   const mcpConfigFiles = buildMcpExportFiles(mergedMcpServers, harness, {
@@ -547,6 +609,15 @@ export function buildMultiWorkflowExportManifest(
             edges: rec.state.edges,
           })),
           mcpServers: mergedMcpServers,
+          binaryFiles: sortedBinaryFiles.map((asset) => ({
+            id: asset.id,
+            name: asset.name,
+            filename: asset.filename,
+            mimeType: asset.mimeType,
+            sizeBytes: asset.sizeBytes,
+            description: asset.description,
+            path: binaryExportPaths.get(asset.id) || `files/${asset.filename}`,
+          })),
           definitions: sortedDefs.map((d) => ({
             id: d.id,
             kind: d.kind,
@@ -574,6 +645,7 @@ export function buildMultiWorkflowExportManifest(
     workflows: workflowMetas,
     mergedDefinitions: sortedDefs,
     mergedMcpServers,
+    mergedBinaryFiles: sortedBinaryFiles,
     summary: {
       workflowCount: records.length,
       stationCount: sortedDefs.filter((d) => d.kind === 'station').length,
@@ -581,6 +653,7 @@ export function buildMultiWorkflowExportManifest(
       skillCount: sortedDefs.filter((d) => d.kind === 'skill').length,
       policyCount: sortedDefs.filter((d) => d.kind === 'workflow').length,
       mcpServerCount: mergedMcpServers.length,
+      binaryFileCount: sortedBinaryFiles.length,
       totalFiles: entries.length,
       totalBytes,
     },

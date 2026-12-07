@@ -27,7 +27,7 @@ function isBoundedStringList(arr: unknown, maxLen: number): boolean {
 
 function evaluateSharedCatalogRule(params: {
   operation: 'get' | 'list' | 'create' | 'update' | 'delete';
-  collection: 'definitions' | 'mcpServers' | 'workflows' | 'workflowCollections';
+  collection: 'definitions' | 'mcpServers' | 'workflows' | 'binaryFiles' | 'workflowCollections';
   docId?: string;
   auth: SimulatedAuth | null;
   existingDoc?: Record<string, unknown>;
@@ -141,6 +141,58 @@ function evaluateSharedCatalogRule(params: {
       )
     ) {
       return 'PERMISSION_DENIED';
+    }
+  }
+
+  if (collection === 'binaryFiles') {
+    const allowed = new Set([
+      'id', 'ownerId', 'visibility', 'name', 'filename', 'description',
+      'mimeType', 'sizeBytes', 'storagePath', 'downloadUrl', 'tags',
+      'clientUpdatedAt', 'createdAt', 'updatedAt',
+    ]);
+    const keys = Object.keys(incomingDoc);
+    if (keys.length !== allowed.size || keys.some((k) => !allowed.has(k))) return 'PERMISSION_DENIED';
+    if (incomingDoc.id !== docId || !isValidId(incomingDoc.id)) return 'PERMISSION_DENIED';
+    if (typeof incomingDoc.name !== 'string' || incomingDoc.name.length < 1 || incomingDoc.name.length > 200) {
+      return 'PERMISSION_DENIED';
+    }
+    if (typeof incomingDoc.filename !== 'string' || incomingDoc.filename.length < 1 || incomingDoc.filename.length > 200) {
+      return 'PERMISSION_DENIED';
+    }
+    if (typeof incomingDoc.description !== 'string' || incomingDoc.description.length > 2000) {
+      return 'PERMISSION_DENIED';
+    }
+    if (typeof incomingDoc.mimeType !== 'string' || incomingDoc.mimeType.length < 1 || incomingDoc.mimeType.length > 128) {
+      return 'PERMISSION_DENIED';
+    }
+    if (
+      typeof incomingDoc.sizeBytes !== 'number' ||
+      !Number.isInteger(incomingDoc.sizeBytes) ||
+      incomingDoc.sizeBytes < 0 ||
+      incomingDoc.sizeBytes > 10485760
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+    const expectedPrefix = `public_files/${auth.uid}/${docId}/`;
+    if (
+      typeof incomingDoc.storagePath !== 'string' ||
+      !incomingDoc.storagePath.startsWith(expectedPrefix) ||
+      incomingDoc.storagePath.slice(expectedPrefix.length).includes('/') ||
+      incomingDoc.storagePath.slice(expectedPrefix.length).length === 0
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+    if (
+      typeof incomingDoc.downloadUrl !== 'string' ||
+      incomingDoc.downloadUrl.length > 2048 ||
+      (incomingDoc.downloadUrl !== '' && !incomingDoc.downloadUrl.startsWith('https://'))
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+    if (!isBoundedStringList(incomingDoc.tags, 30)) return 'PERMISSION_DENIED';
+    if (operation === 'update' && existingDoc) {
+      if (incomingDoc.storagePath !== existingDoc.storagePath) return 'PERMISSION_DENIED';
+      if (incomingDoc.sizeBytes !== existingDoc.sizeBytes) return 'PERMISSION_DENIED';
     }
   }
 
@@ -526,6 +578,115 @@ test('workflowCollections allows public read and enforces required name, non-emp
       docId: 'col-team-starter',
       auth: { uid: 'bob', emailVerified: true },
       existingDoc: validCollection,
+    }),
+    'PERMISSION_DENIED',
+  );
+});
+
+test('binaryFiles allows public read and enforces 10 MB cap, scoped storagePath, HTTPS URL, and ownership', () => {
+  const validBinaryFile = {
+    id: 'file-arch-pdf',
+    ownerId: 'alice',
+    visibility: 'public',
+    name: 'Architecture Overview',
+    filename: 'architecture-overview.pdf',
+    description: 'Reference PDF containing system boundaries and API contracts.',
+    mimeType: 'application/pdf',
+    sizeBytes: 10485760, // exact 10 MB limit
+    storagePath: 'public_files/alice/file-arch-pdf/architecture-overview.pdf',
+    downloadUrl: 'https://firebasestorage.googleapis.com/v0/b/test/o/architecture-overview.pdf?alt=media',
+    tags: ['architecture', 'reference'],
+    clientUpdatedAt: '2026-12-07T05:00:00.000Z',
+    createdAt: SERVER_TIME,
+    updatedAt: SERVER_TIME,
+  };
+
+  // Public read succeeds
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'get',
+      collection: 'binaryFiles',
+      docId: 'file-arch-pdf',
+      auth: null,
+      existingDoc: validBinaryFile,
+    }),
+    'ALLOW',
+  );
+
+  // Verified contributor create at exact 10 MB succeeds
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'binaryFiles',
+      docId: 'file-arch-pdf',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: validBinaryFile,
+    }),
+    'ALLOW',
+  );
+
+  // >10 MB rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'binaryFiles',
+      docId: 'file-arch-pdf',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...validBinaryFile, sizeBytes: 10485761 },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  // Malicious downloadUrl rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'binaryFiles',
+      docId: 'file-arch-pdf',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...validBinaryFile, downloadUrl: 'javascript:alert(1)' },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  // Spoofed storagePath outside caller's folder rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'binaryFiles',
+      docId: 'file-arch-pdf',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: {
+        ...validBinaryFile,
+        storagePath: 'public_files/bob/file-arch-pdf/architecture-overview.pdf',
+      },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  // Owner metadata update succeeds; cross-user delete rejected
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'update',
+      collection: 'binaryFiles',
+      docId: 'file-arch-pdf',
+      auth: { uid: 'alice', emailVerified: true },
+      existingDoc: { ...validBinaryFile, createdAt: 'OLD' },
+      incomingDoc: {
+        ...validBinaryFile,
+        createdAt: 'OLD',
+        description: 'Updated description for agents.',
+      },
+    }),
+    'ALLOW',
+  );
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'delete',
+      collection: 'binaryFiles',
+      docId: 'file-arch-pdf',
+      auth: { uid: 'bob', emailVerified: true },
+      existingDoc: validBinaryFile,
     }),
     'PERMISSION_DENIED',
   );

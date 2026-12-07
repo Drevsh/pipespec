@@ -10,10 +10,12 @@ import {
   Download,
   FileText,
   FolderOpen,
+  Paperclip,
   Server,
   X,
 } from 'lucide-react';
 import type { ExportHarnessPreset, PipelineState } from '../types/pipeline';
+import { hasSafeDownloadUrl } from '../utils/binaryFiles';
 import {
   evaluateHarnessCompatibility,
   getHarnessPresetMeta,
@@ -58,6 +60,7 @@ export function ExportModal({
   const [selectedPath, setSelectedPath] = useState('WORKFLOW.md');
   const [mobilePane, setMobilePane] = useState<'files' | 'preview'>('files');
   const [downloadedName, setDownloadedName] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [compatExpanded, setCompatExpanded] = useState(false);
   const [mcpCompatUserToggled, setMcpCompatUserToggled] = useState<boolean | null>(null);
@@ -118,6 +121,7 @@ export function ExportModal({
 
   const handleDownloadZip = async () => {
     setIsExporting(true);
+    setExportError(null);
     try {
       const filename = await downloadPipelineZip(
         state.workflow.title,
@@ -125,6 +129,12 @@ export function ExportModal({
         harness,
       );
       setDownloadedName(filename);
+    } catch (error) {
+      setExportError(
+        error instanceof Error
+          ? error.message
+          : 'Could not package the .zip archive.',
+      );
     } finally {
       setIsExporting(false);
     }
@@ -548,7 +558,16 @@ export function ExportModal({
                   }`}
                 >
                   <span className="inline-flex items-center gap-2 min-w-0">
-                    {isMcpConfig ? (
+                    {entry.isBinary || entry.category === 'asset' ? (
+                      <Paperclip
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          active
+                            ? 'text-blue-700 dark:text-blue-400'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                        aria-hidden="true"
+                      />
+                    ) : isMcpConfig ? (
                       <Server
                         className={`w-3.5 h-3.5 shrink-0 ${
                           active
@@ -593,16 +612,71 @@ export function ExportModal({
                 {activeEntry ? formatBytes(activeEntry.sizeBytes) : ''}
               </span>
             </div>
-            <pre className="flex-1 overflow-auto p-4 font-mono text-[11.5px] leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words select-text">
-              {activeEntry?.content}
-            </pre>
+            {activeEntry?.isBinary ? (
+              <div
+                data-testid="export-binary-preview"
+                className="flex-1 overflow-auto p-6 flex flex-col items-start gap-4 text-xs text-slate-700 dark:text-slate-300"
+              >
+                <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  <Paperclip className="w-4 h-4 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                  <span>Binary / Attached Asset</span>
+                </div>
+                <dl className="grid grid-cols-[110px_1fr] gap-y-2 gap-x-3 w-full text-xs">
+                  <dt className="text-slate-500 dark:text-slate-400">Archive Path</dt>
+                  <dd className="font-mono text-slate-900 dark:text-slate-100 break-all">
+                    {activeEntry.path}
+                  </dd>
+                  <dt className="text-slate-500 dark:text-slate-400">MIME Type</dt>
+                  <dd className="font-mono text-slate-800 dark:text-slate-200">
+                    {activeEntry.mimeType || 'application/octet-stream'}
+                  </dd>
+                  <dt className="text-slate-500 dark:text-slate-400">File Size</dt>
+                  <dd className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                    {formatBytes(activeEntry.sizeBytes)}
+                  </dd>
+                  <dt className="text-slate-500 dark:text-slate-400">Agent Notes</dt>
+                  <dd className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                    {activeEntry.description ||
+                      'No description provided. Agents will still see this file path, type, and size in WORKFLOW.md.'}
+                  </dd>
+                </dl>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  The raw file bytes are fetched automatically and packed at{' '}
+                  <code className="font-mono">{activeEntry.path}</code> when you download the{' '}
+                  <code className="font-mono">.zip</code> archive.
+                </p>
+                {hasSafeDownloadUrl(activeEntry.downloadUrl) && (
+                  <a
+                    href={activeEntry.downloadUrl}
+                    download={activeEntry.path.split('/').pop()}
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-md hover:bg-blue-100 dark:hover:bg-blue-950 transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                    Download File Directly
+                  </a>
+                )}
+              </div>
+            ) : (
+              <pre className="flex-1 overflow-auto p-4 font-mono text-[11.5px] leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words select-text">
+                {activeEntry?.content}
+              </pre>
+            )}
           </div>
         </div>
 
         {/* Footer */}
         <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="text-xs text-slate-600 dark:text-slate-400">
-            {downloadedName ? (
+          <div className="text-xs text-slate-600 dark:text-slate-400 min-w-0">
+            {exportError ? (
+              <span
+                role="alert"
+                className="inline-flex items-start gap-1.5 text-red-700 dark:text-red-400 font-medium"
+              >
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{exportError}</span>
+              </span>
+            ) : downloadedName ? (
               <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
                 <Check className="w-3.5 h-3.5" aria-hidden="true" />
                 Downloaded {downloadedName}

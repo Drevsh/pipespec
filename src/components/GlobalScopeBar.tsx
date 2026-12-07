@@ -9,6 +9,7 @@ import {
   Globe,
   HardDrive,
   Layers,
+  Paperclip,
   Plus,
   Search,
   Server,
@@ -17,12 +18,14 @@ import {
   X,
 } from 'lucide-react';
 import type {
+  BinaryFileAsset,
   DefinitionKind,
   MarkdownDefinition,
   McpServerConfig,
   WorkflowCollection,
   WorkflowHarness,
 } from '../types/pipeline';
+import { formatBinaryFileSize } from '../utils/binaryFiles';
 import {
   getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
@@ -40,8 +43,10 @@ interface GlobalScopeBarProps {
   targetHarness: WorkflowHarness;
   definitions: MarkdownDefinition[];
   mcpServers?: McpServerConfig[];
+  binaryFiles?: BinaryFileAsset[];
   globalAgentIds: string[];
   globalSkillIds: string[];
+  globalBinaryFileIds?: string[];
   workflowMcpServerIds?: string[];
   workflowTemplateId: string | null;
   workflows: SavedWorkflowRecord[];
@@ -64,6 +69,8 @@ interface GlobalScopeBarProps {
   onDragEndDefinition?: () => void;
   onAssignGlobal: (defId: string, kind: DefinitionKind) => void;
   onRemoveGlobal: (defId: string, kind: DefinitionKind) => void;
+  onToggleWorkflowBinaryFile?: (fileId: string) => void;
+  onUploadBinaryFile?: () => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
   onCreateMcpServer?: () => void;
   onSelectWorkflowSettings: () => void;
@@ -81,8 +88,10 @@ export function GlobalScopeBar({
   targetHarness,
   definitions,
   mcpServers = [],
+  binaryFiles = [],
   globalAgentIds,
   globalSkillIds,
+  globalBinaryFileIds = [],
   workflowMcpServerIds = [],
   workflowTemplateId,
   workflows,
@@ -101,6 +110,8 @@ export function GlobalScopeBar({
   onDragEndDefinition,
   onAssignGlobal,
   onRemoveGlobal,
+  onToggleWorkflowBinaryFile,
+  onUploadBinaryFile,
   onToggleWorkflowMcp,
   onCreateMcpServer,
   onSelectWorkflowSettings,
@@ -160,13 +171,22 @@ export function GlobalScopeBar({
     (s) => !workflowMcpServerIds.includes(s.id),
   );
 
+  const binaryMap = new Map(binaryFiles.map((f) => [f.id, f]));
+  const assignedBinaryFiles = globalBinaryFileIds
+    .map((id) => binaryMap.get(id))
+    .filter((f): f is BinaryFileAsset => Boolean(f));
+  const unassignedBinaryFiles = binaryFiles.filter(
+    (f) => !globalBinaryFileIds.includes(f.id),
+  );
+
   const attachedGlobalItems: { def: MarkdownDefinition; kind: 'agent' | 'skill' | 'workflow' }[] = [
     ...globalAgents.map((def) => ({ def, kind: 'agent' as const })),
     ...globalSkills.map((def) => ({ def, kind: 'skill' as const })),
     ...(workflowTemplate ? [{ def: workflowTemplate, kind: 'workflow' as const }] : []),
   ];
 
-  const totalGlobalCount = attachedGlobalItems.length + assignedMcpServers.length;
+  const totalGlobalCount =
+    attachedGlobalItems.length + assignedMcpServers.length + assignedBinaryFiles.length;
 
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
@@ -611,6 +631,35 @@ export function GlobalScopeBar({
                           </li>
                         );
                       })}
+                      {assignedBinaryFiles.map((asset) => (
+                        <li
+                          key={`pop-file-${asset.id}`}
+                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-emerald-50/70 dark:bg-emerald-950/35 text-xs"
+                        >
+                          <span className="inline-flex items-center gap-1.5 min-w-0">
+                            <Paperclip
+                              className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                              {asset.name}
+                            </span>
+                            <span className="font-mono text-[10px] text-emerald-700/80 dark:text-emerald-300/80 shrink-0">
+                              File
+                            </span>
+                          </span>
+                          {onToggleWorkflowBinaryFile && (
+                            <button
+                              type="button"
+                              onClick={() => onToggleWorkflowBinaryFile(asset.id)}
+                              aria-label={`Remove attached file ${asset.name} from workflow`}
+                              className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                            >
+                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </li>
+                      ))}
                     </ul>
                   )}
                 </div>
@@ -715,6 +764,59 @@ export function GlobalScopeBar({
                               </button>
                             );
                           })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {onToggleWorkflowBinaryFile && (
+                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800">
+                      <div className="px-1.5 py-1 flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          Attach files globally
+                        </span>
+                        {onUploadBinaryFile && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setScopePopoverOpen(false);
+                              onUploadBinaryFile();
+                            }}
+                            className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
+                          >
+                            + Upload
+                          </button>
+                        )}
+                      </div>
+                      {unassignedBinaryFiles.length === 0 ? (
+                        <div className="px-1.5 py-1 text-[11px] text-slate-400 dark:text-slate-500">
+                          {binaryFiles.length === 0
+                            ? 'No files uploaded yet.'
+                            : 'All library files attached.'}
+                        </div>
+                      ) : (
+                        <div className="py-0.5">
+                          {unassignedBinaryFiles.map((asset) => (
+                            <button
+                              key={asset.id}
+                              type="button"
+                              onClick={() => onToggleWorkflowBinaryFile(asset.id)}
+                              className="w-full px-2 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 rounded flex items-center justify-between gap-2 transition-colors"
+                            >
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                <Paperclip
+                                  className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
+                                  aria-hidden="true"
+                                />
+                                <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                                  {asset.name}
+                                </span>
+                              </span>
+                              <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
+                                {formatBinaryFileSize(asset.sizeBytes)}
+                              </span>
+                            </button>
+                          ))}
                         </div>
                       )}
                     </div>

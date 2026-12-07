@@ -1,7 +1,39 @@
 import JSZip from 'jszip';
 import type { ExportFileEntry, ExportHarnessPreset } from '../types/pipeline';
+import { formatBinaryFileSize } from './binaryFiles';
+import { downloadBinaryFileBlob } from './firebaseStorageService';
 import { getHarnessPresetMeta } from './harnessPresets';
 import { slugify } from './markdownParser';
+
+async function addEntriesToZip(zip: JSZip, entries: ExportFileEntry[]): Promise<void> {
+  const binaryEntries: ExportFileEntry[] = [];
+
+  for (const entry of entries) {
+    if (entry.isBinary) {
+      binaryEntries.push(entry);
+    } else {
+      zip.file(entry.path, entry.content);
+    }
+  }
+
+  if (binaryEntries.length > 0) {
+    const resolved = await Promise.all(
+      binaryEntries.map(async (entry) => {
+        const blob = await downloadBinaryFileBlob({
+          id: entry.binaryFileId || entry.path,
+          filename: entry.path,
+          storagePath: entry.storagePath || '',
+          downloadUrl: entry.downloadUrl || '',
+        });
+        return { path: entry.path, blob };
+      }),
+    );
+
+    for (const item of resolved) {
+      zip.file(item.path, item.blob, { binary: true });
+    }
+  }
+}
 
 export async function downloadPipelineZip(
   workflowTitle: string,
@@ -9,9 +41,7 @@ export async function downloadPipelineZip(
   harness: ExportHarnessPreset = 'generic',
 ): Promise<string> {
   const zip = new JSZip();
-  for (const entry of entries) {
-    zip.file(entry.path, entry.content);
-  }
+  await addEntriesToZip(zip, entries);
 
   const blob = await zip.generateAsync({ type: 'blob' });
   const suffix = getHarnessPresetMeta(harness).zipSuffix;
@@ -28,9 +58,7 @@ export async function downloadMultiWorkflowZip(
   customStem?: string,
 ): Promise<string> {
   const zip = new JSZip();
-  for (const entry of entries) {
-    zip.file(entry.path, entry.content);
-  }
+  await addEntriesToZip(zip, entries);
 
   const blob = await zip.generateAsync({ type: 'blob' });
   const suffix = getHarnessPresetMeta(harness).zipSuffix;
@@ -61,8 +89,5 @@ function triggerBrowserDownload(blob: Blob, filename: string): void {
 }
 
 export function formatBytes(bytes: number): string {
-  if (bytes < 1024) {
-    return `${bytes} B`;
-  }
-  return `${(bytes / 1024).toFixed(1)} KB`;
+  return formatBinaryFileSize(bytes);
 }

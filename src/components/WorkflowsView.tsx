@@ -16,6 +16,7 @@ import {
   Layers,
   Link2,
   Lock,
+  Paperclip,
   Pencil,
   Plus,
   PlusSquare,
@@ -26,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { PIPELINE_PRESETS, type PipelinePreset } from '../data/starterLibrary';
+import { hasSafeDownloadUrl } from '../utils/binaryFiles';
 import type { CloudSyncStatus } from '../hooks/useCloudWorkspaceSync';
 import type {
   ExportHarnessPreset,
@@ -506,6 +508,10 @@ export function WorkflowsView({
           ? `Downloaded ${filename}`
           : `Downloaded merged bundle ${filename} (${selectedRecords.length} workflows, ${mergedResult.summary.totalFiles} files)`,
       );
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Could not package merged .zip archive.',
+      );
     } finally {
       setDownloadingKey(null);
     }
@@ -540,6 +546,10 @@ export function WorkflowsView({
         `Downloaded ${filename} (${records.length} ${
           records.length === 1 ? 'workflow' : 'workflows'
         }, ${result.summary.totalFiles} files)`,
+      );
+    } catch (error) {
+      onNotify(
+        error instanceof Error ? error.message : 'Could not package collection .zip archive.',
       );
     } finally {
       setDownloadingKey(null);
@@ -1243,6 +1253,11 @@ export function WorkflowsView({
                   {mergedResult.summary.skillCount} skills
                   {mergedResult.summary.mcpServerCount > 0
                     ? ` · ${mergedResult.summary.mcpServerCount} MCP`
+                    : ''}
+                  {mergedResult.summary.binaryFileCount > 0
+                    ? ` · ${mergedResult.summary.binaryFileCount} ${
+                        mergedResult.summary.binaryFileCount === 1 ? 'asset' : 'assets'
+                      }`
                     : ''}
                   {' · '}
                   {mergedResult.summary.totalFiles} files (
@@ -1977,7 +1992,9 @@ export function WorkflowsView({
                       }`}
                     >
                       <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-                        {entry.path.includes('/') ? (
+                        {entry.isBinary || entry.category === 'asset' ? (
+                          <Paperclip className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                        ) : entry.path.includes('/') ? (
                           <FolderOpen className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                         ) : (
                           <FileText className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
@@ -2003,12 +2020,51 @@ export function WorkflowsView({
                         {formatBytes(activePreviewEntry.sizeBytes)}
                       </span>
                     </div>
-                    <pre
-                      data-testid="merged-export-file-content"
-                      className="flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words"
-                    >
-                      {activePreviewEntry.content}
-                    </pre>
+                    {activePreviewEntry.isBinary ? (
+                      <div className="flex-1 overflow-auto p-6 flex flex-col items-start gap-4 text-xs text-slate-700 dark:text-slate-300">
+                        <div className="inline-flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          <Paperclip className="w-4 h-4 text-blue-700 dark:text-blue-400" aria-hidden="true" />
+                          <span>Binary / Attached Asset</span>
+                        </div>
+                        <dl className="grid grid-cols-[110px_1fr] gap-y-2 gap-x-3 w-full text-xs">
+                          <dt className="text-slate-500 dark:text-slate-400">Archive Path</dt>
+                          <dd className="font-mono text-slate-900 dark:text-slate-100 break-all">
+                            {activePreviewEntry.path}
+                          </dd>
+                          <dt className="text-slate-500 dark:text-slate-400">MIME Type</dt>
+                          <dd className="font-mono text-slate-800 dark:text-slate-200">
+                            {activePreviewEntry.mimeType || 'application/octet-stream'}
+                          </dd>
+                          <dt className="text-slate-500 dark:text-slate-400">File Size</dt>
+                          <dd className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                            {formatBytes(activePreviewEntry.sizeBytes)}
+                          </dd>
+                          <dt className="text-slate-500 dark:text-slate-400">Agent Notes</dt>
+                          <dd className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                            {activePreviewEntry.description ||
+                              'No description provided. Listed in WORKFLOW.md with archive path, type, and size.'}
+                          </dd>
+                        </dl>
+                        {hasSafeDownloadUrl(activePreviewEntry.downloadUrl) && (
+                          <a
+                            href={activePreviewEntry.downloadUrl}
+                            download={activePreviewEntry.path.split('/').pop()}
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 rounded-md hover:bg-blue-100 dark:hover:bg-blue-950 transition-colors"
+                          >
+                            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                            Download File Directly
+                          </a>
+                        )}
+                      </div>
+                    ) : (
+                      <pre
+                        data-testid="merged-export-file-content"
+                        className="flex-1 overflow-auto p-4 font-mono text-xs leading-relaxed text-slate-800 dark:text-slate-200 whitespace-pre-wrap break-words"
+                      >
+                        {activePreviewEntry.content}
+                      </pre>
+                    )}
                   </>
                 )}
               </div>
