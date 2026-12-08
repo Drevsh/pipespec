@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Braces, Info, Paperclip, Pencil, Plus, Server, Trash2 } from 'lucide-react';
+import { AlertTriangle, Braces, Eye, Info, Paperclip, Pencil, Plus, Server, Trash2, X } from 'lucide-react';
 import type {
   BinaryFileAsset,
   MarkdownDefinition,
@@ -33,6 +33,10 @@ interface WorkflowSettingsViewProps {
   onUploadBinaryFile?: () => void;
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
+  onEditDefinition?: (
+    def: MarkdownDefinition,
+    options?: { initialMarkdownView?: 'source' | 'preview'; previewOnly?: boolean },
+  ) => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
   onCreateMcpServer?: () => void;
   onEditMcpServer?: (server: McpServerConfig) => void;
@@ -52,6 +56,7 @@ export function WorkflowSettingsView({
   onUploadBinaryFile,
   onEditBinaryFile,
   onChangeWorkflowHarness,
+  onEditDefinition,
   onToggleWorkflowMcp,
   onCreateMcpServer,
   onEditMcpServer,
@@ -413,21 +418,56 @@ export function WorkflowSettingsView({
             {workflow.globalAgentIds.map((id) => {
               const definition = defMap.get(id);
               const agent = definition?.kind === 'agent' ? definition : undefined;
+              if (!agent) {
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-md border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40"
+                  >
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      Unavailable AI agent ({id})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveGlobal(id, 'agent')}
+                      aria-label={`Remove unavailable global AI agent ${id}`}
+                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              }
               return (
-                <label
+                <button
                   key={id}
-                  className="flex items-center gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+                  type="button"
+                  data-testid={`inspect-global-agent-${agent.id}`}
+                  onClick={() => onEditDefinition?.(agent, { previewOnly: true })}
+                  disabled={!onEditDefinition}
+                  title={`Preview ${agent.name}`}
+                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
-                  <input
-                    type="checkbox"
-                    checked
-                    onChange={() => onRemoveGlobal(id, 'agent')}
-                    className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                  />
-                  <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                    {agent?.name ?? `Unavailable AI agent (${id})`}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                      {agent.name}
+                    </span>
+                    {agent.description && (
+                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {agent.description}
+                      </span>
+                    )}
+                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                      agents/{agent.filename}
+                    </span>
                   </span>
-                </label>
+                  {onEditDefinition && (
+                    <Eye
+                      className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
               );
             })}
           </div>
@@ -453,21 +493,56 @@ export function WorkflowSettingsView({
             {workflow.globalSkillIds.map((id) => {
               const definition = defMap.get(id);
               const skill = definition?.kind === 'skill' ? definition : undefined;
+              if (!skill) {
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-md border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40"
+                  >
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      Unavailable skill ({id})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onRemoveGlobal(id, 'skill')}
+                      aria-label={`Remove unavailable global skill ${id}`}
+                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              }
               return (
-                <label
+                <button
                   key={id}
-                  className="flex items-center gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
+                  type="button"
+                  data-testid={`inspect-global-skill-${skill.id}`}
+                  onClick={() => onEditDefinition?.(skill, { previewOnly: true })}
+                  disabled={!onEditDefinition}
+                  title={`Preview ${skill.name}`}
+                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                 >
-                  <input
-                    type="checkbox"
-                    checked
-                    onChange={() => onRemoveGlobal(id, 'skill')}
-                    className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                  />
-                  <span className="text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                    {skill?.name ?? `Unavailable skill (${id})`}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                      {skill.name}
+                    </span>
+                    {skill.description && (
+                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {skill.description}
+                      </span>
+                    )}
+                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                      skills/{skill.filename}
+                    </span>
                   </span>
-                </label>
+                  {onEditDefinition && (
+                    <Eye
+                      className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
               );
             })}
           </div>
@@ -503,45 +578,58 @@ export function WorkflowSettingsView({
           <div className="space-y-1.5">
             {globalBinaryFileIds.map((id) => {
               const asset = binaryFileMap.get(id);
-              return (
-                <div
-                  key={id}
-                  className="flex items-start justify-between gap-2 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70"
-                >
-                  <label className="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked
-                      onChange={() => onToggleWorkflowBinaryFile?.(id)}
-                      className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-xs font-medium text-slate-800 dark:text-slate-200 truncate">
-                        {asset?.name ?? `Unavailable file (${id})`}
-                      </span>
-                      {asset && (
-                        <span className="block font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
-                          files/{asset.filename} · {formatBinaryFileSize(asset.sizeBytes)}
-                        </span>
-                      )}
-                      {asset?.description && (
-                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                          {asset.description}
-                        </span>
-                      )}
+              if (!asset) {
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-md border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40"
+                  >
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      Unavailable file ({id})
                     </span>
-                  </label>
-                  {asset && onEditBinaryFile && (
-                    <button
-                      type="button"
-                      onClick={() => onEditBinaryFile(asset)}
-                      aria-label={`Edit attached file ${asset.name}`}
-                      className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded shrink-0"
-                    >
-                      <Pencil className="w-3 h-3" aria-hidden="true" />
-                    </button>
+                    {onToggleWorkflowBinaryFile && (
+                      <button
+                        type="button"
+                        onClick={() => onToggleWorkflowBinaryFile(id)}
+                        aria-label={`Remove unavailable workflow file ${id}`}
+                        className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`inspect-global-file-${asset.id}`}
+                  onClick={() => onEditBinaryFile?.(asset)}
+                  disabled={!onEditBinaryFile}
+                  title={`Inspect ${asset.name}`}
+                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 disabled:hover:border-slate-200 dark:disabled:hover:border-slate-800 disabled:hover:bg-transparent transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                      {asset.name}
+                    </span>
+                    {asset.description && (
+                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {asset.description}
+                      </span>
+                    )}
+                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                      files/{asset.filename} · {formatBinaryFileSize(asset.sizeBytes)}
+                    </span>
+                  </span>
+                  {onEditBinaryFile && (
+                    <Eye
+                      className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                      aria-hidden="true"
+                    />
                   )}
-                </div>
+                </button>
               );
             })}
           </div>

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { DefinitionModal } from '../../components/DefinitionModal';
 import { InspectorPanel } from '../../components/InspectorPanel';
 import { createInitialPipelineState } from '../../data/starterLibrary';
 import type { PipelineState } from '../../types/pipeline';
@@ -33,7 +34,7 @@ function renderInspector(state: PipelineState, selectedStationId: string | null)
   );
 }
 
-test('station inspector shows only direct assignments and retains unavailable references', () => {
+test('station inspector shows clickable summary cards with descriptions instead of checkboxes', () => {
   const state = createInitialPipelineState();
   const station = state.stations[0];
   station.agentIds = ['agent-systems-architect', 'missing-agent'];
@@ -42,13 +43,18 @@ test('station inspector shows only direct assignments and retains unavailable re
 
   assert.match(html, /Systems Architect/);
   assert.match(html, /Acceptance Spec Writing/);
+  assert.match(html, /data-testid="inspect-station-agent-agent-systems-architect"/);
+  assert.match(html, /data-testid="inspect-station-skill-skill-spec-writing"/);
+  assert.doesNotMatch(html, /type="checkbox"/);
   assert.match(html, /Unavailable AI agent \(missing-agent\)/);
+  assert.match(html, /Remove unavailable AI agent missing-agent/);
   assert.match(html, /Unavailable skill \(agent-orchestrator\)/);
+  assert.match(html, /Remove unavailable skill agent-orchestrator/);
   assert.doesNotMatch(html, /OpenCode Engineer/);
   assert.doesNotMatch(html, /Git &amp; Diff Hygiene/);
 });
 
-test('workflow inspector shows only global assignments even when a definition is incompatible', () => {
+test('workflow inspector shows inspectable global summary cards even when a definition is incompatible', () => {
   const state = createInitialPipelineState();
   state.workflow.targetHarness = 'github-claude';
   state.workflow.globalAgentIds = ['agent-orchestrator'];
@@ -57,7 +63,10 @@ test('workflow inspector shows only global assignments even when a definition is
 
   assert.match(html, /Pipeline Orchestrator/);
   assert.match(html, /Unit Test Verification/);
+  assert.match(html, /data-testid="inspect-global-agent-agent-orchestrator"/);
+  assert.match(html, /data-testid="inspect-global-skill-skill-tdd-verification"/);
   assert.match(html, /Unavailable skill \(missing-skill\)/);
+  assert.match(html, /Remove unavailable global skill missing-skill/);
   assert.doesNotMatch(html, /Systems Architect/);
   assert.doesNotMatch(html, /Acceptance Spec Writing/);
 });
@@ -76,4 +85,60 @@ test('empty assignment lists explain how to add definitions', () => {
   const workflowHtml = renderInspector(state, null);
   assert.match(workflowHtml, /No workflow-wide AI agents assigned/);
   assert.match(workflowHtml, /No workflow-wide skills assigned/);
+});
+
+test('DefinitionModal previewOnly mode renders non-editable markdown preview without form controls', () => {
+  const state = createInitialPipelineState();
+  const skill = state.definitions.find((d) => d.id === 'skill-spec-writing');
+  assert.ok(skill);
+
+  const html = renderToStaticMarkup(
+    <DefinitionModal
+      initialDefinition={skill}
+      defaultKind={skill.kind}
+      previewOnly
+      onSave={() => {}}
+      onDelete={() => {}}
+      onClose={() => {}}
+    />,
+  );
+
+  assert.match(html, /data-testid="definition-preview-modal"/);
+  assert.match(html, /Skill: Acceptance Spec Writing/);
+  assert.match(html, /data-testid="rendered-markdown"/);
+  assert.match(html, /Preview only · Edit in the Library drawer/);
+  assert.doesNotMatch(html, /Edit Skill:/);
+  assert.doesNotMatch(html, /<form[\s>]/);
+  assert.doesNotMatch(html, /<textarea[\s>]/);
+  assert.doesNotMatch(html, /<input[\s>]/);
+  assert.doesNotMatch(html, /<select[\s>]/);
+  assert.doesNotMatch(html, />Source<\/button>/);
+  assert.doesNotMatch(html, /Update Skill/);
+  assert.doesNotMatch(html, /Delete Skill/);
+  assert.doesNotMatch(html, /definition-readonly-banner/);
+});
+
+test('DefinitionModal default mode remains editable for the Library drawer', () => {
+  const state = createInitialPipelineState();
+  const skill = state.definitions.find((d) => d.id === 'skill-spec-writing');
+  assert.ok(skill);
+
+  const html = renderToStaticMarkup(
+    <DefinitionModal
+      initialDefinition={skill}
+      defaultKind={skill.kind}
+      onSave={() => {}}
+      onDelete={() => {}}
+      onClose={() => {}}
+    />,
+  );
+
+  assert.doesNotMatch(html, /data-testid="definition-preview-modal"/);
+  assert.match(html, /Edit Skill: Acceptance Spec Writing/);
+  assert.match(html, /<form[\s>]/);
+  assert.match(html, /<textarea[\s>]/);
+  assert.match(html, />Source<\/button>/);
+  assert.match(html, />Preview<\/button>/);
+  assert.match(html, /Update Skill/);
+  assert.match(html, /Delete Skill/);
 });

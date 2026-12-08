@@ -47,7 +47,10 @@ interface InspectorPanelProps {
   onSelectEdge: (edgeId: string | null) => void;
   onUpdateEdge: (edgeId: string, patch: Partial<PipelineEdge>) => void;
   onDeleteEdge: (edgeId: string) => void;
-  onEditDefinition: (def: MarkdownDefinition) => void;
+  onEditDefinition: (
+    def: MarkdownDefinition,
+    options?: { initialMarkdownView?: 'source' | 'preview'; previewOnly?: boolean },
+  ) => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
   onCreateMcpServer?: () => void;
   onEditMcpServer?: (server: McpServerConfig) => void;
@@ -301,6 +304,7 @@ export function InspectorPanel({
           onUploadBinaryFile={onUploadBinaryFile}
           onEditBinaryFile={onEditBinaryFile}
           onChangeWorkflowHarness={onChangeWorkflowHarness}
+          onEditDefinition={onEditDefinition}
           onToggleWorkflowMcp={onToggleWorkflowMcp}
           onCreateMcpServer={onCreateMcpServer}
           onEditMcpServer={onEditMcpServer}

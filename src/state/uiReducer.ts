@@ -16,6 +16,8 @@ export type ActiveModal =
       type: 'definition';
       definition: MarkdownDefinition | null;
       defaultKind: DefinitionKind;
+      initialMarkdownView?: 'source' | 'preview';
+      previewOnly?: boolean;
     }
   | {
       type: 'mcp';

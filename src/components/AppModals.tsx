@@ -119,6 +119,8 @@ export function AppModals() {
         <DefinitionModal
           initialDefinition={modal.definition}
           defaultKind={modal.defaultKind}
+          initialMarkdownView={modal.initialMarkdownView}
+          previewOnly={modal.previewOnly}
           workflowHarness={activeWorkflowHarness}
           readOnly={defReadOnly}
           readOnlyReason={

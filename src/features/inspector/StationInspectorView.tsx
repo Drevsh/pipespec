@@ -5,10 +5,11 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Eye,
   Link2,
   Paperclip,
-  Pencil,
   Trash2,
+  X,
 } from 'lucide-react';
 import type {
   BinaryFileAsset,
@@ -41,7 +42,10 @@ interface StationInspectorViewProps {
   onConnectStations: (sourceId: string, targetId: string) => void;
   onSelectEdge: (edgeId: string | null) => void;
   onDeleteEdge: (edgeId: string) => void;
-  onEditDefinition: (def: MarkdownDefinition) => void;
+  onEditDefinition: (
+    def: MarkdownDefinition,
+    options?: { initialMarkdownView?: 'source' | 'preview'; previewOnly?: boolean },
+  ) => void;
 }
 
 export function StationInspectorView({
@@ -263,7 +267,7 @@ export function StationInspectorView({
             Assigned AI Agents
           </h4>
           <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
-            {harnessLabel} · {station.agentIds.length} selected
+            {harnessLabel} · {station.agentIds.length} assigned
           </span>
         </div>
         {station.agentIds.length === 0 ? (
@@ -275,28 +279,49 @@ export function StationInspectorView({
             {station.agentIds.map((id) => {
               const definition = defMap.get(id);
               const agent = definition?.kind === 'agent' ? definition : undefined;
-              return (
-                <label
-                  key={id}
-                  className="flex items-start gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked
-                    onChange={() => onRemoveFromStation(station.id, id, 'agent')}
-                    className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100">
-                      {agent?.name ?? `Unavailable AI agent (${id})`}
+              if (!agent) {
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-md border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40"
+                  >
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      Unavailable AI agent ({id})
                     </span>
-                    {agent && (
-                      <span className="block font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        agents/{agent.filename}
+                    <button
+                      type="button"
+                      onClick={() => onRemoveFromStation(station.id, id, 'agent')}
+                      aria-label={`Remove unavailable AI agent ${id}`}
+                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`inspect-station-agent-${agent.id}`}
+                  onClick={() => onEditDefinition(agent, { previewOnly: true })}
+                  title={`Preview ${agent.name}`}
+                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                      {agent.name}
+                    </span>
+                    {agent.description && (
+                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {agent.description}
                       </span>
                     )}
-                    {agent?.tags && agent.tags.length > 0 && (
-                      <span className="mt-1 flex flex-wrap gap-1">
+                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                      agents/{agent.filename}
+                    </span>
+                    {agent.tags && agent.tags.length > 0 && (
+                      <span className="mt-1.5 flex flex-wrap gap-1">
                         {agent.tags.map((t) => (
                           <span
                             key={t}
@@ -308,7 +333,11 @@ export function StationInspectorView({
                       </span>
                     )}
                   </span>
-                </label>
+                  <Eye
+                    className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                    aria-hidden="true"
+                  />
+                </button>
               );
             })}
           </div>
@@ -322,7 +351,7 @@ export function StationInspectorView({
             Assigned Skills
           </h4>
           <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
-            {harnessLabel} · {station.skillIds.length} selected
+            {harnessLabel} · {station.skillIds.length} assigned
           </span>
         </div>
         {station.skillIds.length === 0 ? (
@@ -334,28 +363,49 @@ export function StationInspectorView({
             {station.skillIds.map((id) => {
               const definition = defMap.get(id);
               const skill = definition?.kind === 'skill' ? definition : undefined;
-              return (
-                <label
-                  key={id}
-                  className="flex items-start gap-2.5 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70 cursor-pointer"
-                >
-                  <input
-                    type="checkbox"
-                    checked
-                    onChange={() => onRemoveFromStation(station.id, id, 'skill')}
-                    className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100">
-                      {skill?.name ?? `Unavailable skill (${id})`}
+              if (!skill) {
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-md border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40"
+                  >
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      Unavailable skill ({id})
                     </span>
-                    {skill && (
-                      <span className="block font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        skills/{skill.filename}
+                    <button
+                      type="button"
+                      onClick={() => onRemoveFromStation(station.id, id, 'skill')}
+                      aria-label={`Remove unavailable skill ${id}`}
+                      className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              }
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`inspect-station-skill-${skill.id}`}
+                  onClick={() => onEditDefinition(skill, { previewOnly: true })}
+                  title={`Preview ${skill.name}`}
+                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                      {skill.name}
+                    </span>
+                    {skill.description && (
+                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {skill.description}
                       </span>
                     )}
-                    {skill?.tags && skill.tags.length > 0 && (
-                      <span className="mt-1 flex flex-wrap gap-1">
+                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                      skills/{skill.filename}
+                    </span>
+                    {skill.tags && skill.tags.length > 0 && (
+                      <span className="mt-1.5 flex flex-wrap gap-1">
                         {skill.tags.map((t) => (
                           <span
                             key={t}
@@ -367,7 +417,11 @@ export function StationInspectorView({
                       </span>
                     )}
                   </span>
-                </label>
+                  <Eye
+                    className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                    aria-hidden="true"
+                  />
+                </button>
               );
             })}
           </div>
@@ -396,45 +450,58 @@ export function StationInspectorView({
           <div className="space-y-1.5">
             {stationBinaryFileIds.map((id) => {
               const asset = binaryFileMap.get(id);
-              return (
-                <div
-                  key={id}
-                  className="flex items-start justify-between gap-2 p-2 rounded-md border border-slate-200 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/70"
-                >
-                  <label className="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked
-                      onChange={() => onRemoveBinaryFileFromStation?.(station.id, id)}
-                      className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                        {asset?.name ?? `Unavailable file (${id})`}
-                      </span>
-                      {asset && (
-                        <span className="block font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
-                          files/{asset.filename} · {formatBinaryFileSize(asset.sizeBytes)}
-                        </span>
-                      )}
-                      {asset?.description && (
-                        <span className="mt-0.5 block text-[11px] text-slate-500 dark:text-slate-400 line-clamp-2">
-                          {asset.description}
-                        </span>
-                      )}
+              if (!asset) {
+                return (
+                  <div
+                    key={id}
+                    className="flex items-center justify-between gap-2 p-2.5 rounded-md border border-dashed border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40"
+                  >
+                    <span className="text-xs text-slate-500 dark:text-slate-400 truncate">
+                      Unavailable file ({id})
                     </span>
-                  </label>
-                  {asset && onEditBinaryFile && (
-                    <button
-                      type="button"
-                      onClick={() => onEditBinaryFile(asset)}
-                      aria-label={`Edit attached file ${asset.name}`}
-                      className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded shrink-0"
-                    >
-                      <Pencil className="w-3 h-3" aria-hidden="true" />
-                    </button>
+                    {onRemoveBinaryFileFromStation && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveBinaryFileFromStation(station.id, id)}
+                        aria-label={`Remove unavailable file ${id}`}
+                        className="p-1 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                );
+              }
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-testid={`inspect-station-file-${asset.id}`}
+                  onClick={() => onEditBinaryFile?.(asset)}
+                  disabled={!onEditBinaryFile}
+                  title={`Inspect ${asset.name}`}
+                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 disabled:hover:border-slate-200 dark:disabled:hover:border-slate-800 disabled:hover:bg-transparent transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                      {asset.name}
+                    </span>
+                    {asset.description && (
+                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {asset.description}
+                      </span>
+                    )}
+                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                      files/{asset.filename} · {formatBinaryFileSize(asset.sizeBytes)}
+                    </span>
+                  </span>
+                  {onEditBinaryFile && (
+                    <Eye
+                      className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                      aria-hidden="true"
+                    />
                   )}
-                </div>
+                </button>
               );
             })}
           </div>

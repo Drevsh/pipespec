@@ -211,8 +211,16 @@ export function EditorWorkspace() {
     onClearSelectedStation: () => dispatchUi({ type: 'SELECT_STATION', stationId: null }),
     onUploadFiles: handleUploadFiles,
     onCreateNew: handleGuardedCreateNew,
-    onEditDefinition: (definition: MarkdownDefinition) =>
-      openModal({ type: 'definition', definition, defaultKind: definition.kind }),
+    onEditDefinition: (
+      definition: MarkdownDefinition,
+      initialMarkdownView?: 'source' | 'preview',
+    ) =>
+      openModal({
+        type: 'definition',
+        definition,
+        defaultKind: definition.kind,
+        initialMarkdownView,
+      }),
     onToggleGlobalAssignment: handleToggleGlobalAssignment,
     onCreateMcpServer: handleGuardedCreateMcpServer,
     onEditMcpServer: (server: McpServerConfig) =>
@@ -260,8 +268,17 @@ export function EditorWorkspace() {
     onSelectEdge: (edgeId: string | null) =>
       dispatchUi({ type: 'SELECT_EDGE', edgeId }),
     onUpdateEdge: handleUpdateEdge,
-    onEditDefinition: (definition: MarkdownDefinition) =>
-      openModal({ type: 'definition', definition, defaultKind: definition.kind }),
+    onEditDefinition: (
+      definition: MarkdownDefinition,
+      options?: { initialMarkdownView?: 'source' | 'preview'; previewOnly?: boolean },
+    ) =>
+      openModal({
+        type: 'definition',
+        definition,
+        defaultKind: definition.kind,
+        initialMarkdownView: options?.initialMarkdownView,
+        previewOnly: options?.previewOnly,
+      }),
     onToggleWorkflowMcp: handleToggleWorkflowMcp,
     onCreateMcpServer: handleGuardedCreateMcpServer,
     onEditMcpServer: (server: McpServerConfig) =>

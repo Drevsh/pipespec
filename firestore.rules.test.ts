@@ -96,6 +96,56 @@ function evaluateSharedCatalogRule(params: {
     if (typeof incomingDoc.key !== 'string' || !MCP_KEY_REGEX.test(incomingDoc.key)) return 'PERMISSION_DENIED';
   }
 
+  if (collection === 'workflows') {
+    const required = [
+      'id', 'ownerId', 'visibility', 'title', 'slug', 'description', 'executionNotes',
+      'targetHarness', 'globalAgentIds', 'globalSkillIds', 'mcpServerIds',
+      'workflowTemplateId', 'inlineDefinitions', 'variables', 'stations', 'edges',
+      'clientUpdatedAt', 'createdAt', 'updatedAt',
+    ];
+    const allowed = new Set([
+      ...required,
+      'globalBinaryFileIds',
+      'workflowPolicyIds',
+      'networkPolicyJson',
+    ]);
+    const keys = Object.keys(incomingDoc);
+    if (keys.some((k) => !allowed.has(k)) || required.some((k) => !(k in incomingDoc))) {
+      return 'PERMISSION_DENIED';
+    }
+    if (incomingDoc.id !== docId || !isValidId(incomingDoc.id)) return 'PERMISSION_DENIED';
+    if (typeof incomingDoc.title !== 'string' || incomingDoc.title.length < 1 || incomingDoc.title.length > 200) {
+      return 'PERMISSION_DENIED';
+    }
+    if (!isValidId(incomingDoc.slug)) return 'PERMISSION_DENIED';
+    if (!['opencode', 'github-claude'].includes(String(incomingDoc.targetHarness))) return 'PERMISSION_DENIED';
+    if (!isBoundedStringList(incomingDoc.globalAgentIds, 100)) return 'PERMISSION_DENIED';
+    if (!isBoundedStringList(incomingDoc.globalSkillIds, 100)) return 'PERMISSION_DENIED';
+    if ('globalBinaryFileIds' in incomingDoc && !isBoundedStringList(incomingDoc.globalBinaryFileIds, 100)) {
+      return 'PERMISSION_DENIED';
+    }
+    if (!isBoundedStringList(incomingDoc.mcpServerIds, 100)) return 'PERMISSION_DENIED';
+    if (
+      typeof incomingDoc.workflowTemplateId !== 'string' ||
+      (incomingDoc.workflowTemplateId !== '' && !isValidId(incomingDoc.workflowTemplateId))
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+    if ('workflowPolicyIds' in incomingDoc && !isBoundedStringList(incomingDoc.workflowPolicyIds, 100)) {
+      return 'PERMISSION_DENIED';
+    }
+    if (typeof incomingDoc.inlineDefinitions !== 'boolean') return 'PERMISSION_DENIED';
+    if (
+      'networkPolicyJson' in incomingDoc &&
+      (typeof incomingDoc.networkPolicyJson !== 'string' || incomingDoc.networkPolicyJson.length > 50000)
+    ) {
+      return 'PERMISSION_DENIED';
+    }
+    if (!Array.isArray(incomingDoc.variables) || incomingDoc.variables.length > 100) return 'PERMISSION_DENIED';
+    if (!Array.isArray(incomingDoc.stations) || incomingDoc.stations.length > 200) return 'PERMISSION_DENIED';
+    if (!Array.isArray(incomingDoc.edges) || incomingDoc.edges.length > 400) return 'PERMISSION_DENIED';
+  }
+
   if (collection === 'workflowCollections') {
     const allowed = new Set([
       'id', 'ownerId', 'visibility', 'name', 'slug', 'description',
@@ -690,6 +740,143 @@ test('binaryFiles allows public read and enforces 10 MB cap, scoped storagePath,
       docId: 'file-arch-pdf',
       auth: { uid: 'bob', emailVerified: true },
       existingDoc: validBinaryFile,
+    }),
+    'PERMISSION_DENIED',
+  );
+});
+
+test('workflow policy mandatory flag and workflow optional policy fields are validated', () => {
+  const basePolicy = {
+    id: 'policy-strict',
+    ownerId: 'alice',
+    visibility: 'public',
+    kind: 'workflow',
+    name: 'Strict Policy',
+    filename: 'strict-policy.md',
+    description: 'Mandatory policy rules',
+    content: '# Strict Policy',
+    tags: ['policy'],
+    inputs: [],
+    outputs: [],
+    createdAt: SERVER_TIME,
+    updatedAt: SERVER_TIME,
+  };
+
+  // Optional mandatory field allowed when omitted, true, or false on workflow policies
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'definitions',
+      docId: 'policy-strict',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: basePolicy,
+    }),
+    'ALLOW',
+  );
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'definitions',
+      docId: 'policy-strict',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...basePolicy, mandatory: true },
+    }),
+    'ALLOW',
+  );
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'definitions',
+      docId: 'policy-strict',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...basePolicy, mandatory: false },
+    }),
+    'ALLOW',
+  );
+
+  // Reject mandatory on non-workflow definitions or with non-boolean value
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'definitions',
+      docId: 'policy-strict',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...basePolicy, kind: 'skill', mandatory: true },
+    }),
+    'PERMISSION_DENIED',
+  );
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'definitions',
+      docId: 'policy-strict',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: { ...basePolicy, mandatory: 'yes' },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  const baseWorkflow = {
+    id: 'wf-policy-test',
+    ownerId: 'alice',
+    visibility: 'public',
+    title: 'Policy Test Workflow',
+    slug: 'policy-test-workflow',
+    description: 'Tests optional workflow policy fields',
+    executionNotes: '',
+    targetHarness: 'opencode',
+    globalAgentIds: [],
+    globalSkillIds: [],
+    mcpServerIds: [],
+    workflowTemplateId: 'policy-strict',
+    inlineDefinitions: false,
+    variables: [],
+    stations: [],
+    edges: [],
+    clientUpdatedAt: '2026-12-08T00:00:00.000Z',
+    createdAt: SERVER_TIME,
+    updatedAt: SERVER_TIME,
+  };
+
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflows',
+      docId: 'wf-policy-test',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: {
+        ...baseWorkflow,
+        workflowPolicyIds: ['policy-strict'],
+        networkPolicyJson: JSON.stringify({ enabled: true, destinations: [] }),
+      },
+    }),
+    'ALLOW',
+  );
+
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflows',
+      docId: 'wf-policy-test',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: {
+        ...baseWorkflow,
+        workflowPolicyIds: Array.from({ length: 101 }, (_, i) => `policy-${i}`),
+      },
+    }),
+    'PERMISSION_DENIED',
+  );
+
+  assert.equal(
+    evaluateSharedCatalogRule({
+      operation: 'create',
+      collection: 'workflows',
+      docId: 'wf-policy-test',
+      auth: { uid: 'alice', emailVerified: true },
+      incomingDoc: {
+        ...baseWorkflow,
+        networkPolicyJson: 'x'.repeat(50001),
+      },
     }),
     'PERMISSION_DENIED',
   );
