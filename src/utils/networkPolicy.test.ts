@@ -84,3 +84,130 @@ test('network policy validates exact destinations and operations', () => {
   }
   assert.throws(() => parseNetworkPolicy({ enabled: 'yes', destinations: [] }), /Invalid network policy/);
 });
+
+test('destinations without a port persist and explicitly permit any port', () => {
+  const policy = {
+    enabled: true,
+    destinations: [
+      { host: 'api.internal', protocol: 'https' as const, path: '/jobs', operations: ['GET'] },
+      { host: 'db.internal', protocol: 'tcp' as const, operations: ['CONNECT'] },
+    ],
+  };
+  const storage = memoryStorage();
+  saveSharedNetworkPolicy(storage, policy);
+  assert.deepEqual(loadSharedNetworkPolicy(storage), policy);
+  const state = applySharedNetworkPolicy(createInitialPipelineState(), policy);
+  const entries = buildExportManifest(state);
+  const markdown = entries.find((entry) => entry.path === 'WORKFLOW.md')!.content;
+  assert.match(markdown, /`api\.internal` \(any port\)/);
+  assert.match(markdown, /`db\.internal` \(any port\)/);
+  assert.deepEqual(JSON.parse(entries.find((entry) => entry.path === 'pipeline.json')!.content).workflow.networkPolicy, policy);
+  for (const port of [0, -1, 65536, 1.5, '443', null]) {
+    assert.throws(() => parseNetworkPolicy({
+      enabled: true,
+      destinations: [{ ...policy.destinations[0], port }],
+    }), /port must be between/);
+  }
+});
+
+test('OpenCode export applies allowed GET URLs to permissions and policies without MCP servers', () => {
+  const state = createInitialPipelineState();
+  state.mcpServers = [];
+  state.workflow.mcpServerIds = [];
+  state.workflow.networkPolicy = {
+    enabled: true,
+    destinations: [
+      { host: 'api.internal', port: 443, protocol: 'https', path: '/jobs', operations: ['GET'] },
+      { host: 'local.internal', protocol: 'http', path: '/', operations: ['GET'] },
+      { host: 'example.de', protocol: 'https', path: '/', operations: ['GET'] },
+      { host: 'other.internal', port: 8080, protocol: 'http', path: '/data', operations: ['POST', 'GET'] },
+      { host: 'post.internal', protocol: 'https', path: '/', operations: ['POST'] },
+      { host: 'db.internal', protocol: 'tcp', operations: ['CONNECT'] },
+    ],
+  };
+  const entries = buildExportManifest(state, { harness: 'opencode', includeBothCopilotAndOpenCodeMcp: false });
+  const configEntries = entries.filter((entry) => entry.path === 'opencode.json');
+  assert.equal(configEntries.length, 1);
+  const config = JSON.parse(configEntries[0].content);
+  assert.deepEqual(config.mcp.servers, {});
+  const urls = [
+    'https://api.internal/jobs', 'https://api.internal:443/jobs',
+    'http://local.internal/', 'https://example.de/', 'http://other.internal:8080/data',
+  ];
+  assert.deepEqual(config.permissions, [
+    ...['webfetch', 'websearch', 'browser', 'execute'].map((action) => ({
+      action, resource: '*', effect: 'deny',
+    })),
+    ...urls.map((resource) => ({ action: 'webfetch', resource, effect: 'allow' })),
+  ]);
+  assert.deepEqual(config.policies, [
+    ...['webfetch', 'websearch', 'browser', 'execute'].map((action) => ({
+      action: 'tool.use', resource: `${action}:*`, effect: 'deny',
+    })),
+    ...urls.map((resource) => ({ action: 'tool.use', resource: `webfetch:${resource}`, effect: 'allow' })),
+  ]);
+  assert.doesNotMatch(configEntries[0].content, /post\.internal|db\.internal/);
+  const decision = (rules: { resource: string; effect: string }[], resource: string) =>
+    rules.filter((rule) => {
+      const pattern = rule.resource.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+      return new RegExp(`^${pattern}$`).test(resource);
+    }).at(-1)?.effect;
+  for (const [url, expected] of [
+    ['https://api.internal/jobs', 'allow'],
+    ['https://api.internal:443/jobs', 'allow'],
+    ['https://api.internal/jobs?secret=1', 'deny'],
+    ['https://api.internal/jobs/child', 'deny'],
+    ['https://api.internal.evil/jobs', 'deny'],
+    ['http://local.internal:8080/', 'deny'],
+    ['http://local.internal:80/', 'deny'],
+    ['https://example.de/', 'allow'],
+    ['https://example.de:443/', 'deny'],
+    ['http://other.internal:8080/data', 'allow'],
+  ]) {
+    assert.equal(decision(config.permissions.filter((rule: { action: string }) => rule.action === 'webfetch'), url), expected);
+    assert.equal(decision(config.policies, `webfetch:${url}`), expected);
+  }
+  assert.equal(configEntries[0].sizeBytes, new TextEncoder().encode(configEntries[0].content).length);
+
+  const githubOnly = buildExportManifest(state, { harness: 'github-copilot', includeBothCopilotAndOpenCodeMcp: false });
+  assert.equal(githubOnly.some((entry) => entry.path === 'opencode.json'), false);
+  state.workflow.networkPolicy = { enabled: false, destinations: [] };
+  assert.equal(buildExportManifest(state, { harness: 'opencode' }).some((entry) => entry.path === 'opencode.json'), false);
+  state.workflow.networkPolicy = { enabled: true, destinations: [] };
+  const empty = JSON.parse(buildExportManifest(state, { harness: 'opencode' }).find((entry) => entry.path === 'opencode.json')!.content);
+  assert.equal(empty.permissions.some((rule: { effect: string }) => rule.effect === 'allow'), false);
+  assert.equal(empty.policies.some((rule: { effect: string }) => rule.effect === 'allow'), false);
+});
+
+test('merged OpenCode export applies shared allowed URLs but denies fetch for differing policies', () => {
+  const first = createInitialPipelineState();
+  const second = createInitialPipelineState();
+  first.workflow.networkPolicy = {
+    enabled: true,
+    destinations: [{ host: 'api.internal', port: 8443, protocol: 'https', path: '/jobs', operations: ['GET'] }],
+  };
+  second.workflow.networkPolicy = first.workflow.networkPolicy;
+  const records = [first, second].map((state, index) => ({ id: `wf-${index}`, updatedAt: '', state }));
+  let entries = buildMultiWorkflowExportManifest(records, { harness: 'opencode' }).entries;
+  const configs = entries.filter((entry) => entry.path === 'opencode.json');
+  assert.equal(configs.length, 1);
+  const config = JSON.parse(configs[0].content);
+  assert.ok(Object.keys(config.mcp.servers).length > 0);
+  assert.ok(config.permissions.some((rule: { action: string; effect: string }) =>
+    rule.action === 'webfetch' && rule.effect === 'deny'));
+  assert.ok(config.permissions.some((rule: { resource: string; effect: string }) =>
+    rule.resource === 'https://api.internal:8443/jobs' && rule.effect === 'allow'));
+
+  for (const otherPolicy of [
+    { enabled: false, destinations: [] },
+    { enabled: true, destinations: [{ host: 'other.internal', protocol: 'https' as const, path: '/', operations: ['GET'] }] },
+  ]) {
+    second.workflow.networkPolicy = otherPolicy;
+    entries = buildMultiWorkflowExportManifest(records, { harness: 'opencode' }).entries;
+    const restricted = JSON.parse(entries.find((entry) => entry.path === 'opencode.json')!.content);
+    assert.equal(restricted.permissions.some((rule: { action: string; effect: string }) =>
+      rule.action === 'webfetch' && rule.effect === 'allow'), false);
+    assert.equal(restricted.policies.some((rule: { resource: string; effect: string }) =>
+      rule.resource.startsWith('webfetch:') && rule.effect === 'allow'), false);
+  }
+});

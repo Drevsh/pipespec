@@ -19,6 +19,7 @@ interface AddToCollectionPopoverProps {
   onRequestSignIn?: () => void;
   onClose: () => void;
   align?: 'left' | 'right';
+  placement?: 'above' | 'below';
   title?: string;
   testId?: string;
 }
@@ -34,6 +35,7 @@ export function AddToCollectionPopover({
   onRequestSignIn,
   onClose,
   align = 'right',
+  placement = 'below',
   title,
   testId = 'add-to-collection-popover',
 }: AddToCollectionPopoverProps) {
@@ -133,7 +135,7 @@ export function AddToCollectionPopover({
       data-testid={testId}
       className={`absolute ${
         align === 'left' ? 'left-0' : 'right-0'
-      } mt-1.5 w-64 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl z-40 overflow-hidden`}
+      } ${placement === 'above' ? 'bottom-full mb-1.5' : 'mt-1.5'} w-64 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl z-40 overflow-hidden`}
     >
       <div className="px-3 py-2 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 truncate">

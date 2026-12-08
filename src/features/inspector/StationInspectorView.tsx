@@ -1,12 +1,9 @@
-import { useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   CheckCircle2,
   Copy,
   ExternalLink,
   Eye,
-  Link2,
   Paperclip,
   Trash2,
   X,
@@ -15,19 +12,14 @@ import type {
   BinaryFileAsset,
   CanvasStation,
   MarkdownDefinition,
-  PipelineEdge,
   WorkflowVariable,
 } from '../../types/pipeline';
 import type { StationArtifactContract } from '../../utils/artifactContracts';
 import { formatBinaryFileSize } from '../../utils/binaryFiles';
-import { formatEdgeSummary } from '../../utils/workflowGenerator';
 import { getTagColors } from '../../utils/tagColors';
 
 interface StationInspectorViewProps {
   station: CanvasStation;
-  stations: CanvasStation[];
-  edges: PipelineEdge[];
-  stationMap: Map<string, CanvasStation>;
   defMap: Map<string, MarkdownDefinition>;
   binaryFileMap?: Map<string, BinaryFileAsset>;
   harnessLabel: string;
@@ -39,9 +31,6 @@ interface StationInspectorViewProps {
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onDuplicateStation?: (stationId: string) => void;
   onDeleteStation: (stationId: string) => void;
-  onConnectStations: (sourceId: string, targetId: string) => void;
-  onSelectEdge: (edgeId: string | null) => void;
-  onDeleteEdge: (edgeId: string) => void;
   onEditDefinition: (
     def: MarkdownDefinition,
     options?: { initialMarkdownView?: 'source' | 'preview'; previewOnly?: boolean },
@@ -50,9 +39,6 @@ interface StationInspectorViewProps {
 
 export function StationInspectorView({
   station,
-  stations,
-  edges,
-  stationMap,
   defMap,
   binaryFileMap = new Map<string, BinaryFileAsset>(),
   harnessLabel,
@@ -64,13 +50,8 @@ export function StationInspectorView({
   onEditBinaryFile,
   onDuplicateStation,
   onDeleteStation,
-  onConnectStations,
-  onSelectEdge,
-  onDeleteEdge,
   onEditDefinition,
 }: StationInspectorViewProps) {
-  const [connectTargetId, setConnectTargetId] = useState('');
-
   const sourceDef = defMap.get(station.definitionId);
   const stationBinaryFileIds = station.binaryFileIds || [];
 
@@ -504,87 +485,6 @@ export function StationInspectorView({
                 </button>
               );
             })}
-          </div>
-        )}
-      </div>
-
-      {/* Outgoing Connections */}
-      <div className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2.5">
-        <h4 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100">
-          Outgoing Connections
-        </h4>
-        {edges
-          .filter((e) => e.sourceId === station.id)
-          .map((edge) => {
-            const target = stationMap.get(edge.targetId);
-            const summary = formatEdgeSummary(edge);
-            return (
-              <div
-                key={edge.id}
-                className="flex items-center justify-between gap-2 px-2.5 py-2 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-md text-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelectEdge(edge.id)}
-                  className="inline-flex items-center gap-1.5 min-w-0 text-left hover:text-blue-700 dark:hover:text-blue-400 transition-colors"
-                >
-                  <ArrowRight className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0" aria-hidden="true" />
-                  <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                    {target?.label || edge.targetId}
-                  </span>
-                  {summary && (
-                    <span className="font-mono text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
-                      ({summary})
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onDeleteEdge(edge.id)}
-                  aria-label={`Delete connection to ${target?.label || edge.targetId}`}
-                  className="text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-              </div>
-            );
-          })}
-
-        {stations.length > 1 && (
-          <div className="flex items-center gap-2 pt-1">
-            <select
-              aria-label="Connect to downstream station"
-              value={connectTargetId}
-              onChange={(e) => setConnectTargetId(e.target.value)}
-              className="flex-1 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
-            >
-              <option value="">Connect to station...</option>
-              {stations
-                .filter(
-                  (s) =>
-                    s.id !== station.id &&
-                    !edges.some((e) => e.sourceId === station.id && e.targetId === s.id),
-                )
-                .map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-            </select>
-            <button
-              type="button"
-              disabled={!connectTargetId}
-              onClick={() => {
-                if (connectTargetId) {
-                  onConnectStations(station.id, connectTargetId);
-                  setConnectTargetId('');
-                }
-              }}
-              className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 rounded-md transition-colors whitespace-nowrap"
-            >
-              <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
-              Connect
-            </button>
           </div>
         )}
       </div>

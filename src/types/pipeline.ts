@@ -65,7 +65,7 @@ export type NetworkProtocol = 'http' | 'https' | 'tcp' | 'udp';
 
 export interface NetworkDestination {
   host: string;
-  port: number;
+  port?: number;
   protocol: NetworkProtocol;
   operations: string[];
   path?: string;

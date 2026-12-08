@@ -1,10 +1,9 @@
 import {
   Download,
-  FileCode2,
   FolderKanban,
   LayoutTemplate,
   Moon,
-  Shield,
+  Settings,
   Sun,
   Upload,
   Workflow,
@@ -36,10 +35,9 @@ const NAV_ITEMS: {
   Icon: typeof Workflow;
 }[] = [
   { id: 'editor', label: 'Editor', mobileLabel: 'Editor', Icon: Workflow },
-  { id: 'markdown', label: 'Workflow.md', mobileLabel: 'Workflow.md', Icon: FileCode2 },
   { id: 'library', label: 'Library', mobileLabel: 'Library', Icon: FolderKanban },
   { id: 'workflows', label: 'Workflows', mobileLabel: 'Workflows', Icon: LayoutTemplate },
-  { id: 'security', label: 'Security', mobileLabel: 'Security', Icon: Shield },
+  { id: 'security', label: 'Settings', mobileLabel: 'Settings', Icon: Settings },
 ];
 
 export function TopBar({
@@ -69,7 +67,7 @@ export function TopBar({
       {/* Zone 2: Clean single-line navigation links (tablet & desktop) */}
       <nav aria-label="Workspace views" className="hidden md:flex items-center gap-3 lg:gap-6 h-full">
         {NAV_ITEMS.map((item) => {
-          const isActive = activeView === item.id;
+          const isActive = activeView === item.id || (activeView === 'markdown' && item.id === 'workflows');
           return (
             <button
               key={item.id}
@@ -154,10 +152,10 @@ export function MobileBottomNav({ activeView, onSelectView }: MobileBottomNavPro
   return (
     <nav
       aria-label="Mobile workspace navigation"
-      className="md:hidden shrink-0 h-14 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-5 items-center px-1"
+      className="md:hidden shrink-0 h-14 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-4 items-center px-1"
     >
       {NAV_ITEMS.map(({ id, mobileLabel, Icon }) => {
-        const isActive = activeView === id;
+        const isActive = activeView === id || (activeView === 'markdown' && id === 'workflows');
         return (
           <button
             key={id}

@@ -4,6 +4,8 @@ import {
   deleteField,
   doc,
   getDocs,
+  getDocsFromServer,
+  documentId,
   limit,
   query,
   serverTimestamp,
@@ -14,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { STARTER_DEFINITIONS } from '../data/starterLibrary';
 import { db, handleFirestoreError, OperationType } from '../firebase';
+import { partitionCatalogSkills } from '../features/skillCatalog/skillCatalog';
 import type {
   BinaryFileAsset,
   MarkdownDefinition,
@@ -245,6 +248,28 @@ export async function saveDefinitionsBatchToCatalog(
   }
 
   return savedIds;
+}
+
+export async function saveCatalogSkillsToFirestore(
+  uid: string,
+  definitions: MarkdownDefinition[],
+): Promise<{ saved: MarkdownDefinition[]; skipped: string[] }> {
+  const existing = new Map<string, { ownerId: unknown; kind: unknown }>();
+  for (let offset = 0; offset < definitions.length; offset += 30) {
+    const ids = definitions.slice(offset, offset + 30).map((definition) => definition.id);
+    const snapshot = await getDocsFromServer(query(
+      collection(db, 'definitions'),
+      where('visibility', '==', 'public'),
+      where(documentId(), 'in', ids),
+    ));
+    for (const entry of snapshot.docs) {
+      const data = entry.data();
+      existing.set(entry.id, { ownerId: data.ownerId, kind: data.kind });
+    }
+  }
+  const { saved, skipped, existingIds } = partitionCatalogSkills(definitions, existing, uid);
+  await saveDefinitionsBatchToCatalog(uid, saved, existingIds);
+  return { saved, skipped };
 }
 
 export async function deleteDefinitionFromCatalog(defId: string): Promise<void> {

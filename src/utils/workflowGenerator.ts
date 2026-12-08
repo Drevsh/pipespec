@@ -27,7 +27,7 @@ import {
   summarizeMcpServerTarget,
 } from './mcpConfig';
 import { substituteVariables } from './workflowVariables';
-import { networkPolicyMarkdown } from './networkPolicy';
+import { networkPolicyMarkdown, parseNetworkPolicy } from './networkPolicy';
 import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds, workflowPolicyExportContent } from './workflowPolicies';
 
 export interface TopologyResult {
@@ -804,6 +804,7 @@ export function buildExportManifest(
     : collectAssignedMcpServers(state);
   const mcpConfigFiles = buildMcpExportFiles(mcpServersToExport, harness, {
     includeBothCopilotAndOpenCode: includeBothCopilotAndOpenCodeMcp,
+    openCodeNetworkPolicy: parseNetworkPolicy(state.workflow.networkPolicy),
   });
   for (const mcpFile of mcpConfigFiles) {
     if (!usedPaths.has(mcpFile.path)) {

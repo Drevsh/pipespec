@@ -2,8 +2,28 @@ import type { NetworkDestination, PipelineState, WorkflowNetworkPolicy } from '.
 
 export const MAX_NETWORK_DESTINATIONS = 50;
 export const HTTP_OPERATIONS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
+export const OPENCODE_AIR_GAP_DENIED_ACTIONS = ['webfetch', 'websearch', 'browser', 'execute'] as const;
 
 export class NetworkPolicyError extends Error {}
+
+export function openCodeAllowedFetchUrls(policy: WorkflowNetworkPolicy): string[] {
+  const urls = new Set<string>();
+  for (const destination of policy.destinations) {
+    if (
+      (destination.protocol !== 'http' && destination.protocol !== 'https') ||
+      !destination.operations.includes('GET')
+    ) continue;
+    const defaultPort = destination.protocol === 'https' ? 443 : 80;
+    const origin = `${destination.protocol}://${destination.host}`;
+    if (destination.port === undefined || destination.port === defaultPort) {
+      urls.add(`${origin}${destination.path}`);
+    }
+    if (destination.port !== undefined) {
+      urls.add(`${origin}:${destination.port}${destination.path}`);
+    }
+  }
+  return [...urls];
+}
 
 const SHARED_NETWORK_POLICY_KEY = 'pipespec_shared_network_policy_v1';
 
@@ -73,7 +93,7 @@ export function parseNetworkPolicy(value: unknown): WorkflowNetworkPolicy | unde
     if (typeof host !== 'string' || !isHost(host)) {
       throw new NetworkPolicyError(`${prefix}: use an exact lowercase hostname or IPv4 address.`);
     }
-    if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
+    if (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535)) {
       throw new NetworkPolicyError(`${prefix}: port must be between 1 and 65535.`);
     }
     if (protocol !== 'http' && protocol !== 'https' && protocol !== 'tcp' && protocol !== 'udp') {
@@ -99,7 +119,7 @@ export function parseNetworkPolicy(value: unknown): WorkflowNetworkPolicy | unde
     }
     return {
       host,
-      port,
+      ...(port !== undefined ? { port } : {}),
       protocol,
       operations,
       ...(typeof path === 'string' ? { path } : {}),
@@ -114,9 +134,9 @@ export function networkPolicyMarkdown(value: unknown): string[] {
   const lines = [
     '## Air-gapped network policy',
     '',
-    'Do not use a browser, web search, or browsing tools. Do not make network calls unless explicitly listed below. This applies to all tools, commands, MCP servers, agents, and subprocesses.',
-    'Only the exact protocol, host, port, path, and operations listed are permitted. Do not follow redirects to unlisted destinations or use proxies, tunnels, or alternative routes to bypass this policy.',
-    'HTTP query parameters are not permitted. TCP CONNECT and UDP SEND entries permit only connections or datagrams to the listed server and port.',
+    'Do not use a browser, web search, or browser tools. Do not make network calls unless explicitly listed below. This applies to all tools, commands, MCP servers, agents, and subprocesses.',
+    'Only the listed protocol, host, path, and operations are permitted. A listed port must match exactly; an unspecified port permits any port. Do not follow redirects to unlisted destinations or use proxies, tunnels, or alternative routes to bypass this policy.',
+    'HTTP query parameters are not permitted. TCP CONNECT and UDP SEND entries permit only connections or datagrams to the listed server and, when specified, port.',
     'If a required call is not listed, stop and request an authorized policy change. Never assume that a destination is permitted.',
     '',
     'This policy is advisory; the execution environment must independently enforce network restrictions.',
@@ -128,7 +148,10 @@ export function networkPolicyMarkdown(value: unknown): string[] {
     lines.push('Allowed calls:', '');
     for (const destination of policy.destinations) {
       const path = destination.path === undefined ? '' : `, path \`${destination.path}\``;
-      lines.push(`- ${destination.protocol.toUpperCase()} to \`${destination.host}:${destination.port}\`${path}; operations: ${destination.operations.join(', ')}.`);
+      const target = destination.port === undefined
+        ? `\`${destination.host}\` (any port)`
+        : `\`${destination.host}:${destination.port}\``;
+      lines.push(`- ${destination.protocol.toUpperCase()} to ${target}${path}; operations: ${destination.operations.join(', ')}.`);
     }
     lines.push('');
   }

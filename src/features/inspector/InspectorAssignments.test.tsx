@@ -6,7 +6,7 @@ import { InspectorPanel } from '../../components/InspectorPanel';
 import { createInitialPipelineState } from '../../data/starterLibrary';
 import type { PipelineState } from '../../types/pipeline';
 
-function renderInspector(state: PipelineState, selectedStationId: string | null) {
+function renderInspector(state: PipelineState, selectedStationId: string | null, selectedEdgeId: string | null = null) {
   return renderToStaticMarkup(
     <InspectorPanel
       workflow={state.workflow}
@@ -14,7 +14,7 @@ function renderInspector(state: PipelineState, selectedStationId: string | null)
       edges={state.edges}
       definitions={state.definitions}
       selectedStationId={selectedStationId}
-      selectedEdgeId={null}
+      selectedEdgeId={selectedEdgeId}
       generatedMarkdown=""
       resolveVariables={false}
       onToggleResolveVariables={() => {}}
@@ -25,14 +25,21 @@ function renderInspector(state: PipelineState, selectedStationId: string | null)
       onRemoveFromStation={() => {}}
       onRemoveGlobal={() => {}}
       onDeleteStation={() => {}}
-      onConnectStations={() => {}}
-      onSelectEdge={() => {}}
       onUpdateEdge={() => {}}
       onDeleteEdge={() => {}}
       onEditDefinition={() => {}}
     />,
   );
 }
+
+test('station inspector omits outgoing connections while selected edges remain editable', () => {
+  const state = createInitialPipelineState();
+  const stationHtml = renderInspector(state, state.stations[0].id);
+  assert.doesNotMatch(stationHtml, /Outgoing Connections|Connect to downstream station/);
+  const edgeHtml = renderInspector(state, null, state.edges[0].id);
+  assert.match(edgeHtml, /Connection Transition/);
+  assert.match(edgeHtml, /Edge transition condition/);
+});
 
 test('station inspector shows clickable summary cards with descriptions instead of checkboxes', () => {
   const state = createInitialPipelineState();
@@ -61,6 +68,7 @@ test('workflow inspector shows inspectable global summary cards even when a defi
   state.workflow.globalSkillIds = ['skill-tdd-verification', 'missing-skill'];
   const html = renderInspector(state, null);
 
+  assert.match(html, /role="tab"[^>]*>WORKFLOW\.md<\/button>/);
   assert.match(html, /Pipeline Orchestrator/);
   assert.match(html, /Unit Test Verification/);
   assert.match(html, /data-testid="inspect-global-agent-agent-orchestrator"/);

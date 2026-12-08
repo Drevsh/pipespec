@@ -7,6 +7,7 @@ import { MobileBottomNav, TopBar } from './components/TopBar';
 import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
 import { WorkflowsView } from './components/WorkflowsView';
 import { NetworkPolicySettings } from './features/security/NetworkPolicySettings';
+import { SkillCatalogSettings } from './features/skillCatalog/SkillCatalogSettings';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { useWorkspace, WorkspaceProvider } from './state/WorkspaceContext';
 import {
@@ -31,6 +32,7 @@ function AppShell() {
     openModal,
     showNotice,
     handleUploadFiles,
+    handleImportCatalogSkills,
     handleDropBinaryFiles,
     handleDeleteDefinition,
     handleDeleteMcpServer,
@@ -42,7 +44,6 @@ function AppShell() {
     handleRenameWorkflow,
     handleDuplicateWorkflow,
     handleDeleteWorkflow,
-    handleLoadPreset,
     cloudSyncStatus,
     cloudError,
     lastSyncedAt,
@@ -65,7 +66,8 @@ function AppShell() {
     handleDeleteWorkflowCollection,
     handleReloadCatalog,
   } = useWorkspace();
-  const { signInWithGoogle } = useAuth();
+  const { user, signInWithGoogle } = useAuth();
+  const [settingsTab, setSettingsTab] = useState<'security' | 'skills'>('security');
 
   const [pendingCollectionParam, setPendingCollectionParam] = useState<string | null>(() =>
     readCollectionQueryParam(window.location.search),
@@ -109,8 +111,18 @@ function AppShell() {
       {ui.activeView === 'security' && (
         <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
-            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">Security</h1>
-            <NetworkPolicySettings policy={sharedNetworkPolicy} onChange={updateSharedNetworkPolicy} />
+            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">Settings</h1>
+            <nav className="flex gap-2 border-b border-slate-200 dark:border-slate-700" aria-label="Settings sections">
+              <button type="button" aria-pressed={settingsTab === 'security'}
+                onClick={() => setSettingsTab('security')}
+                className={`px-3 py-2 text-sm font-medium border-b-2 ${settingsTab === 'security' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent'}`}>Security</button>
+              <button type="button" aria-pressed={settingsTab === 'skills'}
+                onClick={() => setSettingsTab('skills')}
+                className={`px-3 py-2 text-sm font-medium border-b-2 ${settingsTab === 'skills' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent'}`}>Skills catalog</button>
+            </nav>
+            {settingsTab === 'security'
+              ? <NetworkPolicySettings policy={sharedNetworkPolicy} onChange={updateSharedNetworkPolicy} />
+              : <SkillCatalogSettings userId={user?.uid ?? null} canContribute={canContribute} onImport={handleImportCatalogSkills} />}
           </div>
         </main>
       )}
@@ -214,7 +226,6 @@ function AppShell() {
           onRenameWorkflow={handleRenameWorkflow}
           onDuplicateWorkflow={handleDuplicateWorkflow}
           onDeleteWorkflow={handleDeleteWorkflow}
-          onLoadPreset={handleLoadPreset}
           onOpenNewWorkflow={(opts) =>
             openModal({
               type: 'new-workflow',

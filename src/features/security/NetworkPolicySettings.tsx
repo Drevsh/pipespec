@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { AlertTriangle, Info, Plus, Server, Shield, Trash2 } from 'lucide-react';
 import type { NetworkProtocol, WorkflowNetworkPolicy } from '../../types/pipeline';
-import { HTTP_OPERATIONS, MAX_NETWORK_DESTINATIONS, parseNetworkPolicy } from '../../utils/networkPolicy';
+import { HTTP_OPERATIONS, MAX_NETWORK_DESTINATIONS, OPENCODE_AIR_GAP_DENIED_ACTIONS, openCodeAllowedFetchUrls, parseNetworkPolicy } from '../../utils/networkPolicy';
 
 interface NetworkPolicySettingsProps {
   policy: WorkflowNetworkPolicy;
@@ -16,6 +16,7 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
   const [operations, setOperations] = useState<string[]>(['GET']);
   const [error, setError] = useState<string | null>(null);
   const current = policy;
+  const allowedFetchUrls = openCodeAllowedFetchUrls(current);
   const isHttp = protocol === 'http' || protocol === 'https';
   const inputClass = 'w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400';
 
@@ -27,7 +28,7 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
           ...current.destinations,
           {
             host: host.trim().toLowerCase(),
-            port: Number(port),
+            ...(port.trim() ? { port: Number(port) } : {}),
             protocol,
             operations,
             ...(isHttp ? { path } : {}),
@@ -72,6 +73,38 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
         </p>
       </div>
 
+      <details className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-3">
+        <summary className="cursor-pointer font-display text-sm font-semibold text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded">
+          OpenCode permissions
+        </summary>
+        <div className="mt-3 space-y-3">
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            OpenCode V2 exports deny these tools by default, including Code Mode because it can make HTTP requests.
+            Web fetch is allowed for the exact URLs below when GET is listed.
+          </p>
+          <ul className="flex flex-wrap gap-2">
+            {OPENCODE_AIR_GAP_DENIED_ACTIONS.map((action) => (
+              <li key={action} className="px-2 py-1 text-xs font-mono rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                {action}: {action === 'webfetch' ? 'deny by default' : 'deny'}
+              </li>
+            ))}
+          </ul>
+          {allowedFetchUrls.length > 0 && (
+            <ul className="space-y-1">
+              {allowedFetchUrls.map((url) => (
+                <li key={url} className="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">webfetch: allow {url}</li>
+              ))}
+            </ul>
+          )}
+          <p className="text-xs text-slate-600 dark:text-slate-400">
+            Without a specified port, OpenCode allows only URLs that omit the port.
+            Other methods, TCP and UDP are not represented in web fetch permissions.
+            Shell commands, MCP servers, redirects, and other processes are not restricted by these rules.
+            Enforce the destination allowlist independently in the execution environment.
+          </p>
+        </div>
+      </details>
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
         <section aria-labelledby="allowed-destinations-heading" className="min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
           <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800">
@@ -94,7 +127,7 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
                   <div className="min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono text-[11px] font-semibold text-blue-700 dark:text-blue-400">{destination.protocol.toUpperCase()}</span>
-                      <span className="font-mono text-xs font-medium text-slate-900 dark:text-slate-100 break-all">{destination.host}:{destination.port}</span>
+                      <span className="font-mono text-xs font-medium text-slate-900 dark:text-slate-100 break-all">{destination.host}{destination.port === undefined ? ' (any port)' : `:${destination.port}`}</span>
                     </div>
                     {destination.path !== undefined && (
                       <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 break-all">{destination.path}</div>
@@ -107,7 +140,7 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
                       ...current,
                       destinations: current.destinations.filter((_, itemIndex) => itemIndex !== index),
                     })}
-                    aria-label={`Remove destination ${destination.host}:${destination.port}`}
+                    aria-label={`Remove destination ${destination.host}${destination.port === undefined ? ' (any port)' : `:${destination.port}`}`}
                     className="inline-flex items-center gap-1 shrink-0 px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -125,7 +158,7 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
               Add allowed destination
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Specify an exact host, port and permitted calls.
+              Specify an exact host and permitted calls. Leaving the port blank permits any port.
             </p>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -134,8 +167,8 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
               <input aria-label="Network destination host" className={inputClass} value={host} onChange={(event) => setHost(event.target.value)} placeholder="api.internal" />
             </label>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
-              <span>Port</span>
-              <input aria-label="Network destination port" className={inputClass} value={port} onChange={(event) => setPort(event.target.value)} type="number" min="1" max="65535" />
+              <span>Port (optional)</span>
+              <input aria-label="Network destination port" className={inputClass} value={port} onChange={(event) => setPort(event.target.value)} type="number" min="1" max="65535" placeholder="Any port" />
             </label>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
               <span>Protocol</span>

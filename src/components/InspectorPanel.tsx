@@ -43,8 +43,6 @@ interface InspectorPanelProps {
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onDuplicateStation?: (stationId: string) => void;
   onDeleteStation: (stationId: string) => void;
-  onConnectStations: (sourceId: string, targetId: string) => void;
-  onSelectEdge: (edgeId: string | null) => void;
   onUpdateEdge: (edgeId: string, patch: Partial<PipelineEdge>) => void;
   onDeleteEdge: (edgeId: string) => void;
   onEditDefinition: (
@@ -136,8 +134,6 @@ export function InspectorPanel({
   onEditBinaryFile,
   onDuplicateStation,
   onDeleteStation,
-  onConnectStations,
-  onSelectEdge,
   onUpdateEdge,
   onDeleteEdge,
   onEditDefinition,
@@ -263,9 +259,6 @@ export function InspectorPanel({
       ) : selectedStation ? (
         <StationInspectorView
           station={selectedStation}
-          stations={stations}
-          edges={edges}
-          stationMap={stationMap}
           defMap={defMap}
           binaryFileMap={binaryFileMap}
           harnessLabel={harnessLabel}
@@ -277,9 +270,6 @@ export function InspectorPanel({
           onEditBinaryFile={onEditBinaryFile}
           onDuplicateStation={onDuplicateStation}
           onDeleteStation={onDeleteStation}
-          onConnectStations={onConnectStations}
-          onSelectEdge={onSelectEdge}
-          onDeleteEdge={onDeleteEdge}
           onEditDefinition={onEditDefinition}
         />
       ) : selectedEdge ? (

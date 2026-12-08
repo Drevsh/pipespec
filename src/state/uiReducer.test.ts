@@ -2,6 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInitialEditorUiState, editorUiReducer } from './uiReducer';
 
+test('opening the full markdown preview closes the mobile inspector drawer', () => {
+  const initial = createInitialEditorUiState({
+    initialStationId: null,
+    initialPanelLayout: { left: true, right: true },
+  });
+  const withDrawer = editorUiReducer(initial, { type: 'SET_DRAWER', drawer: 'inspector' });
+  const preview = editorUiReducer(withDrawer, { type: 'SET_VIEW', view: 'markdown' });
+  assert.equal(preview.activeView, 'markdown');
+  assert.equal(preview.activeDrawer, null);
+});
+
 test('editorUiReducer enforces single active modal and clears drawers/popovers on open', () => {
   let state = createInitialEditorUiState({
     initialStationId: 'st-1',

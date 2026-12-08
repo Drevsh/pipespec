@@ -412,6 +412,20 @@
         "updatedAt"
       ]
     },
+    "SkillCatalog": {
+      "title": "SkillCatalog",
+      "description": "A public HTTP skill catalog base URL contributed by a verified user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visibility": { "type": "string", "enum": ["public"] },
+        "url": { "type": "string", "maxLength": 2048, "description": "HTTP(S) base URL without credentials, query, or fragment." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "visibility", "url", "createdAt", "updatedAt"]
+    },
     "WorkflowCollection": {
       "title": "WorkflowCollection",
       "description": "A publicly readable named collection of shared workflows that teammates can download together via the merged workflow bundle.",
@@ -505,6 +519,10 @@
     }
   },
   "firestore": {
+    "/skillCatalogs/{catalogId}": {
+      "schema": { "$ref": "#/entities/SkillCatalog" },
+      "description": "Public HTTP skill catalog URLs created and removed by verified contributors."
+    },
     "/definitions/{definitionId}": {
       "schema": { "$ref": "#/entities/MarkdownDefinition" },
       "description": "Shared public library of stations, AI agents, skills, and workflow policies readable by anyone and writable only by verified signed-in contributors."

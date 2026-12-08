@@ -264,9 +264,6 @@ export function EditorWorkspace() {
       handleOpenUploadBinaryFile(undefined, { assignToWorkflow: true }),
     onEditBinaryFile: (file: BinaryFileAsset) =>
       openModal({ type: 'binary-file', file }),
-    onConnectStations: handleConnectStations,
-    onSelectEdge: (edgeId: string | null) =>
-      dispatchUi({ type: 'SELECT_EDGE', edgeId }),
     onUpdateEdge: handleUpdateEdge,
     onEditDefinition: (
       definition: MarkdownDefinition,

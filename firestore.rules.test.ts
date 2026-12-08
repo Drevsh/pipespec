@@ -27,7 +27,7 @@ function isBoundedStringList(arr: unknown, maxLen: number): boolean {
 
 function evaluateSharedCatalogRule(params: {
   operation: 'get' | 'list' | 'create' | 'update' | 'delete';
-  collection: 'definitions' | 'mcpServers' | 'workflows' | 'binaryFiles' | 'workflowCollections';
+  collection: 'definitions' | 'mcpServers' | 'workflows' | 'binaryFiles' | 'workflowCollections' | 'skillCatalogs';
   docId?: string;
   auth: SimulatedAuth | null;
   existingDoc?: Record<string, unknown>;
@@ -46,6 +46,8 @@ function evaluateSharedCatalogRule(params: {
 
   // All writes require verified authenticated user and valid docId
   if (!auth || !auth.emailVerified || !isValidId(docId)) return 'PERMISSION_DENIED';
+
+  if (collection === 'skillCatalogs' && operation === 'update') return 'PERMISSION_DENIED';
 
   if (operation === 'delete') {
     return existingDoc?.ownerId === auth.uid ? 'ALLOW' : 'PERMISSION_DENIED';
@@ -84,6 +86,15 @@ function evaluateSharedCatalogRule(params: {
     if (!isBoundedStringList(incomingDoc.tags, 30)) return 'PERMISSION_DENIED';
     if (!isBoundedStringList(incomingDoc.inputs, 50)) return 'PERMISSION_DENIED';
     if (!isBoundedStringList(incomingDoc.outputs, 50)) return 'PERMISSION_DENIED';
+  }
+
+  if (collection === 'skillCatalogs') {
+    const allowed = new Set(['id', 'ownerId', 'visibility', 'url', 'createdAt', 'updatedAt']);
+    const keys = Object.keys(incomingDoc);
+    if (keys.length !== allowed.size || keys.some((key) => !allowed.has(key))) return 'PERMISSION_DENIED';
+    if (incomingDoc.id !== docId || !isValidId(incomingDoc.ownerId)) return 'PERMISSION_DENIED';
+    if (typeof incomingDoc.url !== 'string' || incomingDoc.url.length > 2048 ||
+      !/^https?:\/\/[^/?#@]+(\/[^?#]*)?\/$/.test(incomingDoc.url)) return 'PERMISSION_DENIED';
   }
 
   if (collection === 'mcpServers') {
@@ -271,6 +282,24 @@ test('firestore.rules secures all shared public-read / verified-write blueprint 
       `Expected firestore.rules to contain match ${path}`,
     );
   }
+});
+
+test('skill catalog URLs are public, validated, and removable only by their verified owner', () => {
+  const catalog = {
+    id: 'catalog-1', ownerId: 'alice', visibility: 'public', url: 'https://example.com/skills/',
+    createdAt: SERVER_TIME, updatedAt: SERVER_TIME,
+  };
+  const request = { collection: 'skillCatalogs' as const, docId: catalog.id, existingDoc: catalog };
+  const alice = { uid: 'alice', emailVerified: true };
+  assert.equal(evaluateSharedCatalogRule({ ...request, operation: 'get', auth: null }), 'ALLOW');
+  assert.equal(evaluateSharedCatalogRule({ ...request, operation: 'create', auth: alice, incomingDoc: catalog }), 'ALLOW');
+  assert.equal(evaluateSharedCatalogRule({ ...request, operation: 'create', auth: null, incomingDoc: catalog }), 'PERMISSION_DENIED');
+  for (const url of ['https://user:password@example.com/', 'https://example.com/?token=x', 'file:///tmp/']) {
+    assert.equal(evaluateSharedCatalogRule({ ...request, operation: 'create', auth: alice, incomingDoc: { ...catalog, url } }), 'PERMISSION_DENIED');
+  }
+  assert.equal(evaluateSharedCatalogRule({ ...request, operation: 'update', auth: alice, incomingDoc: catalog }), 'PERMISSION_DENIED');
+  assert.equal(evaluateSharedCatalogRule({ ...request, operation: 'delete', auth: { uid: 'bob', emailVerified: true } }), 'PERMISSION_DENIED');
+  assert.equal(evaluateSharedCatalogRule({ ...request, operation: 'delete', auth: alice }), 'ALLOW');
 });
 
 test('public reads succeed for public docs and all Dirty Dozen adversarial payloads return PERMISSION_DENIED', () => {

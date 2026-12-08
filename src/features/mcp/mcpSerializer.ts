@@ -2,6 +2,7 @@ import type {
   ExportFileEntry,
   ExportHarnessPreset,
   McpServerConfig,
+  WorkflowNetworkPolicy,
 } from '../../types/pipeline';
 import {
   collectAllStrings,
@@ -13,6 +14,7 @@ import {
   translateValueForClaude,
 } from './mcpHelpers';
 import { evaluateMcpServer, normalizeMcpServer, type McpConfigTarget } from './mcpValidation';
+import { OPENCODE_AIR_GAP_DENIED_ACTIONS, openCodeAllowedFetchUrls, parseNetworkPolicy } from '../../utils/networkPolicy';
 
 function isSensitiveInputId(id: string): boolean {
   return /token|key|secret|pass|pwd|auth|bearer|cred|url|dsn|conn/i.test(id);
@@ -65,7 +67,12 @@ function uniqueServerKey(rawKey: string, used: Set<string>): string {
  * Generates an OpenCode local configuration (`opencode.json`) with `mcp.servers`.
  * Inserts each server's configured `opencodeJson` object verbatim.
  */
-export function generateOpenCodeMcpJson(servers: McpServerConfig[]): string {
+export function generateOpenCodeMcpJson(
+  servers: McpServerConfig[],
+  networkPolicy?: WorkflowNetworkPolicy,
+): string {
+  const policy = parseNetworkPolicy(networkPolicy);
+  const allowedFetchUrls = policy?.enabled ? openCodeAllowedFetchUrls(policy) : [];
   const usedKeys = new Set<string>();
   const mcpServers: Record<string, Record<string, unknown>> = {};
 
@@ -80,6 +87,22 @@ export function generateOpenCodeMcpJson(servers: McpServerConfig[]): string {
   return `${JSON.stringify(
     {
       $schema: 'https://opencode.ai/config.json',
+      ...(policy?.enabled ? {
+        permissions: [
+          ...OPENCODE_AIR_GAP_DENIED_ACTIONS.map((action) => ({
+            action, resource: '*', effect: 'deny',
+          })),
+          ...allowedFetchUrls.map((resource) => ({ action: 'webfetch', resource, effect: 'allow' })),
+        ],
+        policies: [
+          ...OPENCODE_AIR_GAP_DENIED_ACTIONS.map((action) => ({
+            action: 'tool.use', resource: `${action}:*`, effect: 'deny',
+          })),
+          ...allowedFetchUrls.map((resource) => ({
+            action: 'tool.use', resource: `webfetch:${resource}`, effect: 'allow',
+          })),
+        ],
+      } : {}),
       mcp: {
         servers: mcpServers,
       },
@@ -145,6 +168,7 @@ export interface BuildMcpExportOptions {
    * (`.vscode/mcp.json`) local MCP configuration files when compatible servers exist.
    */
   includeBothCopilotAndOpenCode?: boolean;
+  openCodeNetworkPolicy?: WorkflowNetworkPolicy;
 }
 
 export function getMcpConfigPathsForHarness(
@@ -175,7 +199,8 @@ export function buildMcpExportFiles(
   harness: ExportHarnessPreset,
   options: BuildMcpExportOptions = {},
 ): ExportFileEntry[] {
-  if (servers.length === 0) return [];
+  const networkPolicy = parseNetworkPolicy(options.openCodeNetworkPolicy);
+  if (servers.length === 0 && !networkPolicy?.enabled) return [];
   const normalized = servers.map(normalizeMcpServer);
   const openCodeCount = normalized.filter((s) => evaluateMcpServer(s).supportsOpenCode).length;
   const githubCount = normalized.filter((s) => evaluateMcpServer(s).supportsGithub).length;
@@ -186,8 +211,8 @@ export function buildMcpExportFiles(
 
   for (const path of targetPaths) {
     if (path === 'opencode.json') {
-      if (openCodeCount === 0) continue;
-      const content = generateOpenCodeMcpJson(normalized);
+      if (openCodeCount === 0 && !networkPolicy?.enabled) continue;
+      const content = generateOpenCodeMcpJson(normalized, networkPolicy);
       files.push({
         path: 'opencode.json',
         content,

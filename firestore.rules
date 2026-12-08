@@ -144,6 +144,17 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidSkillCatalog(data, catalogId) {
+      return data.keys().hasAll(['id', 'ownerId', 'visibility', 'url', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'visibility', 'url', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id == catalogId &&
+        isValidId(data.ownerId) && data.ownerId == request.auth.uid &&
+        data.visibility == 'public' &&
+        data.url is string && data.url.size() <= 2048 &&
+        data.url.matches('^https?://[^/?#@]+(/[^?#]*)?/$') &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
+    }
+
     function isValidWorkflow(data, workflowId) {
       return data.keys().hasAll([
           'id',
@@ -328,6 +339,17 @@ service cloud.firestore {
     // =========================================================================
     // Public-Read / Verified-Contributor-Write Shared Catalog Collections
     // =========================================================================
+
+    match /skillCatalogs/{catalogId} {
+      allow get: if isValidId(catalogId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isVerifiedUser() && isValidId(catalogId) &&
+        isValidSkillCatalog(incoming(), catalogId) &&
+        incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(catalogId) &&
+        existing().ownerId == request.auth.uid;
+    }
 
     match /definitions/{definitionId} {
       allow get: if isValidId(definitionId) && existing().visibility == 'public';

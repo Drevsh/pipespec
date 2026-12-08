@@ -26,6 +26,7 @@ export function AppModals() {
     openModal,
     closeModal,
     handleCreateNewWorkflow,
+    handleLoadPreset,
     handleCommitStationUploads,
     handleSaveDefinition,
     handleDeleteDefinition,
@@ -88,6 +89,7 @@ export function AppModals() {
           initialPresetId={modal.initialPresetId}
           initialSourceWorkflowId={modal.initialSourceWorkflowId}
           onCreate={handleCreateNewWorkflow}
+          onLoadPreset={handleLoadPreset}
           onClose={closeModal}
         />
       )}

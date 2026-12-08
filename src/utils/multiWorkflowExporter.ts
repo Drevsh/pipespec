@@ -15,7 +15,7 @@ import {
   resolveDefinitionExportPath,
 } from './harnessPresets';
 import { slugify } from './markdownParser';
-import { networkPolicyMarkdown } from './networkPolicy';
+import { networkPolicyMarkdown, parseNetworkPolicy } from './networkPolicy';
 import { applyMandatoryWorkflowPolicies, workflowPolicyExportContent } from './workflowPolicies';
 import { buildMcpExportFiles, checkMcpServerHarnessCompatibility } from './mcpConfig';
 import {
@@ -573,8 +573,16 @@ export function buildMultiWorkflowExportManifest(
   entries.push(...binaryEntries);
 
   // Emit merged local MCP configs (opencode.json, .vscode/mcp.json, .mcp.json)
+  const networkPolicies = records.map((record) => parseNetworkPolicy(record.state.workflow.networkPolicy));
+  const enabledNetworkPolicies = networkPolicies.filter((policy) => policy?.enabled);
+  const sharedNetworkPolicy = enabledNetworkPolicies.length === 0
+    ? undefined
+    : networkPolicies.every((policy) => JSON.stringify(policy) === JSON.stringify(networkPolicies[0]))
+      ? enabledNetworkPolicies[0]
+      : { enabled: true, destinations: [] };
   const mcpConfigFiles = buildMcpExportFiles(mergedMcpServers, harness, {
     includeBothCopilotAndOpenCode: includeBothCopilotAndOpenCodeMcp,
+    openCodeNetworkPolicy: sharedNetworkPolicy,
   });
   for (const mcpFile of mcpConfigFiles) {
     if (!usedPaths.has(mcpFile.path)) {

@@ -168,6 +168,7 @@ export interface WorkspaceContextValue {
 
   // Definitions & MCP actions
   handleUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => Promise<void>;
+  handleImportCatalogSkills: (definitions: MarkdownDefinition[]) => Promise<{ saved: number; skipped: string[] } | null>;
   handleCommitStationUploads: (definitions: MarkdownDefinition[]) => void;
   handleSaveDefinition: (def: MarkdownDefinition, isNew: boolean) => void;
   handleDeleteDefinition: (defId: string) => void;
@@ -432,6 +433,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     reloadCatalog: handleReloadCatalog,
     persistDefinition,
     persistDefinitionsBatch,
+    persistCatalogSkills,
     removeDefinition,
     persistMcpServer,
     removeMcpServer,
@@ -715,6 +717,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [canContribute, persistDefinitionsBatch, commitState, closeModal, showNotice],
   );
+
+  const handleImportCatalogSkills = useCallback(async (definitions: MarkdownDefinition[]) => {
+    const result = await persistCatalogSkills(definitions);
+    if (!result) return null;
+    if (result.saved.length > 0) {
+      commitState((prev) => {
+        const ids = new Set(result.saved.map((definition) => definition.id));
+        return { ...prev, definitions: [...result.saved, ...prev.definitions.filter((definition) => !ids.has(definition.id))] };
+      }, `Import ${result.saved.length} catalog skills`);
+    }
+    return { saved: result.saved.length, skipped: result.skipped };
+  }, [persistCatalogSkills, commitState]);
 
   const handleUploadFiles = useCallback(
     async (files: FileList | File[], forcedKind: DefinitionKind) => {
@@ -2877,6 +2891,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     handleUndo,
     handleRedo,
     handleUploadFiles,
+    handleImportCatalogSkills,
     handleCommitStationUploads,
     handleSaveDefinition,
     handleDeleteDefinition,

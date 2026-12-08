@@ -19,6 +19,7 @@ import {
   deleteWorkflowFromCatalog,
   loadPublicCatalogFromFirestore,
   saveDefinitionsBatchToCatalog,
+  saveCatalogSkillsToFirestore,
   saveDefinitionToCatalog,
   saveMcpServerToCatalog,
   saveWorkflowCollectionToCatalog,
@@ -71,6 +72,7 @@ export interface PublicCatalogSyncState {
   reloadCatalog: () => Promise<void>;
   persistDefinition: (def: MarkdownDefinition) => Promise<boolean>;
   persistDefinitionsBatch: (defs: MarkdownDefinition[]) => Promise<boolean>;
+  persistCatalogSkills: (defs: MarkdownDefinition[]) => Promise<{ saved: MarkdownDefinition[]; skipped: string[] } | null>;
   removeDefinition: (defId: string) => Promise<boolean>;
   persistMcpServer: (server: McpServerConfig) => Promise<boolean>;
   removeMcpServer: (serverId: string) => Promise<boolean>;
@@ -333,6 +335,31 @@ export function useCloudWorkspaceSync(params: {
     },
     [canContribute, uid, handleError],
   );
+
+  const persistCatalogSkills = useCallback(async (defs: MarkdownDefinition[]) => {
+    if (!canContribute || !uid) {
+      onNotifyRef.current('Sign in with a verified Google account to import skills.');
+      return null;
+    }
+    setCloudSyncStatus('saving');
+    setCloudError(null);
+    try {
+      const result = await saveCatalogSkillsToFirestore(uid, defs);
+      setCatalogOwners((prev) => ({
+        ...prev,
+        definitions: {
+          ...prev.definitions,
+          ...Object.fromEntries(result.saved.map((definition) => [definition.id, uid])),
+        },
+      }));
+      setCloudSyncStatus('ready');
+      setLastSyncedAt(new Date().toISOString());
+      return result;
+    } catch (error) {
+      handleError(error);
+      return null;
+    }
+  }, [canContribute, uid, handleError]);
 
   const removeDefinition = useCallback(
     async (defId: string): Promise<boolean> => {
@@ -701,6 +728,7 @@ export function useCloudWorkspaceSync(params: {
     reloadCatalog,
     persistDefinition,
     persistDefinitionsBatch,
+    persistCatalogSkills,
     removeDefinition,
     persistMcpServer,
     removeMcpServer,

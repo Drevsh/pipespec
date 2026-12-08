@@ -10,7 +10,17 @@ Single-workflow bundles preserve policy assignments and mandatory status in `pip
 
 The Security tab configures one browser-local advisory network policy for every workflow export. It starts with an empty allowlist (deny all network calls), and takes precedence over any older per-workflow policy. It is not network enforcement. Air-gapped execution requires independent controls covering the harness, tools, MCP servers, and subprocesses. IP/port filtering alone does not enforce HTTP paths or methods. PipeSpec itself may use cloud services; this policy does not make the editor offline.
 
+Destination ports are optional. An omitted port permits any port on the specified host and protocol; specify a port to restrict it.
+
+When an enabled network policy is exported with OpenCode configuration, the generated OpenCode V2 configuration denies web fetch by default and allows exact URLs for HTTP or HTTPS destinations permitting GET. For destinations with no specified port, OpenCode permits only URLs that omit the port; explicitly ported URLs remain allowed by the advisory policy but require another tool. Web search, browser and Code Mode remain denied. OpenCode URL rules do not enforce HTTP methods, redirects, shell commands, MCP servers or other processes; an independently enforced execution boundary is still required. A merged export with differing workflow policies denies all web fetches if any policy is enabled.
+
 Exports, including workspace backups, contain the shared policy and its destinations; do not put credentials in the policy or share sensitive hostnames unintentionally. The browser-local policy is not synchronized to the public catalog, and importing a backup does not replace the browser-local policy. Previously saved per-workflow policies remain part of those workflows, and published workflows are publicly readable. Multi-workflow bundle import is not supported.
+
+## HTTP skill catalogs
+
+Settings lists public catalog URLs in Firestore. Verified contributors can add URLs and remove their own; only the original contributor can update an imported skill. Import is manual and uses direct browser requests without credentials, so catalogs must allow CORS and redirects are not supported. URLs must not contain credentials, query parameters, or fragments; never publish secrets in a URL. An import downloads only the skill entry Markdown, reports omitted supporting files, and does not import scripts or references. Review imported instructions before using them. Security network policy is advisory for workflow execution and does not govern the editor's catalog requests.
+
+Deploy the updated Firestore rules before using the shared `skillCatalogs` collection.
 
 ## 1. Data Invariants & Access Model
 

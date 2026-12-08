@@ -8,7 +8,7 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
-import { PIPELINE_PRESETS } from '../data/starterLibrary';
+import { PIPELINE_PRESETS, type PipelinePreset } from '../data/starterLibrary';
 import type { MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
 import {
   getWorkflowHarnessLabel,
@@ -33,6 +33,7 @@ interface NewWorkflowModalProps {
   initialPresetId?: string | 'blank';
   initialSourceWorkflowId?: string;
   onCreate: (input: CreateWorkflowInput) => void;
+  onLoadPreset?: (preset: PipelinePreset, targetHarness: WorkflowHarness) => void;
   onClose: () => void;
 }
 
@@ -68,6 +69,7 @@ export function NewWorkflowModal({
   initialPresetId = 'blank',
   initialSourceWorkflowId,
   onCreate,
+  onLoadPreset,
   onClose,
 }: NewWorkflowModalProps) {
   const initialSource = initialSourceWorkflowId
@@ -107,6 +109,10 @@ export function NewWorkflowModal({
   const [slugTouched, setSlugTouched] = useState(false);
   const [description, setDescription] = useState(
     initialSource?.state.workflow.description || '',
+  );
+  const [workflowQuery, setWorkflowQuery] = useState('');
+  const filteredExistingWorkflows = existingWorkflows.filter((wf) =>
+    `${wf.state.workflow.title} ${wf.state.workflow.slug}`.toLowerCase().includes(workflowQuery.trim().toLowerCase()),
   );
 
   const harnessStats = useMemo(() => {
@@ -367,8 +373,13 @@ export function NewWorkflowModal({
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Layers className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
-                        Template: {preset.name}
+                      <div className="min-w-0">
+                        <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                          Template: {preset.name}
+                        </div>
+                        <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          {preset.description}
+                        </div>
                       </div>
                     </div>
                     {selected && (
@@ -383,7 +394,16 @@ export function NewWorkflowModal({
                   <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
                     Or clone from a previous workflow
                   </div>
-                  {existingWorkflows.map((wf) => {
+                  <input
+                    type="search"
+                    aria-label="Search workflows to clone"
+                    placeholder="Search workflows..."
+                    value={workflowQuery}
+                    onChange={(e) => setWorkflowQuery(e.target.value)}
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md"
+                  />
+                  <div className="max-h-60 overflow-y-auto space-y-2">
+                  {filteredExistingWorkflows.map((wf) => {
                     const selected =
                       startChoice.kind === 'workflow' && startChoice.workflowId === wf.id;
                     const wfSlug = slugify(wf.state.workflow.slug || wf.state.workflow.title);
@@ -418,6 +438,8 @@ export function NewWorkflowModal({
                       </button>
                     );
                   })}
+                  {filteredExistingWorkflows.length === 0 && <p className="text-xs text-slate-500">No workflows found.</p>}
+                  </div>
                 </div>
               )}
             </div>
@@ -425,6 +447,22 @@ export function NewWorkflowModal({
 
           {/* Footer actions */}
           <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2">
+            {startChoice.kind === 'preset' && onLoadPreset && (
+              <button
+                type="button"
+                title="Replace the current editor workflow with this template"
+                onClick={() => {
+                  const preset = PIPELINE_PRESETS.find((item) => item.id === startChoice.presetId);
+                  if (preset) {
+                    onClose();
+                    onLoadPreset(preset, targetHarness);
+                  }
+                }}
+                className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md"
+              >
+                Load into current editor
+              </button>
+            )}
             <button
               type="button"
               onClick={onClose}
