@@ -70,6 +70,18 @@ const KIND_DISPLAY: Record<DefinitionKind, string> = {
   workflow: 'Workflow Policy',
 };
 
+function PolicyStatus({ mandatory }: { mandatory?: boolean }) {
+  return (
+    <span className={`inline-flex rounded px-2 py-0.5 text-[11px] font-medium ${
+      mandatory
+        ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300'
+        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+    }`}>
+      {mandatory ? 'Mandatory' : 'Optional'}
+    </span>
+  );
+}
+
 export function LibraryManagerView({
   definitions,
   mcpServers = [],
@@ -608,6 +620,8 @@ export function LibraryManagerView({
                   {getExportFolder(def.kind)}/{def.filename}
                 </div>
 
+                {def.kind === 'workflow' && <PolicyStatus mandatory={def.mandatory} />}
+
                 {def.tags && def.tags.length > 0 && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     {def.tags.map((tag) => {
@@ -676,7 +690,7 @@ export function LibraryManagerView({
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 <th className="py-2.5 px-4">Name, Description & Tags</th>
                 <th className="w-24 py-2.5 px-4">Type</th>
-                <th className="w-36 py-2.5 px-4">Frontmatter Spec</th>
+                <th className="w-36 py-2.5 px-4">{filter === 'workflow' ? 'Requirement' : 'Frontmatter Spec'}</th>
                 <th className="w-1/4 py-2.5 px-4">Export Path</th>
                 <th className="w-32 py-2.5 px-4 text-right">Actions</th>
               </tr>
@@ -694,6 +708,9 @@ export function LibraryManagerView({
                     <td className="py-3 px-4">
                       <div className="font-semibold text-slate-900 dark:text-slate-100 break-words">{def.name}</div>
                       <div className="text-slate-500 dark:text-slate-400 truncate mt-0.5">{def.description}</div>
+                      {filter !== 'workflow' && def.kind === 'workflow' && (
+                        <div className="mt-1.5"><PolicyStatus mandatory={def.mandatory} /></div>
+                      )}
                       {def.tags && def.tags.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
                           {def.tags.map((tag) => {
@@ -721,7 +738,7 @@ export function LibraryManagerView({
                       {KIND_DISPLAY[def.kind]}
                     </td>
                     <td className="py-3 px-4">
-                      {renderValidationSummary(def)}
+                      {filter === 'workflow' ? <PolicyStatus mandatory={def.mandatory} /> : renderValidationSummary(def)}
                     </td>
                     <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
                       {getExportFolder(def.kind)}/{def.filename}
