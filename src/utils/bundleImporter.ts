@@ -27,6 +27,8 @@ import {
 } from './markdownParser';
 import { autoLayoutStations } from './workflowGenerator';
 import { sanitizeVariableKey } from './workflowVariables';
+import { parseNetworkPolicy } from './networkPolicy';
+import { applyMandatoryWorkflowPolicies } from './workflowPolicies';
 import {
   parseWorkspaceBackup,
   type WorkspaceCollection,
@@ -213,6 +215,7 @@ interface ParsedWorkflowMd {
   description?: string;
   harness?: WorkflowHarness;
   variables: WorkflowVariable[];
+  policyPaths: string[];
   mermaidNodes: { id: string; label: string }[];
   mermaidEdges: {
     sourceId: string;
@@ -362,6 +365,7 @@ function parseWorkflowMarkdownDoc(content: string): ParsedWorkflowMd {
     description,
     harness,
     variables: Array.from(mergedVars.values()),
+    policyPaths: Array.isArray(meta.workflow_policies) ? meta.workflow_policies.filter((path): path is string => typeof path === 'string') : [],
     mermaidNodes,
     mermaidEdges,
   };
@@ -409,6 +413,12 @@ export function analyzeImportedFiles(
 
   const warnings: string[] = [];
   const filePaths = files.map((f) => f.path);
+  if (files.some((f) => f.path.toLowerCase().split('/').pop() === 'pipelines.json')) {
+    throw new Error('Multi-workflow pipelines.json imports are not supported. Import a workspace backup or a single-workflow bundle instead.');
+  }
+  if (files.some((f) => f.path.toLowerCase().split('/').pop() === 'workflow.md' && /^type:\s*workflow-index\s*$/m.test(f.content))) {
+    throw new Error('Multi-workflow bundle imports are not supported. Import a workspace backup or a single-workflow bundle instead.');
+  }
 
   // 1. Check for single JSON file (workspace backup or pipeline.json)
   if (files.length === 1 && files[0].path.toLowerCase().endsWith('.json')) {
@@ -427,9 +437,19 @@ export function analyzeImportedFiles(
       };
     }
 
+    let parsedJson: unknown;
     try {
-      const parsed = JSON.parse(files[0].content);
-      if (parsed && parsed.workflow && Array.isArray(parsed.stations) && Array.isArray(parsed.edges)) {
+      parsedJson = JSON.parse(files[0].content);
+    } catch {
+      // Other import formats are handled below.
+    }
+    if (parsedJson && typeof parsedJson === 'object' && 'workflows' in parsedJson && 'error' in parsedBackup) {
+      throw new Error(parsedBackup.error);
+    }
+    if (parsedJson && typeof parsedJson === 'object' && 'workflow' in parsedJson && 'stations' in parsedJson && 'edges' in parsedJson) {
+      const parsed = parsedJson as { workflow: WorkflowConfig; stations: CanvasStation[]; edges: PipelineEdge[]; targetHarness?: string; mcpServers?: McpServerConfig[] };
+      if (parsed.workflow && Array.isArray(parsed.stations) && Array.isArray(parsed.edges)) {
+        parseNetworkPolicy(parsed.workflow.networkPolicy);
         const detectedHarness: WorkflowHarness =
           parsed.workflow.targetHarness === 'github-claude' ||
           parsed.targetHarness === 'claude' ||
@@ -454,8 +474,6 @@ export function analyzeImportedFiles(
           filePaths,
         };
       }
-    } catch {
-      // fall through
     }
 
     // Standalone opencode.json, .vscode/mcp.json, or .mcp.json
@@ -490,7 +508,7 @@ export function analyzeImportedFiles(
     stations?: CanvasStation[];
     edges?: PipelineEdge[];
     mcpServers?: McpServerConfig[];
-    definitions?: { id: string; kind: DefinitionKind; name: string; filename: string; path: string }[];
+    definitions?: { id: string; kind: DefinitionKind; name: string; filename: string; path: string; mandatory?: boolean }[];
   } | null = null;
 
   if (pipelineJsonEntry) {
@@ -503,6 +521,7 @@ export function analyzeImportedFiles(
       warnings.push('Found pipeline.json but could not parse it; falling back to markdown files.');
     }
   }
+  if (snapshotJson) parseNetworkPolicy(snapshotJson.workflow?.networkPolicy);
 
   // Extract MCP servers from opencode.json / .vscode/mcp.json / .mcp.json / pipeline.json
   let importedMcpServers: McpServerConfig[] = Array.isArray(snapshotJson?.mcpServers)
@@ -517,7 +536,7 @@ export function analyzeImportedFiles(
   }
 
   // Map exported paths back to original IDs when pipeline.json is present
-  const idByPath = new Map<string, { id: string; kind: DefinitionKind; filename: string }>();
+  const idByPath = new Map<string, { id: string; kind: DefinitionKind; filename: string; mandatory?: boolean }>();
   if (snapshotJson?.definitions) {
     for (const ref of snapshotJson.definitions) {
       if (ref.path && ref.id) {
@@ -525,6 +544,7 @@ export function analyzeImportedFiles(
           id: ref.id,
           kind: ref.kind,
           filename: ref.filename,
+          mandatory: ref.mandatory,
         });
       }
     }
@@ -532,6 +552,7 @@ export function analyzeImportedFiles(
 
   // 3. Parse all markdown files
   const definitions: MarkdownDefinition[] = [];
+  const definitionIdsByPath = new Map<string, string>();
   const harnessHints: WorkflowHarness[] = [];
   let rootWorkflowMd: ParsedWorkflowMd | null = null;
 
@@ -570,6 +591,9 @@ export function analyzeImportedFiles(
 
     if (mapped?.id) {
       parsedDef.id = mapped.id;
+      if (parsedDef.kind === 'workflow' && typeof mapped.mandatory === 'boolean') {
+        parsedDef.mandatory = mapped.mandatory;
+      }
     }
 
     // Check if frontmatter gives validation feedback
@@ -580,6 +604,7 @@ export function analyzeImportedFiles(
     }
 
     definitions.push(parsedDef);
+    if (parsedDef.kind === 'workflow') definitionIdsByPath.set(normalizePath(file.path).toLowerCase(), parsedDef.id);
   }
 
   if (
@@ -632,6 +657,9 @@ export function analyzeImportedFiles(
   }
 
   // 6. Case B: WORKFLOW.md + optional definitions (or harness repo folder/zip)
+  if (files.some((file) => file.path.toLowerCase().endsWith('workflow.md') && file.content.includes('## Air-gapped network policy'))) {
+    warnings.push('The Markdown network policy cannot be restored as editable settings. Import a bundle containing pipeline.json to retain it.');
+  }
   const importedStationsDefs = definitions.filter((d) => d.kind === 'station');
   let stations: CanvasStation[] | undefined;
   let edges: PipelineEdge[] | undefined;
@@ -713,6 +741,11 @@ export function analyzeImportedFiles(
       ? 'workflow-markdown'
       : 'markdown-files';
 
+  const importedPolicyIds = rootWorkflowMd?.policyPaths.map((path) => {
+    const id = definitionIdsByPath.get(normalizePath(path).toLowerCase());
+    if (!id) warnings.push(`Workflow policy "${path}" was not found in the import.`);
+    return id;
+  }).filter((id): id is string => Boolean(id));
   const workflow: Partial<WorkflowConfig> | undefined = rootWorkflowMd
     ? {
         title: rootWorkflowMd.title || sourceLabel.replace(/\.(zip|md)$/i, ''),
@@ -721,6 +754,7 @@ export function analyzeImportedFiles(
           'Imported workflow configuration from WORKFLOW.md.',
         targetHarness: detectedHarness,
         variables: rootWorkflowMd.variables,
+        workflowPolicyIds: importedPolicyIds,
       }
     : hasHarnessFolders
       ? {
@@ -851,23 +885,33 @@ export function mergeImportedDefinitions(
   incoming: MarkdownDefinition[],
 ): MarkdownDefinition[] {
   const result = existing.map((d) => ({ ...d, tags: [...d.tags] }));
+  const incomingPolicyFilenames = new Map<string, number>();
+  for (const def of incoming) {
+    if (def.kind === 'workflow') {
+      const key = def.filename.toLowerCase();
+      incomingPolicyFilenames.set(key, (incomingPolicyFilenames.get(key) || 0) + 1);
+    }
+  }
 
   for (const inc of incoming) {
     const byIdIdx = result.findIndex((d) => d.id === inc.id);
     if (byIdIdx !== -1) {
-      result[byIdIdx] = { ...inc, tags: [...inc.tags] };
+      result[byIdIdx] = { ...inc, tags: [...inc.tags], ...(result[byIdIdx].mandatory ? { mandatory: true } : {}) };
       continue;
     }
-    const byKeyIdx = result.findIndex(
+    const byKeyIdx = inc.kind === 'workflow' && (incomingPolicyFilenames.get(inc.filename.toLowerCase()) || 0) > 1
+      ? -1
+      : result.findIndex(
       (d) =>
         d.kind === inc.kind &&
         d.filename.toLowerCase() === inc.filename.toLowerCase(),
-    );
+      );
     if (byKeyIdx !== -1) {
       result[byKeyIdx] = {
         ...inc,
         id: result[byKeyIdx].id,
         tags: [...inc.tags],
+        ...(result[byKeyIdx].mandatory ? { mandatory: true } : {}),
       };
       continue;
     }
@@ -887,6 +931,13 @@ export function buildPipelineStateFromImport(
   baseMcpServers: McpServerConfig[] = [],
 ): PipelineState {
   const mergedDefinitions = mergeImportedDefinitions(baseDefinitions, bundle.definitions);
+  const remapPolicyId = (id: string): string => {
+    const incoming = bundle.definitions.find((def) => def.id === id && def.kind === 'workflow');
+    if (!incoming) return id;
+    return mergedDefinitions.find((def) => def.id === id)?.id
+      ?? mergedDefinitions.find((def) => def.kind === 'workflow' && def.filename.toLowerCase() === incoming.filename.toLowerCase())?.id
+      ?? id;
+  };
   const incomingMcp = bundle.mcpServers || [];
   const mergedMcpServers = mergeMcpServers(baseMcpServers, incomingMcp);
 
@@ -920,19 +971,21 @@ export function buildPipelineStateFromImport(
       ? bundle.workflow.globalSkillIds
       : [],
     mcpServerIds: importedMcpIds,
-    workflowTemplateId: bundle.workflow?.workflowTemplateId ?? null,
+    workflowTemplateId: bundle.workflow?.workflowTemplateId ? remapPolicyId(bundle.workflow.workflowTemplateId) : null,
+    workflowPolicyIds: bundle.workflow?.workflowPolicyIds?.map(remapPolicyId),
     executionNotes: bundle.workflow?.executionNotes ?? '',
     inlineDefinitions: Boolean(bundle.workflow?.inlineDefinitions),
     variables: Array.isArray(bundle.workflow?.variables)
       ? bundle.workflow.variables
       : [],
+    networkPolicy: parseNetworkPolicy(bundle.workflow?.networkPolicy),
   };
 
-  return {
+  return applyMandatoryWorkflowPolicies({
     workflow,
     definitions: mergedDefinitions,
     mcpServers: mergedMcpServers,
     stations: bundle.stations ? bundle.stations.map((s) => ({ ...s })) : [],
     edges: bundle.edges ? bundle.edges.map((e) => ({ ...e })) : [],
-  };
+  });
 }

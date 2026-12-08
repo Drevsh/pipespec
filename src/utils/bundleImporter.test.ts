@@ -10,7 +10,85 @@ import {
   parsePastedImportContent,
   stripCommonRootFolder,
 } from './bundleImporter';
-import { createInitialWorkspace, serializeWorkspaceBackup } from './workspaceStore';
+import { createInitialWorkspace, parseWorkspaceBackup, serializeWorkspaceBackup } from './workspaceStore';
+import { getWorkflowPolicyIds } from './workflowPolicies';
+
+test('multiple and mandatory policies survive bundle import and export', () => {
+  const state = createInitialPipelineState();
+  const legacy = state.definitions.find((def) => def.id === 'workflow-strict-handoff')!;
+  const mandatory = { ...legacy, id: 'required-policy', name: 'Required policy', filename: 'required.md', mandatory: true };
+  const optional = { ...legacy, id: 'optional-policy', name: 'Optional policy', filename: 'optional.md' };
+  state.definitions = [...state.definitions, mandatory, optional];
+  state.workflow.workflowPolicyIds = [legacy.id, optional.id];
+  const entries = buildExportManifest(state);
+  const snapshot = JSON.parse(entries.find((entry) => entry.path === 'pipeline.json')!.content);
+  assert.deepEqual(snapshot.workflow.workflowPolicyIds, [legacy.id, optional.id, mandatory.id]);
+  const md = entries.find((entry) => entry.path.endsWith('required.md'))!;
+  assert.match(md.content, /mandatory: true/);
+  assert.match(entries.find((entry) => entry.path === 'WORKFLOW.md')!.content, /Required policy/);
+  const bundle = analyzeImportedFiles(entries.map(({ path, content }) => ({ path, content })), 'bundle.zip');
+  const localMandatory = { ...legacy, id: 'local-required', filename: 'local.md', mandatory: true };
+  const restored = buildPipelineStateFromImport(bundle, [localMandatory]);
+  assert.deepEqual(getWorkflowPolicyIds(restored.workflow, restored.definitions), [legacy.id, optional.id, mandatory.id, localMandatory.id]);
+  assert.equal(restored.definitions.find((def) => def.id === mandatory.id)?.mandatory, true);
+
+  const markdownOnly = analyzeImportedFiles([{ path: 'workflows/required.md', content: md.content }], 'policies.zip');
+  assert.equal(markdownOnly.definitions[0].mandatory, true);
+  const withoutSnapshot = analyzeImportedFiles(
+    entries.filter((entry) => entry.path !== 'pipeline.json').map(({ path, content }) => ({ path, content })),
+    'bundle.zip',
+  );
+  const restoredMarkdown = buildPipelineStateFromImport(withoutSnapshot, []);
+  const filenames = restoredMarkdown.workflow.workflowPolicyIds!.map((id) =>
+    restoredMarkdown.definitions.find((def) => def.id === id)?.filename,
+  );
+  assert.deepEqual(filenames, [legacy.filename, optional.filename, mandatory.filename]);
+});
+
+test('legacy policy assignment migrates and mandatory policies cannot be lost to an imported collision', () => {
+  const state = createInitialPipelineState();
+  const policy = { ...state.definitions.find((def) => def.id === 'workflow-strict-handoff')!, mandatory: true };
+  state.definitions = [policy];
+  state.workflow.workflowPolicyIds = undefined;
+  assert.deepEqual(getWorkflowPolicyIds(state.workflow, state.definitions), [policy.id]);
+  const workspace = createInitialWorkspace(state);
+  const restored = parseWorkspaceBackup(serializeWorkspaceBackup(workspace));
+  assert.ok('workspace' in restored);
+  assert.deepEqual(restored.workspace.workflows[0].state.workflow.workflowPolicyIds, [policy.id]);
+  assert.equal(mergeImportedDefinitions([policy], [{ ...policy, mandatory: false }])[0].mandatory, true);
+});
+
+test('import remaps policy assignments when a local definition has the same filename', () => {
+  const state = createInitialPipelineState();
+  const policy = { ...state.definitions.find((def) => def.kind === 'workflow')!, id: 'imported-policy' };
+  state.definitions = [policy];
+  state.workflow.workflowPolicyIds = [policy.id];
+  const entries = buildExportManifest(state);
+  const bundle = analyzeImportedFiles(entries.map(({ path, content }) => ({ path, content })), 'bundle.zip');
+  const restored = buildPipelineStateFromImport(bundle, [{ ...policy, id: 'local-policy' }]);
+  assert.deepEqual(restored.workflow.workflowPolicyIds, ['local-policy']);
+  assert.equal(restored.workflow.workflowTemplateId, 'local-policy');
+});
+
+test('policies with colliding filenames retain distinct export paths and assignments', () => {
+  const state = createInitialPipelineState();
+  const base = state.definitions.find((def) => def.kind === 'workflow')!;
+  const first = { ...base, id: 'policy-one', filename: 'same.md' };
+  const second = { ...base, id: 'policy-two', filename: 'same.md' };
+  state.definitions = [first, second];
+  state.workflow.workflowPolicyIds = [first.id, second.id];
+  const entries = buildExportManifest(state);
+  const snapshot = JSON.parse(entries.find((entry) => entry.path === 'pipeline.json')!.content);
+  const paths = snapshot.definitions.map((def: { path: string }) => def.path);
+  assert.equal(new Set(paths).size, 2);
+  const markdown = entries.find((entry) => entry.path === 'WORKFLOW.md')!.content;
+  for (const path of paths) assert.ok(markdown.includes(path));
+  const bundle = analyzeImportedFiles(entries.map(({ path, content }) => ({ path, content })), 'bundle.zip');
+  const restored = buildPipelineStateFromImport(bundle, []);
+  assert.deepEqual(restored.workflow.workflowPolicyIds, [first.id, second.id]);
+  assert.ok(restored.definitions.some((def) => def.id === first.id));
+  assert.ok(restored.definitions.some((def) => def.id === second.id));
+});
 
 test('stripCommonRootFolder strips repository archive root while keeping harness folders intact', () => {
   assert.deepEqual(
@@ -32,6 +110,10 @@ test('stripCommonRootFolder strips repository archive root while keeping harness
 
 test('analyzeImportedFiles round-trips a full exported PipeSpec zip bundle faithfully', async () => {
   const starter = createInitialPipelineState('opencode');
+  starter.workflow.networkPolicy = {
+    enabled: true,
+    destinations: [{ host: 'api.internal', port: 443, protocol: 'https', path: '/jobs', operations: ['GET'] }],
+  };
   const manifest = buildExportManifest(starter, {
     harness: 'opencode',
     includePipelineJson: true,
@@ -62,7 +144,54 @@ test('analyzeImportedFiles round-trips a full exported PipeSpec zip bundle faith
   const rebuilt = buildPipelineStateFromImport(bundle, []);
   assert.equal(rebuilt.workflow.title, starter.workflow.title);
   assert.equal(rebuilt.workflow.variables?.length, starter.workflow.variables?.length);
+  assert.deepEqual(rebuilt.workflow.networkPolicy, starter.workflow.networkPolicy);
   assert.equal(rebuilt.edges.find((e) => e.id === 'edge-2')?.requiresApproval, true);
+});
+
+test('multi-workflow snapshots cannot be silently imported as a single workflow', () => {
+  assert.throws(
+    () => analyzeImportedFiles([{ path: 'pipelines.json', content: '{"workflows":[]}' }], 'bundle.zip'),
+    /Multi-workflow.*not supported/,
+  );
+  assert.throws(
+    () => analyzeImportedFiles([{ path: 'WORKFLOW.md', content: '---\ntype: workflow-index\n---\n' }], 'bundle.zip'),
+    /Multi-workflow.*not supported/,
+  );
+});
+
+test('workspace backups preserve network policies and reject invalid ones', () => {
+  const state = createInitialPipelineState();
+  state.workflow.networkPolicy = { enabled: true, destinations: [] };
+  const backup = serializeWorkspaceBackup(createInitialWorkspace(state));
+  const restored = parseWorkspaceBackup(backup);
+  assert.ok('workspace' in restored);
+  assert.deepEqual(restored.workspace.workflows[0].state.workflow.networkPolicy, state.workflow.networkPolicy);
+  const invalid = JSON.parse(backup);
+  invalid.workflows[0].workflow.networkPolicy.enabled = 'yes';
+  const rejected = parseWorkspaceBackup(JSON.stringify(invalid));
+  assert.ok('error' in rejected);
+  assert.match(rejected.error, /Invalid network policy/);
+});
+
+test('invalid network policy in an imported pipeline is rejected', () => {
+  const state = createInitialPipelineState();
+  const snapshot = {
+    workflow: { ...state.workflow, networkPolicy: { enabled: true, destinations: [{ host: '*' }] } },
+    stations: state.stations,
+    edges: state.edges,
+  };
+  assert.throws(() => analyzeImportedFiles([
+    { path: 'pipeline.json', content: JSON.stringify(snapshot) },
+    { path: 'WORKFLOW.md', content: '# Workflow' },
+  ], 'bundle.zip'), /Invalid network destination/);
+});
+
+test('Markdown-only imports warn that network settings cannot be restored', () => {
+  const bundle = analyzeImportedFiles([{
+    path: 'WORKFLOW.md',
+    content: '# Workflow\n\n## Air-gapped network policy\n\nNo network calls are permitted.\n',
+  }], 'WORKFLOW.md');
+  assert.ok(bundle.warnings.some((warning) => warning.includes('cannot be restored')));
 });
 
 test('analyzeImportedFiles classifies .claude / .github repository folder without pipeline.json', () => {

@@ -9,6 +9,7 @@ import type {
 } from '../types/pipeline';
 import { isValidHarnessPreset } from '../utils/harnessPresets';
 import { migrateWorkspacePayload } from '../utils/workspaceMigrations';
+import { NetworkPolicyError } from '../utils/networkPolicy';
 import { getActiveWorkflowRecord, type SavedWorkflowRecord } from '../utils/workspaceStore';
 
 const LEGACY_STORAGE_KEY = 'pipespec_pipeline_state_v1';
@@ -161,7 +162,8 @@ export function loadLocalCurrentWorkflow(): SavedWorkflowRecord {
         };
       }
     }
-  } catch {
+  } catch (error) {
+    if (error instanceof NetworkPolicyError) throw error;
     // fallback to starter workflow
   }
 

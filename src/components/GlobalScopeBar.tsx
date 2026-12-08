@@ -49,7 +49,7 @@ interface GlobalScopeBarProps {
   globalSkillIds: string[];
   globalBinaryFileIds?: string[];
   workflowMcpServerIds?: string[];
-  workflowTemplateId: string | null;
+  workflowPolicyIds: string[];
   workflows: SavedWorkflowRecord[];
   activeWorkflowId: string;
   canContribute?: boolean;
@@ -95,7 +95,7 @@ export function GlobalScopeBar({
   globalSkillIds,
   globalBinaryFileIds = [],
   workflowMcpServerIds = [],
-  workflowTemplateId,
+  workflowPolicyIds,
   workflows,
   activeWorkflowId,
   canContribute = false,
@@ -166,7 +166,7 @@ export function GlobalScopeBar({
   const globalSkills = globalSkillIds
     .map((id) => defMap.get(id))
     .filter((d): d is MarkdownDefinition => Boolean(d));
-  const workflowTemplate = workflowTemplateId ? defMap.get(workflowTemplateId) : undefined;
+  const workflowPolicies = workflowPolicyIds.map((id) => defMap.get(id)).filter((d): d is MarkdownDefinition => Boolean(d));
   const mcpMap = new Map(mcpServers.map((s) => [s.id, s]));
   const assignedMcpServers = workflowMcpServerIds
     .map((id) => mcpMap.get(id))
@@ -186,7 +186,7 @@ export function GlobalScopeBar({
   const attachedGlobalItems: { def: MarkdownDefinition; kind: 'agent' | 'skill' | 'workflow' }[] = [
     ...globalAgents.map((def) => ({ def, kind: 'agent' as const })),
     ...globalSkills.map((def) => ({ def, kind: 'skill' as const })),
-    ...(workflowTemplate ? [{ def: workflowTemplate, kind: 'workflow' as const }] : []),
+    ...workflowPolicies.map((def) => ({ def, kind: 'workflow' as const })),
   ];
 
   const totalGlobalCount =
@@ -198,7 +198,7 @@ export function GlobalScopeBar({
     if (!isDefinitionCompatibleWithHarness(d, targetHarness)) return false;
     if (d.kind === 'agent') return !globalAgentIds.includes(d.id);
     if (d.kind === 'skill') return !globalSkillIds.includes(d.id);
-    if (d.kind === 'workflow') return workflowTemplateId !== d.id;
+    if (d.kind === 'workflow') return !workflowPolicyIds.includes(d.id);
     return false;
   });
 
@@ -595,9 +595,10 @@ export function GlobalScopeBar({
                           </span>
                           <button
                             type="button"
+                            disabled={kind === 'workflow' && def.mandatory}
                             onClick={() => onRemoveGlobal(def.id, kind)}
-                            aria-label={`Remove global ${kind} ${def.name}`}
-                            className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
+                            aria-label={def.mandatory && kind === 'workflow' ? `${def.name} is mandatory` : `Remove global ${kind} ${def.name}`}
+                            className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0 disabled:opacity-40"
                           >
                             <X className="w-3.5 h-3.5" aria-hidden="true" />
                           </button>

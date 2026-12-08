@@ -68,6 +68,26 @@ test('generateWorkflowMarkdown supports inlineDefinitions mode', () => {
   assert.ok(md.includes('## Inlined Agent, Skill & Workflow Definitions'));
 });
 
+test('air-gapped policy is present in previews and every export harness', () => {
+  const state = createInitialPipelineState();
+  state.workflow.networkPolicy = {
+    enabled: true,
+    destinations: [{ host: 'api.internal', port: 443, protocol: 'https', path: '/jobs', operations: ['GET'] }],
+  };
+  for (const harness of ['generic', 'opencode', 'claude-code', 'github-copilot'] as const) {
+    const markdown = generateWorkflowMarkdown(state, { harness });
+    assert.match(markdown, /Do not use a browser/);
+    assert.match(markdown, /api\.internal:443/);
+    assert.match(markdown, /path `\/jobs`; operations: GET/);
+    const entry = buildExportManifest(state, { harness }).find((item) => item.path === 'WORKFLOW.md');
+    assert.equal(entry?.content, markdown);
+  }
+  state.workflow.networkPolicy.destinations = [];
+  assert.match(generateWorkflowMarkdown(state), /No network calls are permitted/);
+  state.workflow.networkPolicy.enabled = false;
+  assert.doesNotMatch(generateWorkflowMarkdown(state), /## Air-gapped network policy/);
+});
+
 test('buildExportManifest includes WORKFLOW.md, referenced markdowns, and pipeline.json without unused files by default', () => {
   const state = createInitialPipelineState();
   const manifest = buildExportManifest(state, {

@@ -4,6 +4,7 @@ import {
   FolderKanban,
   LayoutTemplate,
   Moon,
+  Shield,
   Sun,
   Upload,
   Workflow,
@@ -12,7 +13,7 @@ import {
 import type { CloudSyncStatus } from '../hooks/useCloudWorkspaceSync';
 import { CloudAccountMenu } from './CloudAccountMenu';
 
-export type WorkspaceView = 'editor' | 'markdown' | 'library' | 'workflows';
+export type WorkspaceView = 'editor' | 'markdown' | 'library' | 'workflows' | 'security';
 
 interface TopBarProps {
   activeView: WorkspaceView;
@@ -38,6 +39,7 @@ const NAV_ITEMS: {
   { id: 'markdown', label: 'Workflow.md', mobileLabel: 'Workflow.md', Icon: FileCode2 },
   { id: 'library', label: 'Library', mobileLabel: 'Library', Icon: FolderKanban },
   { id: 'workflows', label: 'Workflows', mobileLabel: 'Workflows', Icon: LayoutTemplate },
+  { id: 'security', label: 'Security', mobileLabel: 'Security', Icon: Shield },
 ];
 
 export function TopBar({
@@ -54,7 +56,7 @@ export function TopBar({
   onReloadCatalog,
 }: TopBarProps) {
   return (
-    <header className="h-12 md:h-14 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-3 md:gap-8">
+    <header className="h-12 md:h-14 shrink-0 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 px-3 sm:px-4 md:px-6 flex items-center justify-between gap-3 lg:gap-8">
       {/* Zone 1: Brand wordmark */}
       <button
         type="button"
@@ -65,7 +67,7 @@ export function TopBar({
       </button>
 
       {/* Zone 2: Clean single-line navigation links (tablet & desktop) */}
-      <nav aria-label="Workspace views" className="hidden md:flex items-center gap-6 h-full">
+      <nav aria-label="Workspace views" className="hidden md:flex items-center gap-3 lg:gap-6 h-full">
         {NAV_ITEMS.map((item) => {
           const isActive = activeView === item.id;
           return (
@@ -117,7 +119,7 @@ export function TopBar({
           className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[36px] md:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         >
           <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>Import</span>
+          <span className="md:hidden lg:inline">Import</span>
         </button>
 
         <CloudAccountMenu
@@ -131,11 +133,12 @@ export function TopBar({
         <button
           type="button"
           onClick={onOpenExport}
+          aria-label="Export Bundle"
           className="inline-flex items-center gap-1.5 md:gap-2 px-3 md:px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[36px] md:min-h-[34px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-900 focus-visible:ring-blue-700"
         >
           <Download className="w-3.5 h-3.5" aria-hidden="true" />
-          <span className="hidden sm:inline">Export Bundle</span>
-          <span className="sm:hidden">Export</span>
+          <span className="hidden lg:inline">Export Bundle</span>
+          <span className="md:hidden">Export</span>
         </button>
       </div>
     </header>
@@ -151,7 +154,7 @@ export function MobileBottomNav({ activeView, onSelectView }: MobileBottomNavPro
   return (
     <nav
       aria-label="Mobile workspace navigation"
-      className="md:hidden shrink-0 h-14 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-4 items-center px-1"
+      className="md:hidden shrink-0 h-14 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-5 items-center px-1"
     >
       {NAV_ITEMS.map(({ id, mobileLabel, Icon }) => {
         const isActive = activeView === id;

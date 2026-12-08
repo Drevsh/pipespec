@@ -5,6 +5,7 @@ import { STARTER_MCP_SERVERS } from './mcpConfig';
 import { createInitialWorkspace } from './workspaceStore';
 import {
   deserializeBinaryFileFromFirestore,
+  deserializeDefinitionFromFirestore,
   deserializeWorkflowCollectionFromFirestore,
   deserializeWorkflowFromFirestore,
   FIRESTORE_LIMITS,
@@ -16,6 +17,26 @@ import {
   serializeWorkflowCollectionForFirestore,
   serializeWorkflowForFirestore,
 } from './firestoreSerializer';
+
+test('catalog round trips mandatory policy metadata and multiple assignments', () => {
+  const state = createInitialPipelineState();
+  const policy = { ...state.definitions.find((def) => def.kind === 'workflow')!, mandatory: true };
+  const serializedPolicy = serializeDefinitionForFirestore(policy, 'owner');
+  assert.equal(deserializeDefinitionFromFirestore({ ...serializedPolicy })?.mandatory, true);
+  state.definitions.push({ ...policy, id: 'required-two', filename: 'required-two.md' });
+  state.workflow.workflowPolicyIds = [policy.id];
+  const record = createInitialWorkspace(state).workflows[0];
+  const serialized = serializeWorkflowForFirestore(record, 'owner');
+  assert.deepEqual(serialized.workflowPolicyIds, [policy.id, 'required-two']);
+  const restored = deserializeWorkflowFromFirestore({ ...serialized }, state.definitions, []);
+  assert.deepEqual(restored?.state.workflow.workflowPolicyIds, serialized.workflowPolicyIds);
+  delete serialized.workflowPolicyIds;
+  const legacy = deserializeWorkflowFromFirestore({ ...serialized }, state.definitions, []);
+  assert.equal(legacy?.state.workflow.workflowPolicyIds, undefined);
+  assert.equal(legacy?.state.workflow.workflowTemplateId, state.workflow.workflowTemplateId);
+  record.state.workflow.workflowPolicyIds = Array.from({ length: 101 }, (_, index) => `policy-${index}`);
+  assert.throws(() => serializeWorkflowForFirestore(record, 'owner'), /more than 100 policies/);
+});
 
 test('station widths survive Firestore round trips while legacy widths remain optional', () => {
   const workspace = createInitialWorkspace(createInitialPipelineState());
@@ -32,6 +53,38 @@ test('station widths survive Firestore round trips while legacy widths remain op
     state: { ...record.state, stations: [{ ...record.state.stations[0], width: 5000 }] },
   }, 'owner');
   assert.equal(bounded.stations[0].width, 720);
+});
+
+test('workflow network policy survives catalog serialization and rejects corrupt data', () => {
+  const record = createInitialWorkspace(createInitialPipelineState()).workflows[0];
+  record.state.workflow.networkPolicy = {
+    enabled: true,
+    destinations: [{ host: 'db.internal', port: 5432, protocol: 'tcp', operations: ['CONNECT'] }],
+  };
+  const serialized = serializeWorkflowForFirestore(record, 'owner');
+  const restored = deserializeWorkflowFromFirestore({ ...serialized }, record.state.definitions, []);
+  assert.deepEqual(restored?.state.workflow.networkPolicy, record.state.workflow.networkPolicy);
+  assert.throws(() => deserializeWorkflowFromFirestore({ ...serialized, networkPolicyJson: '{}' }, [], []), /Invalid network policy/);
+});
+
+test('invalid published network policies do not prevent other workflows loading', () => {
+  const record = createInitialWorkspace(createInitialPipelineState()).workflows[0];
+  const valid = serializeWorkflowForFirestore(record, 'owner');
+  const previous = console.error;
+  const messages: string[] = [];
+  console.error = (message: unknown) => { messages.push(String(message)); };
+  try {
+    const merged = mergeCatalogWithStarters({
+      starterDefinitions: [], starterMcpServers: [],
+      remoteDefinitionDocs: [], remoteMcpServerDocs: [],
+      remoteWorkflowDocs: [{ ...valid, id: 'invalid', networkPolicyJson: '{' }, { ...valid }],
+      remoteCollectionDocs: [],
+    });
+    assert.deepEqual(merged.workflows.map((workflow) => workflow.id), [valid.id]);
+    assert.match(messages[0], /Skipping published workflow invalid/);
+  } finally {
+    console.error = previous;
+  }
 });
 
 test('sanitizeFirestoreId strips unsafe characters and respects 128-char limit', () => {

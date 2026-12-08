@@ -6,6 +6,7 @@ import { LibraryManagerView } from './components/LibraryManagerView';
 import { MobileBottomNav, TopBar } from './components/TopBar';
 import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
 import { WorkflowsView } from './components/WorkflowsView';
+import { NetworkPolicySettings } from './features/security/NetworkPolicySettings';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import { useWorkspace, WorkspaceProvider } from './state/WorkspaceContext';
 import {
@@ -21,6 +22,8 @@ function AppShell() {
     setExportHarness,
     workspace,
     state,
+    sharedNetworkPolicy,
+    updateSharedNetworkPolicy,
     ui,
     dispatchUi,
     activeWorkflowHarness,
@@ -103,6 +106,15 @@ function AppShell() {
 
       {ui.activeView === 'editor' && <EditorWorkspace />}
 
+      {ui.activeView === 'security' && (
+        <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
+            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">Security</h1>
+            <NetworkPolicySettings policy={sharedNetworkPolicy} onChange={updateSharedNetworkPolicy} />
+          </div>
+        </main>
+      )}
+
       {ui.activeView === 'markdown' && (
         <WorkflowMarkdownView
           workflow={state.workflow}
@@ -178,6 +190,7 @@ function AppShell() {
         <WorkflowsView
           workspace={workspace}
           activeState={state}
+          sharedNetworkPolicy={sharedNetworkPolicy}
           activeHarness={activeWorkflowHarness}
           workflowCollections={workflowCollections}
           cloudSyncStatus={cloudSyncStatus}

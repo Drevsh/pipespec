@@ -12,6 +12,8 @@ import type {
 import { validateDefinitionFrontmatter } from './frontmatterValidator';
 import { extractTagsFromMeta, normalizeTags, parseFrontmatter } from './markdownParser';
 import { mergeMcpServers, normalizeMcpServer, STARTER_MCP_SERVERS } from './mcpConfig';
+import { parseNetworkPolicy } from './networkPolicy';
+import { getWorkflowPolicyIds } from './workflowPolicies';
 import type { SavedWorkflowRecord, WorkspaceCollection } from './workspaceStore';
 
 export const CURRENT_WORKSPACE_SCHEMA_VERSION = 2 as const;
@@ -123,6 +125,8 @@ export function normalizePipelineState(parsed: PipelineState): PipelineState {
     ...parsed,
     workflow: {
       ...parsed.workflow,
+      workflowPolicyIds: getWorkflowPolicyIds(parsed.workflow, definitions),
+      networkPolicy: parseNetworkPolicy(parsed.workflow.networkPolicy),
       targetHarness,
       globalBinaryFileIds: Array.isArray(parsed.workflow.globalBinaryFileIds)
         ? parsed.workflow.globalBinaryFileIds.filter((id) => typeof id === 'string')
@@ -304,6 +308,8 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
       state: {
         workflow: {
           ...entry.workflow,
+          workflowPolicyIds: getWorkflowPolicyIds(entry.workflow, normalizedDefs),
+          networkPolicy: parseNetworkPolicy(entry.workflow.networkPolicy),
           targetHarness,
           globalBinaryFileIds: Array.isArray(entry.workflow.globalBinaryFileIds)
             ? entry.workflow.globalBinaryFileIds.filter((id) => typeof id === 'string')

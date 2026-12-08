@@ -63,6 +63,10 @@
           "type": "array",
           "description": "Bounded list of up to 50 output artifact names."
         },
+        "mandatory": {
+          "type": "boolean",
+          "description": "Optional flag for workflow policies that are automatically assigned to every workflow."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -241,8 +245,12 @@
         },
         "workflowTemplateId": {
           "type": "string",
-          "description": "Assigned workflow policy definition ID, or empty string if none.",
+          "description": "Legacy first assigned workflow policy ID, or empty string if none.",
           "maxLength": 128
+        },
+        "workflowPolicyIds": {
+          "type": "array",
+          "description": "Optional bounded list of up to 100 assigned workflow policy definition IDs."
         },
         "inlineDefinitions": {
           "type": "boolean",
@@ -251,6 +259,11 @@
         "variables": {
           "type": "array",
           "description": "Bounded list of up to 100 workflow variable maps."
+        },
+        "networkPolicyJson": {
+          "type": "string",
+          "description": "Optional JSON-encoded advisory network policy. Published destination names are public.",
+          "maxLength": 50000
         },
         "stations": {
           "type": "array",

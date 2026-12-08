@@ -80,6 +80,7 @@ service cloud.firestore {
           'tags',
           'inputs',
           'outputs',
+          'mandatory',
           'createdAt',
           'updatedAt'
         ]) &&
@@ -96,6 +97,7 @@ service cloud.firestore {
         isBoundedStringList(data.tags, 30) &&
         isBoundedStringList(data.inputs, 50) &&
         isBoundedStringList(data.outputs, 50) &&
+        (!('mandatory' in data) || (data.kind == 'workflow' && data.mandatory is bool)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -178,8 +180,10 @@ service cloud.firestore {
           'globalBinaryFileIds',
           'mcpServerIds',
           'workflowTemplateId',
+          'workflowPolicyIds',
           'inlineDefinitions',
           'variables',
+          'networkPolicyJson',
           'stations',
           'edges',
           'clientUpdatedAt',
@@ -202,8 +206,10 @@ service cloud.firestore {
         isBoundedStringList(data.mcpServerIds, 100) &&
         data.workflowTemplateId is string &&
         (data.workflowTemplateId == '' || isValidId(data.workflowTemplateId)) &&
+        (!('workflowPolicyIds' in data) || isBoundedStringList(data.workflowPolicyIds, 100)) &&
         data.inlineDefinitions is bool &&
         isBoundedMapList(data.variables, 100) &&
+        (!('networkPolicyJson' in data) || (data.networkPolicyJson is string && data.networkPolicyJson.size() <= 50000)) &&
         isBoundedMapList(data.stations, 200) &&
         isBoundedMapList(data.edges, 400) &&
         data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
@@ -353,6 +359,7 @@ service cloud.firestore {
             'tags',
             'inputs',
             'outputs',
+            'mandatory',
             'updatedAt'
           ])
         );
@@ -431,8 +438,10 @@ service cloud.firestore {
             'globalBinaryFileIds',
             'mcpServerIds',
             'workflowTemplateId',
+            'workflowPolicyIds',
             'inlineDefinitions',
             'variables',
+            'networkPolicyJson',
             'stations',
             'edges',
             'clientUpdatedAt',

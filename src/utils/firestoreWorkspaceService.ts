@@ -1,6 +1,7 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   limit,
@@ -180,6 +181,7 @@ export async function saveDefinitionToCatalog(
         tags: payload.tags,
         inputs: payload.inputs,
         outputs: payload.outputs,
+        mandatory: payload.mandatory ?? deleteField(),
         updatedAt: serverTimestamp(),
       });
     } catch (error) {
@@ -224,6 +226,7 @@ export async function saveDefinitionsBatchToCatalog(
           tags: payload.tags,
           inputs: payload.inputs,
           outputs: payload.outputs,
+          mandatory: payload.mandatory ?? deleteField(),
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -321,8 +324,10 @@ export async function saveWorkflowToCatalog(
         globalBinaryFileIds: payload.globalBinaryFileIds,
         mcpServerIds: payload.mcpServerIds,
         workflowTemplateId: payload.workflowTemplateId,
+        workflowPolicyIds: payload.workflowPolicyIds,
         inlineDefinitions: payload.inlineDefinitions,
         variables: payload.variables,
+        networkPolicyJson: payload.networkPolicyJson ?? deleteField(),
         stations: payload.stations,
         edges: payload.edges,
         clientUpdatedAt: payload.clientUpdatedAt,

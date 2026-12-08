@@ -1,5 +1,17 @@
 # PipeSpec Shared Catalog Firestore Security Specification (Phase 0 TDD)
 
+## Workflow policies
+
+Workflow policy definitions in the shared Library can be assigned together. Marking a policy mandatory automatically assigns it to workflows on creation, import and export; it cannot be removed while mandatory. Existing workflows also pick up mandatory policies when displayed or exported. Unmarking a policy leaves existing assignments in place until removed. Policies are advisory instructions, not enforcement. Mandatory status is shared publicly with the policy, so any contributor who can edit their own policy can make it mandatory for users of the shared catalog.
+
+Single-workflow bundles preserve policy assignments and mandatory status in `pipeline.json` and policy Markdown. Older workflows with a single policy are migrated on load. Multi-workflow bundle import remains unsupported.
+
+## Workflow network policies
+
+The Security tab configures one browser-local advisory network policy for every workflow export. It starts with an empty allowlist (deny all network calls), and takes precedence over any older per-workflow policy. It is not network enforcement. Air-gapped execution requires independent controls covering the harness, tools, MCP servers, and subprocesses. IP/port filtering alone does not enforce HTTP paths or methods. PipeSpec itself may use cloud services; this policy does not make the editor offline.
+
+Exports, including workspace backups, contain the shared policy and its destinations; do not put credentials in the policy or share sensitive hostnames unintentionally. The browser-local policy is not synchronized to the public catalog, and importing a backup does not replace the browser-local policy. Previously saved per-workflow policies remain part of those workflows, and published workflows are publicly readable. Multi-workflow bundle import is not supported.
+
 ## 1. Data Invariants & Access Model
 
 1. **Public Read Catalog (Zero PII)**: `/definitions/{definitionId}`, `/mcpServers/{serverId}`, `/workflows/{workflowId}`, `/binaryFiles/{fileId}`, and `/workflowCollections/{collectionId}` store publicly usable stations, AI agents, skills, workflow policies, MCP server configs, workflows, binary/reference file metadata, and curated workflow collections. Zero PII (no email, phone, or address) is stored in any document.

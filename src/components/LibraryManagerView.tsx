@@ -671,14 +671,14 @@ export function LibraryManagerView({
 
         {/* High-density table (md+) */}
         <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-          <table className="w-full text-left border-collapse">
+          <table className="w-full table-fixed text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                 <th className="py-2.5 px-4">Name, Description & Tags</th>
-                <th className="py-2.5 px-4">Type</th>
-                <th className="py-2.5 px-4">Frontmatter Spec</th>
-                <th className="py-2.5 px-4">Export Path</th>
-                <th className="py-2.5 px-4 text-right">Actions</th>
+                <th className="w-24 py-2.5 px-4">Type</th>
+                <th className="w-36 py-2.5 px-4">Frontmatter Spec</th>
+                <th className="w-1/4 py-2.5 px-4">Export Path</th>
+                <th className="w-32 py-2.5 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
@@ -691,8 +691,8 @@ export function LibraryManagerView({
               ) : (
                 filtered.map((def) => (
                   <tr key={def.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                    <td className="py-3 px-4 max-w-md">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100">{def.name}</div>
+                    <td className="py-3 px-4">
+                      <div className="font-semibold text-slate-900 dark:text-slate-100 break-words">{def.name}</div>
                       <div className="text-slate-500 dark:text-slate-400 truncate mt-0.5">{def.description}</div>
                       {def.tags && def.tags.length > 0 && (
                         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -706,7 +706,7 @@ export function LibraryManagerView({
                                 aria-pressed={active}
                                 title={active ? `Clear #${tag} filter` : `Filter library by #${tag}`}
                                 onClick={() => setSelectedTag((c) => (c === tag ? null : tag))}
-                                className={`px-1.5 py-px font-mono text-[10.5px] rounded border transition-colors cursor-pointer ${
+                                className={`max-w-full break-words text-left px-1.5 py-px font-mono text-[10.5px] rounded border transition-colors cursor-pointer ${
                                   active ? palette.inlineActive : palette.inline
                                 }`}
                               >
@@ -717,13 +717,13 @@ export function LibraryManagerView({
                         </div>
                       )}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap text-slate-600 dark:text-slate-300 font-medium">
+                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium">
                       {KIND_DISPLAY[def.kind]}
                     </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
+                    <td className="py-3 px-4">
                       {renderValidationSummary(def)}
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
                       {getExportFolder(def.kind)}/{def.filename}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">

@@ -17,6 +17,7 @@ import {
 import { getWorkflowHarnessLabel } from '../../utils/frontmatterValidator';
 import { slugify } from '../../utils/markdownParser';
 import { sanitizeVariableKey } from '../../utils/workflowVariables';
+import { getWorkflowPolicyIds } from '../../utils/workflowPolicies';
 
 interface WorkflowSettingsViewProps {
   workflow: WorkflowConfig;
@@ -240,31 +241,22 @@ export function WorkflowSettingsView({
         </div>
 
         {allWorkflows.length > 0 && (
-          <div>
-            <label
-              htmlFor="workflow-policy-select"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-            >
-              Base Workflow Policy (.md)
-            </label>
-            <select
-              id="workflow-policy-select"
-              value={workflow.workflowTemplateId || ''}
-              onChange={(e) =>
-                onUpdateWorkflow({
-                  workflowTemplateId: e.target.value || null,
-                })
-              }
-              className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400"
-            >
-              <option value="">None attached</option>
-              {allWorkflows.map((wf) => (
-                <option key={wf.id} value={wf.id}>
-                  {wf.name} ({wf.filename})
-                </option>
-              ))}
-            </select>
-          </div>
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-slate-700 dark:text-slate-300">Workflow policies (.md)</legend>
+            {allWorkflows.map((policy) => {
+              const ids = getWorkflowPolicyIds(workflow, allWorkflows);
+              return (
+                <label key={policy.id} className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+                  <input type="checkbox" checked={ids.includes(policy.id)} disabled={policy.mandatory}
+                    onChange={(event) => {
+                      const workflowPolicyIds = event.target.checked ? [...ids, policy.id] : ids.filter((id) => id !== policy.id);
+                      onUpdateWorkflow({ workflowPolicyIds, workflowTemplateId: workflowPolicyIds[0] ?? null });
+                    }} />
+                  {policy.name} ({policy.filename}){policy.mandatory ? ' — mandatory' : ''}
+                </label>
+              );
+            })}
+          </fieldset>
         )}
 
         <label className="flex items-start gap-2.5 pt-1 cursor-pointer">

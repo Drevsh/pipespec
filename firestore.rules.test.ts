@@ -73,12 +73,13 @@ function evaluateSharedCatalogRule(params: {
   if (collection === 'definitions') {
     const allowed = new Set([
       'id', 'ownerId', 'visibility', 'kind', 'name', 'filename', 'description',
-      'content', 'tags', 'inputs', 'outputs', 'createdAt', 'updatedAt',
+      'content', 'tags', 'inputs', 'outputs', 'mandatory', 'createdAt', 'updatedAt',
     ]);
     const keys = Object.keys(incomingDoc);
-    if (keys.length !== allowed.size || keys.some((k) => !allowed.has(k))) return 'PERMISSION_DENIED';
+    if (keys.some((k) => !allowed.has(k)) || keys.length !== allowed.size - (keys.includes('mandatory') ? 0 : 1)) return 'PERMISSION_DENIED';
     if (incomingDoc.id !== docId || !isValidId(incomingDoc.id)) return 'PERMISSION_DENIED';
     if (!['station', 'agent', 'skill', 'workflow'].includes(String(incomingDoc.kind))) return 'PERMISSION_DENIED';
+    if ('mandatory' in incomingDoc && (incomingDoc.kind !== 'workflow' || typeof incomingDoc.mandatory !== 'boolean')) return 'PERMISSION_DENIED';
     if (typeof incomingDoc.name !== 'string' || incomingDoc.name.length < 1 || incomingDoc.name.length > 200) return 'PERMISSION_DENIED';
     if (!isBoundedStringList(incomingDoc.tags, 30)) return 'PERMISSION_DENIED';
     if (!isBoundedStringList(incomingDoc.inputs, 50)) return 'PERMISSION_DENIED';
@@ -211,6 +212,8 @@ test('firestore.rules secures all shared public-read / verified-write blueprint 
   assert.ok(rulesText.includes("existing().visibility == 'public'"));
   assert.ok(rulesText.includes('request.auth.token.email_verified == true'));
   assert.ok(!rulesText.includes('allow read: if true'));
+  assert.ok(rulesText.includes("!('mandatory' in data) || (data.kind == 'workflow' && data.mandatory is bool)"));
+  assert.ok(rulesText.includes("!('workflowPolicyIds' in data) || isBoundedStringList(data.workflowPolicyIds, 100)"));
 
   for (const path of Object.keys(blueprint.firestore)) {
     assert.ok(

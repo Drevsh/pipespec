@@ -44,6 +44,7 @@ import type {
   WorkflowCollection,
   WorkflowConfig,
   WorkflowHarness,
+  WorkflowNetworkPolicy,
 } from '../types/pipeline';
 import {
   buildPipelineStateFromImport,
@@ -113,6 +114,8 @@ import {
 import { generateWorkflowCollectionId } from '../utils/firestoreSerializer';
 import type { PublicCatalogData } from '../utils/firestoreWorkspaceService';
 import { computeCollectionMembershipUpdate } from '../utils/workflowCollectionFilters';
+import { applySharedNetworkPolicy, loadSharedNetworkPolicy, saveSharedNetworkPolicy } from '../utils/networkPolicy';
+import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds } from '../utils/workflowPolicies';
 import {
   createInitialEditorUiState,
   editorUiReducer,
@@ -129,6 +132,9 @@ export interface WorkspaceContextValue {
   setExportHarness: (harness: ExportHarnessPreset) => void;
   workspace: WorkspaceCollection;
   state: PipelineState;
+  exportState: PipelineState;
+  sharedNetworkPolicy: WorkflowNetworkPolicy;
+  updateSharedNetworkPolicy: (policy: WorkflowNetworkPolicy) => boolean;
   ui: EditorUiState;
   dispatchUi: Dispatch<EditorUiAction>;
 
@@ -268,6 +274,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
   const [exportHarness, setExportHarness] =
     useState<ExportHarnessPreset>(loadInitialHarness);
+  const [sharedNetworkPolicy, setSharedNetworkPolicy] = useState<WorkflowNetworkPolicy>(
+    () => loadSharedNetworkPolicy(window.localStorage),
+  );
   const initialDraftRef = useRef<SavedWorkflowRecord | null>(null);
   if (!initialDraftRef.current) {
     initialDraftRef.current = loadLocalCurrentWorkflow();
@@ -313,13 +322,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const lintReport = useMemo(() => lintPipeline(state), [state]);
 
+  const exportState = useMemo(
+    () => applySharedNetworkPolicy(state, sharedNetworkPolicy),
+    [state, sharedNetworkPolicy],
+  );
+
   const generatedMarkdown = useMemo(
     () =>
-      generateWorkflowMarkdown(state, {
+      generateWorkflowMarkdown(exportState, {
         harness: exportHarness,
         resolveVariables: ui.resolveVariables,
       }),
-    [state, exportHarness, ui.resolveVariables],
+    [exportState, exportHarness, ui.resolveVariables],
   );
 
   const historyCanUndo = canUndo(history);
@@ -357,6 +371,31 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       dispatchUi({ type: 'CLEAR_NOTICE_IF_MATCH', notice: message });
     }, 3200);
   }, []);
+
+  const updateSharedNetworkPolicy = useCallback((policy: WorkflowNetworkPolicy): boolean => {
+    try {
+      const saved = saveSharedNetworkPolicy(window.localStorage, policy);
+      setSharedNetworkPolicy(saved);
+      return true;
+    } catch (error) {
+      showNotice(error instanceof Error ? `Could not save network policy: ${error.message}` : 'Could not save network policy.');
+      return false;
+    }
+  }, [showNotice]);
+
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.storageArea !== window.localStorage) return;
+      try {
+        setSharedNetworkPolicy(loadSharedNetworkPolicy(window.localStorage));
+      } catch (error) {
+        setSharedNetworkPolicy({ enabled: true, destinations: [] });
+        showNotice(error instanceof Error ? `Invalid shared network policy; denying all calls: ${error.message}` : 'Invalid shared network policy; denying all calls.');
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, [showNotice]);
 
   // Hydrate shared public catalog definitions, MCP servers & binary files into the active editor state
   // without discarding the user's current local workflow graph.
@@ -818,7 +857,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             const definitions = exists
               ? prev.definitions.map((d) => (d.id === def.id ? def : d))
               : [def, ...prev.definitions];
-            return { ...prev, definitions };
+            return applyMandatoryWorkflowPolicies({ ...prev, definitions });
           },
           isNew ? `Add ${def.name}` : `Edit ${def.name}`,
         );
@@ -861,6 +900,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                   prev.workflow.workflowTemplateId === defId
                     ? null
                     : prev.workflow.workflowTemplateId,
+                workflowPolicyIds: getWorkflowPolicyIds(prev.workflow, prev.definitions).filter((id) => id !== defId),
               },
               definitions: prev.definitions.filter((d) => d.id !== defId),
               stations: prev.stations
@@ -1519,9 +1559,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             };
           }
           if (kind === 'workflow') {
+            const ids = getWorkflowPolicyIds(prev.workflow, prev.definitions);
+            const workflowPolicyIds = [...new Set([...ids, defId])];
             return {
               ...prev,
-              workflow: { ...prev.workflow, workflowTemplateId: defId },
+              workflow: { ...prev.workflow, workflowPolicyIds, workflowTemplateId: workflowPolicyIds[0] ?? null },
             };
           }
           return prev;
@@ -1535,6 +1577,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const handleRemoveGlobal = useCallback(
     (defId: string, kind: DefinitionKind) => {
+      if (kind === 'workflow' && state.definitions.some((def) => def.id === defId && def.mandatory)) {
+        showNotice('Mandatory policies cannot be removed from a workflow.');
+        return;
+      }
       commitState(
         (prev) => {
           if (kind === 'agent') {
@@ -1556,9 +1602,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             };
           }
           if (kind === 'workflow') {
+            const workflowPolicyIds = getWorkflowPolicyIds(prev.workflow, prev.definitions).filter((id) => id !== defId);
             return {
               ...prev,
-              workflow: { ...prev.workflow, workflowTemplateId: null },
+              workflow: { ...prev.workflow, workflowPolicyIds, workflowTemplateId: workflowPolicyIds[0] ?? null },
             };
           }
           return prev;
@@ -1566,7 +1613,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         `Remove global ${kind}`,
       );
     },
-    [commitState],
+    [commitState, state.definitions, showNotice],
   );
 
   const handleToggleGlobalAssignment = useCallback(
@@ -1584,7 +1631,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           handleAssignGlobal(def.id, 'skill');
         }
       } else if (def.kind === 'workflow') {
-        if (state.workflow.workflowTemplateId === def.id) {
+        if (getWorkflowPolicyIds(state.workflow, state.definitions).includes(def.id)) {
           handleRemoveGlobal(def.id, 'workflow');
         } else {
           handleAssignGlobal(def.id, 'workflow');
@@ -1595,6 +1642,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       state.workflow.globalAgentIds,
       state.workflow.globalSkillIds,
       state.workflow.workflowTemplateId,
+      state.workflow.workflowPolicyIds,
+      state.definitions,
       handleRemoveGlobal,
       handleAssignGlobal,
     ],
@@ -2062,6 +2111,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
         nextState = result.state;
       }
+      nextState = applyMandatoryWorkflowPolicies(nextState);
 
       const newId = generateWorkflowRecordId();
       const nowIso = new Date().toISOString();
@@ -2212,7 +2262,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const newId = generateWorkflowRecordId();
       setActiveWorkflowId(newId);
       setActiveUpdatedAt(new Date().toISOString());
-      setHistory(createHistoryState(clonedState));
+      setHistory(createHistoryState(applyMandatoryWorkflowPolicies(clonedState)));
       setExportHarness(
         getDefaultExportHarness(clonedState.workflow.targetHarness || 'opencode'),
       );
@@ -2281,7 +2331,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const handleExportWorkspaceBackup = useCallback(() => {
-    const json = serializeWorkspaceBackup(workspace);
+    const json = serializeWorkspaceBackup({
+      ...workspace,
+      workflows: workspace.workflows.map((record) => ({
+        ...record,
+        state: applyMandatoryWorkflowPolicies(applySharedNetworkPolicy(record.state, sharedNetworkPolicy)),
+      })),
+    });
     const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -2292,7 +2348,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     document.body.removeChild(link);
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     showNotice(`Exported current workflow backup to JSON`);
-  }, [workspace, showNotice]);
+  }, [workspace, sharedNetworkPolicy, showNotice]);
 
   const handleImportPipelineJson = useCallback(
     async (file: File) => {
@@ -2305,11 +2361,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
               ? 'github-claude'
               : 'opencode';
           commitState(
-            (prev) => ({
+            (prev) => applyMandatoryWorkflowPolicies({
               ...prev,
               workflow: {
                 ...prev.workflow,
                 ...parsed.workflow,
+                workflowPolicyIds: Array.isArray(parsed.workflow.workflowPolicyIds)
+                  ? parsed.workflow.workflowPolicyIds
+                  : undefined,
                 targetHarness: importedHarness,
               },
               stations: parsed.stations,
@@ -2344,12 +2403,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           setActiveWorkflowId(generateWorkflowRecordId());
           setActiveUpdatedAt(new Date().toISOString());
           setHistory(
-            createHistoryState({
+            createHistoryState(applyMandatoryWorkflowPolicies({
               ...active.state,
               definitions: state.definitions,
               mcpServers: state.mcpServers || [],
               binaryFiles: state.binaryFiles || [],
-            }),
+            })),
           );
           setExportHarness(
             getDefaultExportHarness(active.state.workflow.targetHarness || 'opencode'),
@@ -2430,12 +2489,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setActiveWorkflowId(generateWorkflowRecordId());
         setActiveUpdatedAt(new Date().toISOString());
         setHistory(
-          createHistoryState({
+          createHistoryState(applyMandatoryWorkflowPolicies({
             ...active.state,
             definitions: state.definitions,
             mcpServers: state.mcpServers || [],
             binaryFiles: state.binaryFiles || [],
-          }),
+          })),
         );
         setExportHarness(
           getDefaultExportHarness(active.state.workflow.targetHarness || 'opencode'),
@@ -2514,12 +2573,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setActiveWorkflowId(newId);
       setActiveUpdatedAt(new Date().toISOString());
       setHistory(
-        createHistoryState({
+        createHistoryState(applyMandatoryWorkflowPolicies({
           ...builtState,
           definitions: canContribute ? builtState.definitions : state.definitions,
           mcpServers: canContribute ? builtState.mcpServers : state.mcpServers,
           binaryFiles: state.binaryFiles || [],
-        }),
+        })),
       );
       setExportHarness(getDefaultExportHarness(targetHarness));
       dispatchUi({
@@ -2792,6 +2851,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setExportHarness,
     workspace,
     state,
+    exportState,
+    sharedNetworkPolicy,
+    updateSharedNetworkPolicy,
     ui,
     dispatchUi,
     activeWorkflowHarness,

@@ -11,6 +11,7 @@ import type {
   WorkflowHarness,
   WorkflowVariable,
 } from '../types/pipeline';
+import { getWorkflowPolicyIds } from './workflowPolicies';
 import { getStationWidth } from '../features/canvas/canvasGeometry';
 import {
   buildBinaryStoragePath,
@@ -21,6 +22,7 @@ import {
 import { slugify } from './markdownParser';
 import { normalizeMcpServer } from './mcpConfig';
 import { normalizeDefinitionsList } from './workspaceMigrations';
+import { NetworkPolicyError, parseNetworkPolicy } from './networkPolicy';
 import type { SavedWorkflowRecord } from './workspaceStore';
 
 // Blueprint-synchronized volumetric limits & patterns (mirrors firebase-blueprint.json & firestore.rules)
@@ -130,6 +132,7 @@ export interface SerializedDefinitionData {
   tags: string[];
   inputs: string[];
   outputs: string[];
+  mandatory?: boolean;
 }
 
 export interface SerializedMcpServerData {
@@ -158,8 +161,10 @@ export interface SerializedWorkflowData {
   globalBinaryFileIds: string[];
   mcpServerIds: string[];
   workflowTemplateId: string;
+  workflowPolicyIds?: string[];
   inlineDefinitions: boolean;
   variables: WorkflowVariable[];
+  networkPolicyJson?: string;
   stations: CanvasStation[];
   edges: PipelineEdge[];
   clientUpdatedAt: string;
@@ -221,6 +226,7 @@ export function serializeDefinitionForFirestore(
     tags: sanitizeStringList(def.tags, FIRESTORE_LIMITS.maxTags),
     inputs: sanitizeStringList(def.inputs, FIRESTORE_LIMITS.maxInputsOutputs),
     outputs: sanitizeStringList(def.outputs, FIRESTORE_LIMITS.maxInputsOutputs),
+    ...(safeKind === 'workflow' ? { mandatory: Boolean(def.mandatory) } : {}),
   };
 }
 
@@ -244,6 +250,7 @@ export function deserializeDefinitionFromFirestore(
     tags: sanitizeStringList(raw.tags, FIRESTORE_LIMITS.maxTags),
     ...(inputs.length > 0 ? { inputs } : {}),
     ...(outputs.length > 0 ? { outputs } : {}),
+    ...(kind === 'workflow' && raw.mandatory === true ? { mandatory: true } : {}),
   };
 }
 
@@ -376,6 +383,11 @@ export function serializeWorkflowForFirestore(
   ownerId: string,
 ): SerializedWorkflowData {
   const wf = record.state.workflow;
+  const workflowPolicyIds = getWorkflowPolicyIds(wf, record.state.definitions);
+  if (workflowPolicyIds.length > FIRESTORE_LIMITS.maxAssignedIds) {
+    throw new Error(`Cannot publish a workflow with more than ${FIRESTORE_LIMITS.maxAssignedIds} policies.`);
+  }
+  const networkPolicy = parseNetworkPolicy(wf.networkPolicy);
   const safeId = sanitizeFirestoreId(record.id, 'wf');
   const safeTitle = clampString(
     (wf.title || '').trim() || 'Untitled AI Pipeline',
@@ -385,7 +397,7 @@ export function serializeWorkflowForFirestore(
   const safeHarness: WorkflowHarness = VALID_HARNESSES.includes(wf.targetHarness)
     ? wf.targetHarness
     : 'opencode';
-  const rawTemplateId = (wf.workflowTemplateId || '').trim();
+  const rawTemplateId = (workflowPolicyIds[0] || '').trim();
   const safeTemplateId =
     rawTemplateId && FIRESTORE_LIMITS.idPattern.test(rawTemplateId)
       ? rawTemplateId.slice(0, FIRESTORE_LIMITS.maxIdLength)
@@ -408,8 +420,10 @@ export function serializeWorkflowForFirestore(
     globalBinaryFileIds: sanitizeIdList(wf.globalBinaryFileIds, FIRESTORE_LIMITS.maxAssignedIds),
     mcpServerIds: sanitizeIdList(wf.mcpServerIds, FIRESTORE_LIMITS.maxAssignedIds),
     workflowTemplateId: safeTemplateId,
+    workflowPolicyIds: sanitizeIdList(workflowPolicyIds, FIRESTORE_LIMITS.maxAssignedIds),
     inlineDefinitions: Boolean(wf.inlineDefinitions),
     variables: sanitizeVariables(wf.variables),
+    ...(networkPolicy ? { networkPolicyJson: JSON.stringify(networkPolicy) } : {}),
     stations: sanitizeStations(record.state.stations),
     edges: sanitizeEdges(record.state.edges),
     clientUpdatedAt: clampString(
@@ -439,6 +453,20 @@ export function deserializeWorkflowFromFirestore(
     typeof raw.workflowTemplateId === 'string' && raw.workflowTemplateId.trim()
       ? raw.workflowTemplateId.trim()
       : null;
+  let networkPolicy;
+  if ('networkPolicyJson' in raw) {
+    if (typeof raw.networkPolicyJson !== 'string') {
+      throw new NetworkPolicyError('Invalid published workflow network policy.');
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw.networkPolicyJson);
+    } catch {
+      throw new NetworkPolicyError('Invalid published workflow network policy JSON.');
+    }
+    networkPolicy = parseNetworkPolicy(parsed);
+    if (!networkPolicy) throw new NetworkPolicyError('Invalid published workflow network policy.');
+  }
 
   return {
     id: raw.id,
@@ -461,8 +489,12 @@ export function deserializeWorkflowFromFirestore(
         ),
         mcpServerIds: sanitizeIdList(raw.mcpServerIds, FIRESTORE_LIMITS.maxAssignedIds),
         workflowTemplateId,
+        workflowPolicyIds: Array.isArray(raw.workflowPolicyIds)
+          ? sanitizeIdList(raw.workflowPolicyIds, FIRESTORE_LIMITS.maxAssignedIds)
+          : undefined,
         inlineDefinitions: Boolean(raw.inlineDefinitions),
         variables: sanitizeVariables(raw.variables as WorkflowVariable[] | undefined),
+        networkPolicy,
       },
       definitions,
       mcpServers,
@@ -723,7 +755,14 @@ export function mergeCatalogWithStarters(params: {
   const ownerByWorkflowId: Record<string, string> = {};
   const workflows: SavedWorkflowRecord[] = [];
   for (const raw of params.remoteWorkflowDocs) {
-    const wf = deserializeWorkflowFromFirestore(raw, definitions, mcpServers, binaryFiles);
+    let wf;
+    try {
+      wf = deserializeWorkflowFromFirestore(raw, definitions, mcpServers, binaryFiles);
+    } catch (error) {
+      if (!(error instanceof NetworkPolicyError)) throw error;
+      console.error(`Skipping published workflow ${String(raw.id)}: ${error.message}`);
+      continue;
+    }
     if (!wf) continue;
     workflows.push(wf);
     if (typeof raw.ownerId === 'string' && raw.ownerId) {

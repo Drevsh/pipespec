@@ -15,6 +15,7 @@ export function AppModals() {
   const {
     workspace,
     state,
+    exportState,
     ui,
     exportHarness,
     setExportHarness,
@@ -178,7 +179,7 @@ export function AppModals() {
 
       {modal?.type === 'export' && (
         <ExportModal
-          state={state}
+          state={exportState}
           harness={exportHarness}
           onChangeHarness={setExportHarness}
           onToggleInlineDefinitions={(inline) =>

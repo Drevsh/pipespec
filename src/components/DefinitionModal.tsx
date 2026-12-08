@@ -142,6 +142,7 @@ export function DefinitionModal({
   const [name, setName] = useState(initialDefinition?.name || '');
   const [filename, setFilename] = useState(initialDefinition?.filename || '');
   const [tags, setTags] = useState<string[]>(initialDefinition?.tags || []);
+  const [mandatory, setMandatory] = useState(initialDefinition?.mandatory === true);
   const [tagDraft, setTagDraft] = useState('');
   const [content, setContent] = useState(
     initialDefinition?.content || makeInitialContent('', []),
@@ -281,6 +282,7 @@ export function DefinitionModal({
       filename: effectiveFilename,
       tags: normalizeTags(effectiveTags.length > 0 ? effectiveTags : parsed.tags),
       content: effectiveContent + '\n',
+      ...(kind === 'workflow' ? { mandatory } : {}),
     };
 
     onSave(finalDef, isNew);
@@ -328,6 +330,12 @@ export function DefinitionModal({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-5 space-y-4">
+          {kind === 'workflow' && (
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+              <input type="checkbox" checked={mandatory} disabled={isReadOnly} onChange={(event) => setMandatory(event.target.checked)} />
+              Mandatory: automatically assign this policy to workflows
+            </label>
+          )}
           {isReadOnly && (
             <div
               data-testid="definition-readonly-banner"

@@ -500,5 +500,6 @@ export function parseMarkdownDefinition(
     tags,
     inputs,
     outputs,
+    ...(kind === 'workflow' && meta.mandatory === 'true' ? { mandatory: true } : {}),
   };
 }

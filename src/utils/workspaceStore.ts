@@ -5,6 +5,7 @@ import type {
   PipelineState,
 } from '../types/pipeline';
 import { mergeMcpServers, normalizeMcpServer } from './mcpConfig';
+import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds } from './workflowPolicies';
 import {
   CURRENT_WORKSPACE_SCHEMA_VERSION,
   mergeSharedDefinitions,
@@ -85,6 +86,7 @@ function hydrateWorkspaceRecords(
           globalSkillIds: filteredGlobalSkills,
           globalBinaryFileIds: filteredGlobalBinaryFiles,
           workflowTemplateId: templateId,
+          workflowPolicyIds: getWorkflowPolicyIds(wf, definitions).filter((id) => validDefIds.has(id)),
           mcpServerIds: filteredMcpIds,
         },
         definitions,
@@ -103,12 +105,12 @@ export function createInitialWorkspace(
   const definitions = normalizeDefinitionsList(initialState.definitions || []);
   const mcpServers = (initialState.mcpServers || []).map(normalizeMcpServer);
   const binaryFiles = Array.isArray(initialState.binaryFiles) ? initialState.binaryFiles : [];
-  const hydratedState: PipelineState = {
+  const hydratedState: PipelineState = applyMandatoryWorkflowPolicies({
     ...initialState,
     definitions,
     mcpServers,
     binaryFiles,
-  };
+  });
 
   return {
     version: CURRENT_WORKSPACE_SCHEMA_VERSION,
@@ -345,7 +347,9 @@ export function parseWorkspaceBackup(
       return { error: 'File is not a valid PipeSpec workspace backup.' };
     }
     return { workspace: migrated };
-  } catch {
-    return { error: 'Could not parse workspace backup JSON.' };
+  } catch (error) {
+    return { error: error instanceof SyntaxError
+      ? 'Could not parse workspace backup JSON.'
+      : error instanceof Error ? error.message : 'Could not import workspace backup.' };
   }
 }

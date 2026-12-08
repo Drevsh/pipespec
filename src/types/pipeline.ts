@@ -10,6 +10,7 @@ export interface MarkdownDefinition {
   tags: string[];
   inputs?: string[];
   outputs?: string[];
+  mandatory?: boolean;
 }
 
 export interface BinaryFileAsset {
@@ -60,6 +61,21 @@ export interface WorkflowVariable {
   description?: string;
 }
 
+export type NetworkProtocol = 'http' | 'https' | 'tcp' | 'udp';
+
+export interface NetworkDestination {
+  host: string;
+  port: number;
+  protocol: NetworkProtocol;
+  operations: string[];
+  path?: string;
+}
+
+export interface WorkflowNetworkPolicy {
+  enabled: boolean;
+  destinations: NetworkDestination[];
+}
+
 export type McpTransportType = 'stdio' | 'http';
 
 export interface McpServerConfig {
@@ -94,8 +110,10 @@ export interface WorkflowConfig {
   globalBinaryFileIds?: string[];
   mcpServerIds?: string[];
   workflowTemplateId: string | null;
+  workflowPolicyIds?: string[];
   inlineDefinitions: boolean;
   variables?: WorkflowVariable[];
+  networkPolicy?: WorkflowNetworkPolicy;
 }
 
 export interface PipelineState {

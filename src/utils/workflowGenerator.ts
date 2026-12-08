@@ -27,6 +27,8 @@ import {
   summarizeMcpServerTarget,
 } from './mcpConfig';
 import { substituteVariables } from './workflowVariables';
+import { networkPolicyMarkdown } from './networkPolicy';
+import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds, workflowPolicyExportContent } from './workflowPolicies';
 
 export interface TopologyResult {
   stages: CanvasStation[][];
@@ -215,6 +217,7 @@ export interface WorkflowMarkdownOptions {
   resolveVariables?: boolean;
   /** Optional pre-resolved map of BinaryFileAsset.id -> archive path (e.g., `files/spec.pdf`). */
   binaryExportPaths?: Map<string, string>;
+  definitionExportPaths?: Map<string, string>;
 }
 
 function relativeDefinitionPath(
@@ -279,9 +282,9 @@ export function generateWorkflowMarkdown(
   const assignedMcpServers = (state.workflow.mcpServerIds || [])
     .map((id) => mcpServerMap.get(id))
     .filter((s): s is McpServerConfig => Boolean(s));
-  const baseWorkflowTemplate = state.workflow.workflowTemplateId
-    ? defMap.get(state.workflow.workflowTemplateId)
-    : undefined;
+  const workflowPolicies = getWorkflowPolicyIds(state.workflow, state.definitions)
+    .map((id) => defMap.get(id))
+    .filter((def): def is MarkdownDefinition => Boolean(def && def.kind === 'workflow'));
 
   const title = state.workflow.title.trim() || 'Untitled AI Pipeline';
   const slug = slugify(state.workflow.slug || title);
@@ -316,6 +319,12 @@ export function generateWorkflowMarkdown(
     for (const skill of globalSkills) {
       lines.push(`  - ${relativeDefinitionPath(skill, harness)}`);
     }
+    if (workflowPolicies.length > 0) {
+      lines.push('workflow_policies:');
+      for (const policy of workflowPolicies) {
+        lines.push(`  - ${options.definitionExportPaths?.get(policy.id) || relativeDefinitionPath(policy, harness)}`);
+      }
+    }
   }
   if (globalBinaryFiles.length > 0) {
     lines.push('global_files:');
@@ -340,8 +349,10 @@ export function generateWorkflowMarkdown(
     lines.push('');
   }
 
-  if (baseWorkflowTemplate) {
-    lines.push(`> Base workflow guidance attached from \`${relativeDefinitionPath(baseWorkflowTemplate, harness)}\` (${baseWorkflowTemplate.name}).`);
+  lines.push(...networkPolicyMarkdown(state.workflow.networkPolicy));
+
+  for (const policy of workflowPolicies) {
+    lines.push(`> Base workflow guidance attached from \`${options.definitionExportPaths?.get(policy.id) || relativeDefinitionPath(policy, harness)}\` (${policy.name}).`);
     lines.push('');
   }
 
@@ -680,9 +691,7 @@ export function collectReferencedDefinitions(state: PipelineState): MarkdownDefi
   for (const id of state.workflow.globalSkillIds) {
     usedIds.add(id);
   }
-  if (state.workflow.workflowTemplateId) {
-    usedIds.add(state.workflow.workflowTemplateId);
-  }
+  for (const id of getWorkflowPolicyIds(state.workflow, state.definitions)) usedIds.add(id);
 
   for (const station of state.stations) {
     usedIds.add(station.definitionId);
@@ -713,6 +722,7 @@ export function buildExportManifest(
   state: PipelineState,
   options: ExportBundleOptions = {},
 ): ExportFileEntry[] {
+  state = applyMandatoryWorkflowPolicies(state);
   const {
     includeUnusedLibrary = false,
     includePipelineJson = true,
@@ -727,13 +737,6 @@ export function buildExportManifest(
     : collectReferencedBinaryFiles(state);
   const binaryExportPaths = resolveBinaryExportPaths(binaryFilesToExport);
 
-  const workflowMd = generateWorkflowMarkdown(state, { harness, binaryExportPaths });
-  entries.push({
-    path: 'WORKFLOW.md',
-    content: workflowMd,
-    category: 'workflow',
-    sizeBytes: new TextEncoder().encode(workflowMd).length,
-  });
   usedPaths.add('WORKFLOW.md');
 
   const defsToExport = includeUnusedLibrary
@@ -752,13 +755,22 @@ export function buildExportManifest(
     usedPaths.add(targetPath);
     resolvedPathByDefId.set(def.id, targetPath);
 
+    const content = workflowPolicyExportContent(def);
     entries.push({
       path: targetPath,
-      content: def.content,
+      content,
       category: def.kind === 'workflow' ? 'workflow' : def.kind,
-      sizeBytes: new TextEncoder().encode(def.content).length,
+      sizeBytes: new TextEncoder().encode(content).length,
     });
   }
+
+  const workflowMd = generateWorkflowMarkdown(state, { harness, binaryExportPaths, definitionExportPaths: resolvedPathByDefId });
+  entries.unshift({
+    path: 'WORKFLOW.md',
+    content: workflowMd,
+    category: 'workflow',
+    sizeBytes: new TextEncoder().encode(workflowMd).length,
+  });
 
   // Emit referenced (or all library) binary/reference files under files/<filename>
   const sortedBinaryFiles = [...binaryFilesToExport].sort((a, b) =>
@@ -823,6 +835,7 @@ export function buildExportManifest(
           kind: d.kind,
           name: d.name,
           filename: d.filename,
+          ...(d.kind === 'workflow' ? { mandatory: Boolean(d.mandatory) } : {}),
           path: resolvedPathByDefId.get(d.id) || relativeDefinitionPath(d, harness),
         })),
       },

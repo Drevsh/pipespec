@@ -36,6 +36,7 @@ import type {
   PipelineState,
   WorkflowCollection,
   WorkflowHarness,
+  WorkflowNetworkPolicy,
 } from '../types/pipeline';
 import {
   buildCollectionShareUrl,
@@ -44,6 +45,7 @@ import {
 import { getWorkflowHarnessLabel } from '../utils/frontmatterValidator';
 import { getHarnessPresetMeta, HARNESS_PRESETS } from '../utils/harnessPresets';
 import { slugify } from '../utils/markdownParser';
+import { applySharedNetworkPolicy } from '../utils/networkPolicy';
 import {
   buildMultiWorkflowExportManifest,
   resolveRecommendedExportHarness,
@@ -73,6 +75,7 @@ interface WorkflowsViewProps {
   workspace: WorkspaceCollection;
   activeState: PipelineState;
   activeHarness: WorkflowHarness;
+  sharedNetworkPolicy: WorkflowNetworkPolicy;
   workflowCollections?: WorkflowCollection[];
   cloudSyncStatus?: CloudSyncStatus;
   pendingCollectionParam?: string | null;
@@ -123,6 +126,7 @@ export function WorkflowsView({
   workspace,
   activeState,
   activeHarness,
+  sharedNetworkPolicy,
   workflowCollections = [],
   cloudSyncStatus = 'ready',
   pendingCollectionParam = null,
@@ -149,8 +153,11 @@ export function WorkflowsView({
 }: WorkflowsViewProps) {
   // Always evaluate against the latest live active workflow state
   const syncedWorkflows: SavedWorkflowRecord[] = useMemo(
-    () => upsertActiveWorkflowState(workspace, activeState).workflows,
-    [workspace, activeState],
+    () => upsertActiveWorkflowState(workspace, activeState).workflows.map((record) => ({
+      ...record,
+      state: applySharedNetworkPolicy(record.state, sharedNetworkPolicy),
+    })),
+    [workspace, activeState, sharedNetworkPolicy],
   );
 
   const workflowById = useMemo(

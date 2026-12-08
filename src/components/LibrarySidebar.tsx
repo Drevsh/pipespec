@@ -52,7 +52,7 @@ interface LibrarySidebarProps {
   globalAgentIds: string[];
   globalSkillIds: string[];
   globalBinaryFileIds?: string[];
-  workflowTemplateId: string | null;
+  workflowPolicyIds: string[];
   selectedStation?: CanvasStation | null;
   stationUsageCounts?: Record<string, number>;
   canContribute?: boolean;
@@ -153,7 +153,7 @@ export function LibrarySidebar({
   globalAgentIds,
   globalSkillIds,
   globalBinaryFileIds = [],
-  workflowTemplateId,
+  workflowPolicyIds,
   selectedStation = null,
   stationUsageCounts = {},
   canContribute = true,
@@ -350,7 +350,7 @@ export function LibrarySidebar({
   const isAssignedGlobally = (def: MarkdownDefinition) => {
     if (def.kind === 'agent') return globalAgentIds.includes(def.id);
     if (def.kind === 'skill') return globalSkillIds.includes(def.id);
-    if (def.kind === 'workflow') return workflowTemplateId === def.id;
+    if (def.kind === 'workflow') return workflowPolicyIds.includes(def.id);
     return false;
   };
 
@@ -801,14 +801,17 @@ export function LibrarySidebar({
                                         )}
                                         <button
                                           type="button"
+                                          disabled={def.kind === 'workflow' && def.mandatory}
                                           onClick={() => onToggleGlobalAssignment(def)}
                                           aria-pressed={globalActive}
                                           title={
-                                            globalActive
+                                            def.kind === 'workflow' && def.mandatory
+                                              ? 'Mandatory policy'
+                                              : globalActive
                                               ? `Assigned globally — click to remove`
                                               : `Assign to entire workflow`
                                           }
-                                          aria-label={`${globalActive ? 'Remove' : 'Assign'} ${def.name} ${globalActive ? 'from' : 'to'} whole workflow`}
+                                          aria-label={def.kind === 'workflow' && def.mandatory ? `${def.name} is mandatory` : `${globalActive ? 'Remove' : 'Assign'} ${def.name} ${globalActive ? 'from' : 'to'} whole workflow`}
                                           className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                                             globalActive
                                               ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800'

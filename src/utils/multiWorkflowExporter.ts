@@ -15,6 +15,8 @@ import {
   resolveDefinitionExportPath,
 } from './harnessPresets';
 import { slugify } from './markdownParser';
+import { networkPolicyMarkdown } from './networkPolicy';
+import { applyMandatoryWorkflowPolicies, workflowPolicyExportContent } from './workflowPolicies';
 import { buildMcpExportFiles, checkMcpServerHarnessCompatibility } from './mcpConfig';
 import {
   buildExportManifest,
@@ -303,6 +305,7 @@ export function buildMultiWorkflowExportManifest(
   records: SavedWorkflowRecord[],
   options: MultiWorkflowExportOptions = {},
 ): MultiWorkflowExportResult {
+  records = records.map((record) => ({ ...record, state: applyMandatoryWorkflowPolicies(record.state) }));
   const {
     harness = 'generic',
     includePipelineJson = true,
@@ -469,18 +472,6 @@ export function buildMultiWorkflowExportManifest(
     const markdownPath = deduplicateExportPath(candidatePath, usedPaths);
     usedPaths.add(markdownPath);
 
-    const stateWithEffectiveSlug = {
-      ...rec.state,
-      workflow: {
-        ...rec.state.workflow,
-        slug: workflowId,
-      },
-    };
-    const content = generateWorkflowMarkdown(stateWithEffectiveSlug, {
-      harness,
-      binaryExportPaths,
-    });
-
     workflowMetas.push({
       recordId: rec.id,
       workflowId,
@@ -490,13 +481,6 @@ export function buildMultiWorkflowExportManifest(
       stationCount: rec.state.stations.length,
       edgeCount: rec.state.edges.length,
       markdownPath,
-    });
-
-    workflowEntries.push({
-      path: markdownPath,
-      content,
-      category: 'workflow',
-      sizeBytes: byteLength(content),
     });
   });
 
@@ -513,13 +497,29 @@ export function buildMultiWorkflowExportManifest(
     usedPaths.add(targetPath);
     resolvedPathByDefId.set(def.id, targetPath);
 
+    const content = workflowPolicyExportContent(def);
     definitionEntries.push({
       path: targetPath,
-      content: def.content,
+      content,
       category: def.kind === 'workflow' ? 'workflow' : def.kind,
-      sizeBytes: byteLength(def.content),
+      sizeBytes: byteLength(content),
     });
   }
+
+  records.forEach((record, index) => {
+    const state = { ...record.state, workflow: { ...record.state.workflow, slug: uniqueSlugs[index] } };
+    const content = generateWorkflowMarkdown(state, {
+      harness,
+      binaryExportPaths,
+      definitionExportPaths: resolvedPathByDefId,
+    });
+    workflowEntries.push({
+      path: workflowMetas[index].markdownPath,
+      content,
+      category: 'workflow',
+      sizeBytes: byteLength(content),
+    });
+  });
 
   // Sort & emit deduplicated binary/reference files under files/
   const sortedBinaryFiles = [...mergedBinaryFiles].sort((a, b) =>
@@ -549,10 +549,19 @@ export function buildMultiWorkflowExportManifest(
   }
 
   // Emit root WORKFLOW.md index first, then individual workflow specs, then merged definitions & files
-  const indexMd = buildMultiWorkflowIndexMarkdown(workflowMetas, harness, {
+  let indexMd = buildMultiWorkflowIndexMarkdown(workflowMetas, harness, {
     name: collectionName,
     description: collectionDescription,
   });
+  const firstNetworkPolicy = records[0].state.workflow.networkPolicy;
+  if (
+    firstNetworkPolicy?.enabled &&
+    records.every((record) => JSON.stringify(record.state.workflow.networkPolicy) === JSON.stringify(firstNetworkPolicy))
+  ) {
+    indexMd += `\n${networkPolicyMarkdown(firstNetworkPolicy).join('\n')}`;
+  } else if (records.some((record) => record.state.workflow.networkPolicy?.enabled)) {
+    indexMd += '\nBefore any network access, select a workflow and follow its network policy. Policies are specific to each workflow; do not combine their allowlists.\n';
+  }
   entries.push({
     path: 'WORKFLOW.md',
     content: indexMd,
@@ -623,6 +632,7 @@ export function buildMultiWorkflowExportManifest(
             kind: d.kind,
             name: d.name,
             filename: d.filename,
+            ...(d.kind === 'workflow' ? { mandatory: d.mandatory === true } : {}),
             path: resolvedPathByDefId.get(d.id) || resolveDefinitionExportPath(d, harness),
           })),
         },

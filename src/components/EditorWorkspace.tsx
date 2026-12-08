@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { PIPELINE_PRESETS } from '../data/starterLibrary';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
+import { getWorkflowPolicyIds } from '../utils/workflowPolicies';
 import type {
   BinaryFileAsset,
   DefinitionKind,
@@ -198,7 +199,7 @@ export function EditorWorkspace() {
     globalAgentIds: state.workflow.globalAgentIds,
     globalSkillIds: state.workflow.globalSkillIds,
     globalBinaryFileIds: state.workflow.globalBinaryFileIds || [],
-    workflowTemplateId: state.workflow.workflowTemplateId,
+    workflowPolicyIds: getWorkflowPolicyIds(state.workflow, state.definitions),
     selectedStation: multiSelection.length > 1 && ui.selectedStationId && multiSelection.includes(ui.selectedStationId) ? undefined : selectedStation,
     stationUsageCounts,
     canContribute,
@@ -301,7 +302,7 @@ export function EditorWorkspace() {
           globalSkillIds={state.workflow.globalSkillIds}
           globalBinaryFileIds={state.workflow.globalBinaryFileIds || []}
           workflowMcpServerIds={state.workflow.mcpServerIds || []}
-          workflowTemplateId={state.workflow.workflowTemplateId}
+          workflowPolicyIds={getWorkflowPolicyIds(state.workflow, state.definitions)}
           workflows={workspace.workflows}
           activeWorkflowId={workspace.activeWorkflowId}
           canContribute={canContribute}

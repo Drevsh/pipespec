@@ -1,0 +1,39 @@
+import type { MarkdownDefinition, PipelineState, WorkflowConfig } from '../types/pipeline';
+import { parseFrontmatter } from './markdownParser';
+
+export function getWorkflowPolicyIds(
+  workflow: WorkflowConfig,
+  definitions: MarkdownDefinition[],
+): string[] {
+  const assigned = Array.isArray(workflow.workflowPolicyIds)
+    ? workflow.workflowPolicyIds
+    : workflow.workflowTemplateId ? [workflow.workflowTemplateId] : [];
+  return [...new Set([
+    ...assigned.filter((id): id is string => typeof id === 'string'),
+    ...definitions.filter((def) => def.kind === 'workflow' && def.mandatory === true).map((def) => def.id),
+  ])];
+}
+
+export function applyMandatoryWorkflowPolicies(state: PipelineState): PipelineState {
+  const workflowPolicyIds = getWorkflowPolicyIds(state.workflow, state.definitions);
+  return {
+    ...state,
+    workflow: {
+      ...state.workflow,
+      workflowTemplateId: workflowPolicyIds[0] ?? null,
+      workflowPolicyIds,
+    },
+  };
+}
+
+export function workflowPolicyExportContent(def: MarkdownDefinition): string {
+  if (def.kind !== 'workflow') return def.content;
+  const parsed = parseFrontmatter(def.content);
+  if (parsed.unclosedFrontmatter) {
+    throw new Error(`Cannot export policy "${def.name}": its frontmatter is not closed.`);
+  }
+  const yaml = parsed.hasFrontmatter
+    ? parsed.rawYaml.split('\n').filter((line) => !/^mandatory\s*:/i.test(line)).join('\n').trimEnd()
+    : '';
+  return `---\n${yaml ? `${yaml}\n` : ''}mandatory: ${def.mandatory === true}\n---\n\n${parsed.body.trim()}\n`;
+}

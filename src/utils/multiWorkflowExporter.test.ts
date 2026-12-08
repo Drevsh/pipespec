@@ -40,6 +40,48 @@ test('single selected workflow delegates cleanly to canonical WORKFLOW.md bundle
   assert.equal(result.harnessMismatches.length, 0);
 });
 
+test('multi-workflow export assigns mandatory policies in every workflow and snapshot', () => {
+  const first = makeRecord('wf-1', 0, 'opencode', { slug: 'first' });
+  const second = makeRecord('wf-2', 0, 'opencode', { slug: 'second' });
+  const base = first.state.definitions.find((def) => def.kind === 'workflow')!;
+  const mandatory = { ...base, id: 'required-policy', name: 'Required policy', filename: 'required.md', mandatory: true };
+  for (const record of [first, second]) {
+    record.state.definitions.push(mandatory);
+    record.state.workflow.workflowPolicyIds = [];
+  }
+  const entries = buildMultiWorkflowExportManifest([first, second]).entries;
+  for (const path of ['workflows/first.md', 'workflows/second.md']) {
+    assert.match(entries.find((entry) => entry.path === path)!.content, /Required policy/);
+  }
+  const snapshot = JSON.parse(entries.find((entry) => entry.path === 'pipelines.json')!.content);
+  assert.deepEqual(snapshot.workflows.map((workflow: { workflow: { workflowPolicyIds: string[] } }) => workflow.workflow.workflowPolicyIds), [['required-policy'], ['required-policy']]);
+  assert.match(entries.find((entry) => entry.path.endsWith('required.md'))!.content, /mandatory: true/);
+});
+
+test('multi-workflow export keeps network allowlists isolated per workflow', () => {
+  const first = makeRecord('wf-1', 0, 'opencode', { slug: 'first' });
+  const second = makeRecord('wf-2', 1, 'opencode', { slug: 'second' });
+  first.state.workflow.networkPolicy = {
+    enabled: true,
+    destinations: [{ host: 'first.internal', port: 443, protocol: 'https', path: '/', operations: ['GET'] }],
+  };
+  second.state.workflow.networkPolicy = {
+    enabled: true,
+    destinations: [{ host: 'second.internal', port: 5432, protocol: 'tcp', operations: ['CONNECT'] }],
+  };
+  const entries = buildMultiWorkflowExportManifest([first, second]).entries;
+  const index = entries.find((entry) => entry.path === 'WORKFLOW.md')!.content;
+  const firstMd = entries.find((entry) => entry.path === 'workflows/first.md')!.content;
+  const secondMd = entries.find((entry) => entry.path === 'workflows/second.md')!.content;
+  assert.match(index, /do not combine their allowlists/);
+  assert.match(firstMd, /first\.internal/);
+  assert.doesNotMatch(firstMd, /second\.internal/);
+  assert.match(secondMd, /second\.internal/);
+  assert.doesNotMatch(secondMd, /first\.internal/);
+  const snapshot = JSON.parse(entries.find((entry) => entry.path === 'pipelines.json')!.content);
+  assert.deepEqual(snapshot.workflows[0].workflow.networkPolicy, first.state.workflow.networkPolicy);
+});
+
 test('merges and deduplicates stations, agents, skills, and MCP configs across multiple workflows', () => {
   const wf1 = makeRecord('wf-1', 0, 'opencode', {
     title: 'Feature Delivery',

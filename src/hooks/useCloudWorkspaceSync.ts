@@ -542,6 +542,12 @@ export function useCloudWorkspaceSync(params: {
         onNotifyRef.current('Only the original contributor can update this shared workflow.');
         return false;
       }
+      if (
+        record.state.workflow.networkPolicy?.destinations.length &&
+        !window.confirm('Publishing this workflow makes its network destinations publicly visible. Continue?')
+      ) {
+        return false;
+      }
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
