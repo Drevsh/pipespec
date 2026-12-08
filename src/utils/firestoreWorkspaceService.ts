@@ -5,7 +5,6 @@ import {
   doc,
   getDocs,
   getDocsFromServer,
-  documentId,
   limit,
   query,
   serverTimestamp,
@@ -260,8 +259,11 @@ export async function saveCatalogSkillsToFirestore(
     const snapshot = await getDocsFromServer(query(
       collection(db, 'definitions'),
       where('visibility', '==', 'public'),
-      where(documentId(), 'in', ids),
-    ));
+      // Match stored IDs so missing document references do not trigger visibility checks.
+      where('id', 'in', ids),
+    )).catch((error: unknown) => {
+      handleFirestoreError(error, OperationType.LIST, 'definitions (catalog skill lookup)');
+    });
     for (const entry of snapshot.docs) {
       const data = entry.data();
       existing.set(entry.id, { ownerId: data.ownerId, kind: data.kind });

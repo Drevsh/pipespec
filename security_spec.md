@@ -22,6 +22,8 @@ Settings lists public catalog URLs in Firestore. Verified contributors can add U
 
 Deploy the updated Firestore rules before using the shared `skillCatalogs` collection.
 
+For local testing, `npm run dev` serves a public, CORS-enabled demo catalog at `http://localhost:3000/api/demo-skill-catalog/` (or the configured development port). It is not served in production.
+
 ## 1. Data Invariants & Access Model
 
 1. **Public Read Catalog (Zero PII)**: `/definitions/{definitionId}`, `/mcpServers/{serverId}`, `/workflows/{workflowId}`, `/binaryFiles/{fileId}`, and `/workflowCollections/{collectionId}` store publicly usable stations, AI agents, skills, workflow policies, MCP server configs, workflows, binary/reference file metadata, and curated workflow collections. Zero PII (no email, phone, or address) is stored in any document.

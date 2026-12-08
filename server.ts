@@ -3,6 +3,7 @@ import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createBinaryFileRouter } from './src/server/binaryFileRoutes.ts';
+import { createDemoSkillCatalogRouter } from './src/server/demoSkillCatalog.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -18,6 +19,9 @@ async function startServer() {
 
   // API routes
   app.use('/api/binary-files', createBinaryFileRouter());
+  if (!isProduction) {
+    app.use('/api/demo-skill-catalog', createDemoSkillCatalogRouter());
+  }
 
   // Prevent unknown /api routes from falling through to SPA HTML
   app.use('/api', (_req, res) => {
@@ -41,6 +45,9 @@ async function startServer() {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`PipeSpec server listening on http://0.0.0.0:${PORT}`);
+    if (!isProduction) {
+      console.log(`Demo skill catalog: http://localhost:${PORT}/api/demo-skill-catalog/`);
+    }
   });
 }
 
