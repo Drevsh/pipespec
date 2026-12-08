@@ -19,6 +19,7 @@ import type {
   McpServerConfig,
   WorkflowCollection,
 } from '../types/pipeline';
+import { listBinaryFilesFromApi } from './binaryFileApiClient';
 import {
   mergeCatalogWithStarters,
   serializeBinaryFileForFirestore,
@@ -54,15 +55,17 @@ export interface PublicCatalogData {
 }
 
 /**
- * Loads all publicly readable shared definitions, MCP servers, binary files, workflows, and
- * workflow collections from Firestore. Available to every visitor regardless of sign-in state.
+ * Loads all publicly readable shared definitions, MCP servers, workflows, and
+ * workflow collections from Firestore alongside binary files stored in Cloud SQL.
+ * Available to every visitor regardless of sign-in state.
  */
 export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogData> {
   let remoteDefinitionDocs: Record<string, unknown>[] = [];
   let remoteMcpServerDocs: Record<string, unknown>[] = [];
-  let remoteBinaryFileDocs: Record<string, unknown>[] = [];
   let remoteWorkflowDocs: Record<string, unknown>[] = [];
   let remoteCollectionDocs: Record<string, unknown>[] = [];
+  let sqlBinaryFiles: BinaryFileAsset[] = [];
+  let sqlBinaryFileOwners: Record<string, string> = {};
 
   try {
     const snap = await getDocs(
@@ -106,19 +109,6 @@ export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogDat
   try {
     const snap = await getDocs(
       query(
-        collection(db, 'binaryFiles'),
-        where('visibility', '==', 'public'),
-        limit(COLLECTION_QUERY_LIMIT),
-      ),
-    );
-    remoteBinaryFileDocs = snap.docs.map((d) => ({ ...d.data(), id: d.id }));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, 'binaryFiles');
-  }
-
-  try {
-    const snap = await getDocs(
-      query(
         collection(db, 'workflowCollections'),
         where('visibility', '==', 'public'),
         limit(COLLECTION_QUERY_LIMIT),
@@ -129,22 +119,41 @@ export async function loadPublicCatalogFromFirestore(): Promise<PublicCatalogDat
     handleFirestoreError(error, OperationType.LIST, 'workflowCollections');
   }
 
+  try {
+    const result = await listBinaryFilesFromApi();
+    sqlBinaryFiles = result.binaryFiles;
+    sqlBinaryFileOwners = result.ownerByBinaryFileId;
+  } catch (error) {
+    console.warn('Could not load binary files from Cloud SQL API:', error);
+  }
+
   const merged = mergeCatalogWithStarters({
     starterDefinitions: STARTER_DEFINITIONS,
     starterMcpServers: STARTER_MCP_SERVERS,
     remoteDefinitionDocs,
     remoteMcpServerDocs,
-    remoteBinaryFileDocs,
+    remoteBinaryFileDocs: [],
     remoteWorkflowDocs,
     remoteCollectionDocs,
   });
 
+  const workflowsWithFiles = merged.workflows.map((wf) => ({
+    ...wf,
+    state: {
+      ...wf.state,
+      binaryFiles: sqlBinaryFiles,
+    },
+  }));
+
   return {
     ...merged,
+    binaryFiles: sqlBinaryFiles,
+    ownerByBinaryFileId: sqlBinaryFileOwners,
+    workflows: workflowsWithFiles,
     remoteCounts: {
       definitions: remoteDefinitionDocs.length,
       mcpServers: remoteMcpServerDocs.length,
-      binaryFiles: remoteBinaryFileDocs.length,
+      binaryFiles: sqlBinaryFiles.length,
       workflows: remoteWorkflowDocs.length,
       collections: remoteCollectionDocs.length,
     },

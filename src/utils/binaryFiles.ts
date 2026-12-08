@@ -106,9 +106,14 @@ export function buildBinaryStoragePath(
   return `public_files/${safeUid}/${safeId}/${cleanName}`;
 }
 
+const SAFE_API_BINARY_DOWNLOAD_PATH = /^\/api\/binary-files\/[a-zA-Z0-9_-]{1,128}\/content$/;
+
 export function isSafeDownloadUrl(url: string | null | undefined): boolean {
   const trimmed = (url || '').trim();
   if (!trimmed) return true;
+  if (SAFE_API_BINARY_DOWNLOAD_PATH.test(trimmed)) {
+    return true;
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:';

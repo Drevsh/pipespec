@@ -1,0 +1,251 @@
+import express from 'express';
+import type { Request, Response } from 'express';
+import multer from 'multer';
+import {
+  createBinaryFile,
+  deleteBinaryFileById,
+  getBinaryFileContentById,
+  getBinaryFileMetadataById,
+  listBinaryFiles,
+  updateBinaryFileMetadata,
+} from '../db/binaryFiles.ts';
+import { requireAuth } from '../middleware/auth.ts';
+import type { AuthRequest } from '../middleware/auth.ts';
+import {
+  deriveBinaryDisplayName,
+  MAX_BINARY_FILE_BYTES,
+  MAX_BINARY_FILE_LABEL,
+  sanitizeBinaryFilename,
+} from '../utils/binaryFiles.ts';
+import {
+  buildContentDispositionHeader,
+  formatBinaryFileApiRecord,
+  generateServerBinaryFileId,
+  isValidBinaryFileId,
+  MAX_BINARY_DESCRIPTION_LENGTH,
+  MAX_BINARY_NAME_LENGTH,
+  parseBinaryFileTags,
+  sanitizeBinaryFileText,
+  sanitizeMimeType,
+} from './binaryFileApiHelpers.ts';
+
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: {
+    fileSize: MAX_BINARY_FILE_BYTES,
+    files: 1,
+    fields: 10,
+    fieldSize: 64 * 1024,
+  },
+});
+
+export function createBinaryFileRouter() {
+  const router = express.Router();
+
+  // Public catalog read: list all binary file metadata (without bytea payloads)
+  router.get('/', async (_req: Request, res: Response) => {
+    try {
+      const rows = await listBinaryFiles();
+      res.status(200).json({
+        files: rows.map(formatBinaryFileApiRecord),
+      });
+    } catch (error) {
+      console.error('GET /api/binary-files failed:', error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to load binary files.',
+      });
+    }
+  });
+
+  // Public binary download: stream raw bytes from Cloud SQL with strict download headers
+  router.get('/:id/content', async (req: Request, res: Response) => {
+    const fileId = req.params.id;
+    if (!isValidBinaryFileId(fileId)) {
+      res.status(400).json({ error: 'Invalid binary file ID.' });
+      return;
+    }
+
+    try {
+      const record = await getBinaryFileContentById(fileId);
+      if (!record) {
+        res.status(404).json({ error: 'File not found.' });
+        return;
+      }
+
+      res.setHeader('Content-Type', sanitizeMimeType(record.mimeType));
+      res.setHeader('Content-Length', String(record.content.byteLength));
+      res.setHeader('Content-Disposition', buildContentDispositionHeader(record.filename));
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Content-Security-Policy', 'sandbox');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.status(200).send(record.content);
+    } catch (error) {
+      console.error(`GET /api/binary-files/${fileId}/content failed:`, error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to download binary file.',
+      });
+    }
+  });
+
+  // Authenticated upload: store binary bytes + metadata atomically in Cloud SQL
+  router.post('/', requireAuth, (req: AuthRequest, res: Response) => {
+    upload.single('file')(req, res, async (uploadErr: unknown) => {
+      if (uploadErr) {
+        if (uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({
+            error: `File exceeds the ${MAX_BINARY_FILE_LABEL} upload limit.`,
+          });
+          return;
+        }
+        const message =
+          uploadErr instanceof Error ? uploadErr.message : 'Invalid file upload payload.';
+        res.status(400).json({ error: message });
+        return;
+      }
+
+      const file = req.file;
+      if (!file || !Buffer.isBuffer(file.buffer)) {
+        res.status(400).json({ error: 'No file was provided in the upload request.' });
+        return;
+      }
+
+      if (file.buffer.byteLength > MAX_BINARY_FILE_BYTES) {
+        res.status(413).json({
+          error: `File exceeds the ${MAX_BINARY_FILE_LABEL} upload limit.`,
+        });
+        return;
+      }
+
+      const uid = req.user?.uid;
+      if (!uid) {
+        res.status(401).json({ error: 'Unauthorized.' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const sanitizedFilename = sanitizeBinaryFilename(file.originalname || 'attachment.bin');
+      const requestedName = sanitizeBinaryFileText(body.name, MAX_BINARY_NAME_LENGTH);
+      const displayName = requestedName || deriveBinaryDisplayName(sanitizedFilename);
+      const description = sanitizeBinaryFileText(body.description, MAX_BINARY_DESCRIPTION_LENGTH);
+      const mimeType = sanitizeMimeType(body.mimeType || file.mimetype);
+      const tags = parseBinaryFileTags(body.tags);
+      const fileId = generateServerBinaryFileId();
+
+      try {
+        const created = await createBinaryFile({
+          id: fileId,
+          ownerId: uid,
+          name: displayName,
+          filename: sanitizedFilename,
+          description,
+          mimeType,
+          sizeBytes: file.buffer.byteLength,
+          tags,
+          content: file.buffer,
+        });
+
+        res.status(201).json({
+          file: formatBinaryFileApiRecord(created),
+        });
+      } catch (error) {
+        console.error('POST /api/binary-files failed:', error);
+        res.status(500).json({
+          error: error instanceof Error ? error.message : 'Failed to store binary file.',
+        });
+      }
+    });
+  });
+
+  // Authenticated metadata update (owner only)
+  router.patch('/:id', requireAuth, express.json({ limit: '64kb' }), async (req: AuthRequest, res: Response) => {
+    const fileId = req.params.id;
+    if (!isValidBinaryFileId(fileId)) {
+      res.status(400).json({ error: 'Invalid binary file ID.' });
+      return;
+    }
+
+    const uid = req.user?.uid;
+    if (!uid) {
+      res.status(401).json({ error: 'Unauthorized.' });
+      return;
+    }
+
+    try {
+      const existing = await getBinaryFileMetadataById(fileId);
+      if (!existing) {
+        res.status(404).json({ error: 'File not found.' });
+        return;
+      }
+      if (existing.ownerId !== uid) {
+        res.status(403).json({ error: 'Only the original uploader can edit this file.' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const name = sanitizeBinaryFileText(body.name, MAX_BINARY_NAME_LENGTH);
+      if (!name) {
+        res.status(400).json({ error: 'Display name is required.' });
+        return;
+      }
+      const description = sanitizeBinaryFileText(body.description, MAX_BINARY_DESCRIPTION_LENGTH);
+      const tags = parseBinaryFileTags(body.tags);
+
+      const updated = await updateBinaryFileMetadata(fileId, {
+        name,
+        description,
+        tags,
+      });
+
+      if (!updated) {
+        res.status(404).json({ error: 'File not found.' });
+        return;
+      }
+
+      res.status(200).json({
+        file: formatBinaryFileApiRecord(updated),
+      });
+    } catch (error) {
+      console.error(`PATCH /api/binary-files/${fileId} failed:`, error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to update file details.',
+      });
+    }
+  });
+
+  // Authenticated delete (owner only)
+  router.delete('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    const fileId = req.params.id;
+    if (!isValidBinaryFileId(fileId)) {
+      res.status(400).json({ error: 'Invalid binary file ID.' });
+      return;
+    }
+
+    const uid = req.user?.uid;
+    if (!uid) {
+      res.status(401).json({ error: 'Unauthorized.' });
+      return;
+    }
+
+    try {
+      const existing = await getBinaryFileMetadataById(fileId);
+      if (!existing) {
+        res.status(404).json({ error: 'File not found.' });
+        return;
+      }
+      if (existing.ownerId !== uid) {
+        res.status(403).json({ error: 'Only the original uploader can delete this file.' });
+        return;
+      }
+
+      await deleteBinaryFileById(fileId);
+      res.status(200).json({ deleted: true, id: fileId });
+    } catch (error) {
+      console.error(`DELETE /api/binary-files/${fileId} failed:`, error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to delete binary file.',
+      });
+    }
+  });
+
+  return router;
+}

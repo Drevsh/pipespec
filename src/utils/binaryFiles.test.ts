@@ -137,12 +137,15 @@ test('buildBinaryStoragePath scopes uploads to user and file ID', () => {
   );
 });
 
-test('isSafeDownloadUrl accepts https URLs and rejects javascript/data/http URLs', () => {
+test('isSafeDownloadUrl accepts https and same-origin binary API URLs and rejects unsafe schemes or paths', () => {
   assert.equal(isSafeDownloadUrl(''), true);
+  assert.equal(isSafeDownloadUrl('/api/binary-files/file-abc_123/content'), true);
   assert.equal(
     isSafeDownloadUrl('https://firebasestorage.googleapis.com/v0/b/bucket/o/file?alt=media'),
     true,
   );
+  assert.equal(isSafeDownloadUrl('/api/binary-files/../secret/content'), false);
+  assert.equal(isSafeDownloadUrl('//evil.example.com/file.bin'), false);
   assert.equal(isSafeDownloadUrl('javascript:alert(1)'), false);
   assert.equal(isSafeDownloadUrl('data:text/html,<script>alert(1)</script>'), false);
   assert.equal(isSafeDownloadUrl('http://example.com/file.bin'), false);

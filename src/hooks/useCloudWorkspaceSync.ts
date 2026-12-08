@@ -8,18 +8,16 @@ import type {
   WorkflowCollection,
 } from '../types/pipeline';
 import {
-  deleteBinaryFileFromStorage,
-  uploadBinaryFileToStorage,
-} from '../utils/firebaseStorageService';
-import { generateBinaryFileId } from '../utils/firestoreSerializer';
+  deleteBinaryFileFromApi,
+  updateBinaryFileMetadataInApi,
+  uploadBinaryFileToApi,
+} from '../utils/binaryFileApiClient';
 import {
-  deleteBinaryFileFromCatalog,
   deleteDefinitionFromCatalog,
   deleteMcpServerFromCatalog,
   deleteWorkflowCollectionFromCatalog,
   deleteWorkflowFromCatalog,
   loadPublicCatalogFromFirestore,
-  saveBinaryFileToCatalog,
   saveDefinitionsBatchToCatalog,
   saveDefinitionToCatalog,
   saveMcpServerToCatalog,
@@ -437,60 +435,46 @@ export function useCloudWorkspaceSync(params: {
   );
 
   const uploadAndPersistBinaryFile = useCallback(
-    async (input: UploadBinaryFileInput, onFailure?: (message: string) => void): Promise<BinaryFileAsset | null> => {
-      if (!canContribute || !uid) {
+    async (
+      input: UploadBinaryFileInput,
+      onFailure?: (message: string) => void,
+    ): Promise<BinaryFileAsset | null> => {
+      if (!canContribute || !uid || !user) {
         const message = 'Sign in with Google to upload files to the shared library.';
         onNotifyRef.current(message);
         onFailure?.(message);
         return null;
       }
-      const fileId = generateBinaryFileId();
       setCloudSyncStatus('saving');
       setCloudError(null);
-      let uploadedStoragePath = '';
       try {
-        const uploaded = await uploadBinaryFileToStorage({
-          uid,
-          fileId,
+        const idToken = await user.getIdToken();
+        const { asset, ownerId } = await uploadBinaryFileToApi({
           file: input.file,
-        });
-        uploadedStoragePath = uploaded.storagePath;
-        const asset: BinaryFileAsset = {
-          id: fileId,
-          name: input.name.trim() || uploaded.sanitizedFilename,
-          filename: uploaded.sanitizedFilename,
-          description: input.description.trim(),
-          mimeType: uploaded.mimeType,
-          sizeBytes: uploaded.sizeBytes,
-          storagePath: uploaded.storagePath,
-          downloadUrl: uploaded.downloadUrl,
+          name: input.name,
+          description: input.description,
           tags: input.tags,
-          updatedAt: new Date().toISOString(),
-        };
-        const savedId = await saveBinaryFileToCatalog(uid, asset, false);
+          idToken,
+        });
         setCatalogOwners((prev) => ({
           ...prev,
-          binaryFiles: { ...prev.binaryFiles, [savedId]: uid },
+          binaryFiles: { ...prev.binaryFiles, [asset.id]: ownerId || uid },
         }));
         setCloudSyncStatus('ready');
         setLastSyncedAt(new Date().toISOString());
-        return { ...asset, id: savedId };
+        return asset;
       } catch (error) {
-        if (uploadedStoragePath) {
-          // Best-effort cleanup if Firestore metadata save failed after Storage upload
-          void deleteBinaryFileFromStorage(fileId, uploadedStoragePath).catch(() => {});
-        }
         const message = handleError(error);
         onFailure?.(message);
         return null;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const persistBinaryFileMetadata = useCallback(
     async (asset: BinaryFileAsset): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to update file details.');
         return false;
       }
@@ -502,7 +486,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        await saveBinaryFileToCatalog(uid, asset, true);
+        const idToken = await user.getIdToken();
+        await updateBinaryFileMetadataInApi({ asset, idToken });
         setCloudSyncStatus('ready');
         setLastSyncedAt(new Date().toISOString());
         return true;
@@ -511,12 +496,12 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const removeBinaryFile = useCallback(
     async (asset: BinaryFileAsset): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to delete shared files.');
         return false;
       }
@@ -528,13 +513,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        await deleteBinaryFileFromCatalog(asset.id);
-        // Clean up underlying Cloud Storage object (ignore object-not-found)
-        try {
-          await deleteBinaryFileFromStorage(asset.id, asset.storagePath);
-        } catch (storageErr) {
-          console.warn('Could not delete Storage blob after Firestore delete:', storageErr);
-        }
+        const idToken = await user.getIdToken();
+        await deleteBinaryFileFromApi({ fileId: asset.id, idToken });
         setCatalogOwners((prev) => {
           const nextFiles = { ...prev.binaryFiles };
           delete nextFiles[asset.id];
@@ -548,7 +528,7 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const persistWorkflow = useCallback(

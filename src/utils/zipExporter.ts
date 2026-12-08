@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import type { ExportFileEntry, ExportHarnessPreset } from '../types/pipeline';
 import { formatBinaryFileSize } from './binaryFiles';
-import { downloadBinaryFileBlob } from './firebaseStorageService';
+import { downloadBinaryFileBlob } from './binaryFileApiClient';
 import { getHarnessPresetMeta } from './harnessPresets';
 import { slugify } from './markdownParser';
 
