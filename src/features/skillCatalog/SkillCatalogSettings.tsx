@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../../state/AuthContext';
 import type { MarkdownDefinition } from '../../types/pipeline';
 import { fetchSkillCatalog, normalizeSkillCatalogUrl } from './skillCatalog';
 import { addSkillCatalog, deleteSkillCatalog, listSkillCatalogs, type SharedSkillCatalog } from './skillCatalogStore';
@@ -10,6 +11,7 @@ interface SkillCatalogSettingsProps {
 }
 
 export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillCatalogSettingsProps) {
+  const { user } = useAuth();
   const [catalogs, setCatalogs] = useState<SharedSkillCatalog[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [url, setUrl] = useState('');
@@ -29,7 +31,7 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
   }, [loadCatalogs]);
 
   const add = async () => {
-    if (!userId || !canContribute) {
+    if (!userId || !canContribute || !user) {
       setError('Sign in with a verified Google account to add a catalog.');
       return;
     }
@@ -41,7 +43,8 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
       if (catalogs.some((catalog) => catalog.url === normalized)) {
         throw new Error('This catalog URL is already listed.');
       }
-      const added = await addSkillCatalog(normalized, userId);
+      const idToken = await user.getIdToken();
+      const added = await addSkillCatalog(normalized, idToken);
       setCatalogs((previous) => [...previous, added].sort((a, b) => a.url.localeCompare(b.url)));
       setLoaded(true);
       setUrl('');
@@ -54,11 +57,16 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
   };
 
   const remove = async (catalog: SharedSkillCatalog) => {
+    if (!user) {
+      setError('Sign in with a verified Google account to remove a catalog.');
+      return;
+    }
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      await deleteSkillCatalog(catalog.id);
+      const idToken = await user.getIdToken();
+      await deleteSkillCatalog(catalog.id, idToken);
       setCatalogs((previous) => previous.filter((item) => item.id !== catalog.id));
       setMessage('Catalog removed. Previously imported skills remain in the library.');
     } catch (caught) {

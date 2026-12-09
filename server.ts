@@ -2,7 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createApiKeyRouter } from './src/server/apiKeyRoutes.ts';
 import { createBinaryFileRouter } from './src/server/binaryFileRoutes.ts';
+import { createCatalogV1Router } from './src/server/catalogV1Routes.ts';
 import { createDemoSkillCatalogRouter } from './src/server/demoSkillCatalog.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -16,9 +18,13 @@ const PORT =
 
 async function startServer() {
   const app = express();
+  const binaryFileRouter = createBinaryFileRouter();
 
   // API routes
-  app.use('/api/binary-files', createBinaryFileRouter());
+  app.use('/api/binary-files', binaryFileRouter);
+  app.use('/api/v1/binary-files', binaryFileRouter);
+  app.use('/api/v1/api-keys', createApiKeyRouter());
+  app.use('/api/v1', createCatalogV1Router());
   if (!isProduction) {
     app.use('/api/demo-skill-catalog', createDemoSkillCatalogRouter());
   }

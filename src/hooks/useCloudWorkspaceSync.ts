@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { isQuotaExceededError } from '../firebase';
 import { useAuth } from '../state/AuthContext';
 import type {
   BinaryFileAsset,
@@ -13,19 +12,19 @@ import {
   uploadBinaryFileToApi,
 } from '../utils/binaryFileApiClient';
 import {
-  deleteDefinitionFromCatalog,
-  deleteMcpServerFromCatalog,
-  deleteWorkflowCollectionFromCatalog,
-  deleteWorkflowFromCatalog,
-  loadPublicCatalogFromFirestore,
-  saveDefinitionsBatchToCatalog,
-  saveCatalogSkillsToFirestore,
-  saveDefinitionToCatalog,
-  saveMcpServerToCatalog,
-  saveWorkflowCollectionToCatalog,
-  saveWorkflowToCatalog,
-  type PublicCatalogData,
-} from '../utils/firestoreWorkspaceService';
+  deleteDefinitionFromApi,
+  deleteMcpServerFromApi,
+  deleteWorkflowCollectionFromApi,
+  deleteWorkflowFromApi,
+  importCatalogSkillsToApi,
+  loadPublicCatalogFromApi,
+  saveDefinitionsBatchToApi,
+  saveDefinitionToApi,
+  saveMcpServerToApi,
+  saveWorkflowCollectionToApi,
+  saveWorkflowToApi,
+} from '../utils/catalogApiClient';
+import type { PublicCatalogData } from '../utils/firestoreWorkspaceService';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
 
 export type CloudSyncStatus =
@@ -128,19 +127,11 @@ export function useCloudWorkspaceSync(params: {
   ownersRef.current = catalogOwners;
 
   const handleError = useCallback((error: unknown) => {
-    if (isQuotaExceededError(error)) {
-      const message = 'Daily free-tier Firestore quota exceeded. Quotas reset daily at midnight Pacific.';
-      setCloudSyncStatus('quota-exceeded');
-      setCloudError(message);
-      onNotifyRef.current('Firestore daily quota exceeded. Quotas reset at midnight Pacific.');
-      return message;
-    } else {
-      const readable = extractReadableError(error);
-      setCloudSyncStatus('error');
-      setCloudError(readable);
-      onNotifyRef.current(`Database sync failed: ${readable}`);
-      return readable;
-    }
+    const readable = extractReadableError(error);
+    setCloudSyncStatus('error');
+    setCloudError(readable);
+    onNotifyRef.current(`Database sync failed: ${readable}`);
+    return readable;
   }, []);
 
   const fetchCatalog = useCallback(
@@ -148,7 +139,7 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('loading');
       setCloudError(null);
       try {
-        const data = await loadPublicCatalogFromFirestore();
+        const data = await loadPublicCatalogFromApi();
         setCatalogOwners({
           definitions: data.ownerByDefId,
           mcpServers: data.ownerByMcpId,
@@ -274,7 +265,7 @@ export function useCloudWorkspaceSync(params: {
 
   const persistDefinition = useCallback(
     async (def: MarkdownDefinition): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to save or upload library definitions.');
         return false;
       }
@@ -286,7 +277,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        const savedId = await saveDefinitionToCatalog(uid, def, Boolean(existingOwner));
+        const idToken = await user.getIdToken();
+        const savedId = await saveDefinitionToApi(def, idToken);
         setCatalogOwners((prev) => ({
           ...prev,
           definitions: { ...prev.definitions, [savedId]: uid },
@@ -299,16 +291,15 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const persistDefinitionsBatch = useCallback(
     async (defs: MarkdownDefinition[]): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to upload stations, agents, skills, or policies.');
         return false;
       }
-      const existingIds = new Set(Object.keys(ownersRef.current.definitions));
       const blocked = defs.find(
         (d) => ownersRef.current.definitions[d.id] && ownersRef.current.definitions[d.id] !== uid,
       );
@@ -319,7 +310,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        const savedIds = await saveDefinitionsBatchToCatalog(uid, defs, existingIds);
+        const idToken = await user.getIdToken();
+        const savedIds = await saveDefinitionsBatchToApi(defs, idToken);
         setCatalogOwners((prev) => {
           const nextDefs = { ...prev.definitions };
           for (const id of savedIds) nextDefs[id] = uid;
@@ -333,37 +325,41 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
-  const persistCatalogSkills = useCallback(async (defs: MarkdownDefinition[]) => {
-    if (!canContribute || !uid) {
-      onNotifyRef.current('Sign in with a verified Google account to import skills.');
-      return null;
-    }
-    setCloudSyncStatus('saving');
-    setCloudError(null);
-    try {
-      const result = await saveCatalogSkillsToFirestore(uid, defs);
-      setCatalogOwners((prev) => ({
-        ...prev,
-        definitions: {
-          ...prev.definitions,
-          ...Object.fromEntries(result.saved.map((definition) => [definition.id, uid])),
-        },
-      }));
-      setCloudSyncStatus('ready');
-      setLastSyncedAt(new Date().toISOString());
-      return result;
-    } catch (error) {
-      handleError(error);
-      return null;
-    }
-  }, [canContribute, uid, handleError]);
+  const persistCatalogSkills = useCallback(
+    async (defs: MarkdownDefinition[]) => {
+      if (!canContribute || !uid || !user) {
+        onNotifyRef.current('Sign in with a verified Google account to import skills.');
+        return null;
+      }
+      setCloudSyncStatus('saving');
+      setCloudError(null);
+      try {
+        const idToken = await user.getIdToken();
+        const result = await importCatalogSkillsToApi(defs, idToken);
+        setCatalogOwners((prev) => ({
+          ...prev,
+          definitions: {
+            ...prev.definitions,
+            ...Object.fromEntries(result.saved.map((definition) => [definition.id, uid])),
+          },
+        }));
+        setCloudSyncStatus('ready');
+        setLastSyncedAt(new Date().toISOString());
+        return result;
+      } catch (error) {
+        handleError(error);
+        return null;
+      }
+    },
+    [canContribute, uid, user, handleError],
+  );
 
   const removeDefinition = useCallback(
     async (defId: string): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to delete shared library definitions.');
         return false;
       }
@@ -379,7 +375,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        await deleteDefinitionFromCatalog(defId);
+        const idToken = await user.getIdToken();
+        await deleteDefinitionFromApi(defId, idToken);
         setCatalogOwners((prev) => {
           const nextDefs = { ...prev.definitions };
           delete nextDefs[defId];
@@ -393,12 +390,12 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const persistMcpServer = useCallback(
     async (server: McpServerConfig): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to save or add MCP server configurations.');
         return false;
       }
@@ -410,7 +407,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        const savedId = await saveMcpServerToCatalog(uid, server, Boolean(existingOwner));
+        const idToken = await user.getIdToken();
+        const savedId = await saveMcpServerToApi(server, idToken);
         setCatalogOwners((prev) => ({
           ...prev,
           mcpServers: { ...prev.mcpServers, [savedId]: uid },
@@ -423,12 +421,12 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const removeMcpServer = useCallback(
     async (serverId: string): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to delete shared MCP servers.');
         return false;
       }
@@ -444,7 +442,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        await deleteMcpServerFromCatalog(serverId);
+        const idToken = await user.getIdToken();
+        await deleteMcpServerFromApi(serverId, idToken);
         setCatalogOwners((prev) => {
           const nextMcp = { ...prev.mcpServers };
           delete nextMcp[serverId];
@@ -458,7 +457,7 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const uploadAndPersistBinaryFile = useCallback(
@@ -560,7 +559,7 @@ export function useCloudWorkspaceSync(params: {
 
   const persistWorkflow = useCallback(
     async (record: SavedWorkflowRecord): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to publish workflows to the shared database.');
         return false;
       }
@@ -578,7 +577,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        const savedId = await saveWorkflowToCatalog(uid, record, Boolean(existingOwner));
+        const idToken = await user.getIdToken();
+        const savedId = await saveWorkflowToApi(record, idToken);
         setCatalogOwners((prev) => ({
           ...prev,
           workflows: { ...prev.workflows, [savedId]: uid },
@@ -598,12 +598,12 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const removeWorkflow = useCallback(
     async (workflowId: string): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to delete shared workflows.');
         return false;
       }
@@ -615,7 +615,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        await deleteWorkflowFromCatalog(workflowId);
+        const idToken = await user.getIdToken();
+        await deleteWorkflowFromApi(workflowId, idToken);
         setCatalogOwners((prev) => {
           const nextWf = { ...prev.workflows };
           delete nextWf[workflowId];
@@ -630,12 +631,12 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const persistWorkflowCollection = useCallback(
     async (collectionItem: WorkflowCollection): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to save workflow collections.');
         return false;
       }
@@ -647,11 +648,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        const savedId = await saveWorkflowCollectionToCatalog(
-          uid,
-          collectionItem,
-          Boolean(existingOwner),
-        );
+        const idToken = await user.getIdToken();
+        const savedId = await saveWorkflowCollectionToApi(collectionItem, idToken);
         setCatalogOwners((prev) => ({
           ...prev,
           collections: { ...prev.collections, [savedId]: uid },
@@ -671,12 +669,12 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   const removeWorkflowCollection = useCallback(
     async (collectionId: string): Promise<boolean> => {
-      if (!canContribute || !uid) {
+      if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in with Google to delete workflow collections.');
         return false;
       }
@@ -688,7 +686,8 @@ export function useCloudWorkspaceSync(params: {
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
-        await deleteWorkflowCollectionFromCatalog(collectionId);
+        const idToken = await user.getIdToken();
+        await deleteWorkflowCollectionFromApi(collectionId, idToken);
         setCatalogOwners((prev) => {
           const nextCols = { ...prev.collections };
           delete nextCols[collectionId];
@@ -703,7 +702,7 @@ export function useCloudWorkspaceSync(params: {
         return false;
       }
     },
-    [canContribute, uid, handleError],
+    [canContribute, uid, user, handleError],
   );
 
   return {

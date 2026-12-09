@@ -6,6 +6,7 @@ import { LibraryManagerView } from './components/LibraryManagerView';
 import { MobileBottomNav, TopBar } from './components/TopBar';
 import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
 import { WorkflowsView } from './components/WorkflowsView';
+import { ApiSyncSettings } from './features/apiKeys/ApiSyncSettings';
 import { NetworkPolicySettings } from './features/security/NetworkPolicySettings';
 import { SkillCatalogSettings } from './features/skillCatalog/SkillCatalogSettings';
 import { AuthProvider, useAuth } from './state/AuthContext';
@@ -67,7 +68,7 @@ function AppShell() {
     handleReloadCatalog,
   } = useWorkspace();
   const { user, signInWithGoogle } = useAuth();
-  const [settingsTab, setSettingsTab] = useState<'security' | 'skills'>('security');
+  const [settingsTab, setSettingsTab] = useState<'security' | 'skills' | 'api'>('security');
 
   const [pendingCollectionParam, setPendingCollectionParam] = useState<string | null>(() =>
     readCollectionQueryParam(window.location.search),
@@ -119,10 +120,20 @@ function AppShell() {
               <button type="button" aria-pressed={settingsTab === 'skills'}
                 onClick={() => setSettingsTab('skills')}
                 className={`px-3 py-2 text-sm font-medium border-b-2 ${settingsTab === 'skills' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent'}`}>Skills catalog</button>
+              <button type="button" aria-pressed={settingsTab === 'api'}
+                onClick={() => setSettingsTab('api')}
+                className={`px-3 py-2 text-sm font-medium border-b-2 ${settingsTab === 'api' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent'}`}>API &amp; Sync</button>
             </nav>
-            {settingsTab === 'security'
-              ? <NetworkPolicySettings policy={sharedNetworkPolicy} onChange={updateSharedNetworkPolicy} />
-              : <SkillCatalogSettings userId={user?.uid ?? null} canContribute={canContribute} onImport={handleImportCatalogSkills} />}
+            {settingsTab === 'security' ? (
+              <NetworkPolicySettings policy={sharedNetworkPolicy} onChange={updateSharedNetworkPolicy} />
+            ) : settingsTab === 'skills' ? (
+              <SkillCatalogSettings userId={user?.uid ?? null} canContribute={canContribute} onImport={handleImportCatalogSkills} />
+            ) : (
+              <ApiSyncSettings
+                canContribute={canContribute}
+                onRequestSignIn={() => void signInWithGoogle()}
+              />
+            )}
           </div>
         </main>
       )}

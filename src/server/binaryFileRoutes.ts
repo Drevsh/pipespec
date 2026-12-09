@@ -9,8 +9,10 @@ import {
   listBinaryFiles,
   updateBinaryFileMetadata,
 } from '../db/binaryFiles.ts';
-import { requireAuth } from '../middleware/auth.ts';
+import { recordStandaloneSyncEvent } from '../db/catalog.ts';
+import { requireAuth, verifyOptionalReadAuth } from '../middleware/auth.ts';
 import type { AuthRequest } from '../middleware/auth.ts';
+import { computeBinaryFileContentHash } from './catalogApiHelpers.ts';
 import {
   deriveBinaryDisplayName,
   MAX_BINARY_FILE_BYTES,
@@ -43,7 +45,7 @@ export function createBinaryFileRouter() {
   const router = express.Router();
 
   // Public catalog read: list all binary file metadata (without bytea payloads)
-  router.get('/', async (_req: Request, res: Response) => {
+  router.get('/', verifyOptionalReadAuth, async (_req: Request, res: Response) => {
     try {
       const rows = await listBinaryFiles();
       res.status(200).json({
@@ -58,7 +60,7 @@ export function createBinaryFileRouter() {
   });
 
   // Public binary download: stream raw bytes from Cloud SQL with strict download headers
-  router.get('/:id/content', async (req: Request, res: Response) => {
+  router.get('/:id/content', verifyOptionalReadAuth, async (req: Request, res: Response) => {
     const fileId = req.params.id;
     if (!isValidBinaryFileId(fileId)) {
       res.status(400).json({ error: 'Invalid binary file ID.' });
@@ -144,6 +146,14 @@ export function createBinaryFileRouter() {
           content: file.buffer,
         });
 
+        await recordStandaloneSyncEvent({
+          resourceType: 'binary_file',
+          resourceId: created.id,
+          action: 'upsert',
+          contentHash: computeBinaryFileContentHash(created),
+          actorId: uid,
+        });
+
         res.status(201).json({
           file: formatBinaryFileApiRecord(created),
         });
@@ -201,6 +211,14 @@ export function createBinaryFileRouter() {
         return;
       }
 
+      await recordStandaloneSyncEvent({
+        resourceType: 'binary_file',
+        resourceId: updated.id,
+        action: 'upsert',
+        contentHash: computeBinaryFileContentHash(updated),
+        actorId: uid,
+      });
+
       res.status(200).json({
         file: formatBinaryFileApiRecord(updated),
       });
@@ -238,6 +256,13 @@ export function createBinaryFileRouter() {
       }
 
       await deleteBinaryFileById(fileId);
+      await recordStandaloneSyncEvent({
+        resourceType: 'binary_file',
+        resourceId: fileId,
+        action: 'delete',
+        contentHash: null,
+        actorId: uid,
+      });
       res.status(200).json({ deleted: true, id: fileId });
     } catch (error) {
       console.error(`DELETE /api/binary-files/${fileId} failed:`, error);
