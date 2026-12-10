@@ -167,6 +167,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
       {/* Output Port (Right — 44px touch hitbox with 20px visual ring) */}
       <button
         type="button"
+        data-tour="station-output"
         aria-label={`Output port for ${station.label}`}
         title="Drag to another station or tap to connect"
         onPointerDown={(e) => onStartWireFromOutput(e, station)}
@@ -199,6 +200,11 @@ export const StationNodeCard = React.memo(function StationNodeCard({
               <h3 title={station.label} className="min-w-0 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 [overflow-wrap:anywhere]">
                 {station.label}
               </h3>
+              {station.optional === true && (
+                <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  opt
+                </span>
+              )}
               {lintSeverity === 'error' && (
                 <button
                   type="button"

@@ -1,5 +1,6 @@
 import { STARTER_DEFINITIONS } from '../data/starterLibrary';
 import type {
+  BinaryFileAsset,
   MarkdownDefinition,
   McpServerConfig,
   WorkflowCollection,
@@ -9,11 +10,30 @@ import {
   mergeCatalogWithStarters,
   sanitizeFirestoreId,
 } from './firestoreSerializer';
-import type { PublicCatalogData } from './firestoreWorkspaceService';
 import { STARTER_MCP_SERVERS } from './mcpConfig';
 import type { SavedWorkflowRecord } from './workspaceStore';
 
 const API_BASE = '/api/v1';
+
+export interface PublicCatalogData {
+  definitions: MarkdownDefinition[];
+  mcpServers: McpServerConfig[];
+  binaryFiles: BinaryFileAsset[];
+  workflows: SavedWorkflowRecord[];
+  workflowCollections: WorkflowCollection[];
+  ownerByDefId: Record<string, string>;
+  ownerByMcpId: Record<string, string>;
+  ownerByBinaryFileId: Record<string, string>;
+  ownerByWorkflowId: Record<string, string>;
+  ownerByCollectionId: Record<string, string>;
+  remoteCounts: {
+    definitions: number;
+    mcpServers: number;
+    binaryFiles: number;
+    workflows: number;
+    collections: number;
+  };
+}
 
 interface ApiErrorBody {
   error?: string;

@@ -37,6 +37,47 @@
   background-size: 20px 20px;
 }
 
+@property --tour-glow-angle {
+  syntax: "<angle>";
+  inherits: true;
+  initial-value: 0deg;
+}
+
+.tour-highlight {
+  animation: tour-glow-travel 4s linear infinite;
+}
+
+.tour-highlight::before,
+.tour-highlight::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  padding: 3px;
+  border-radius: 8px;
+  background: conic-gradient(
+    from var(--tour-glow-angle),
+    transparent 0deg,
+    transparent 285deg,
+    rgba(96, 165, 250, 0.3) 310deg,
+    rgba(147, 197, 253, 1) 340deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+}
+
+.tour-highlight::before {
+  filter: blur(6px);
+}
+
+@keyframes tour-glow-travel {
+  to {
+    --tour-glow-angle: 360deg;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -945,7 +945,7 @@ export function PipelineCanvas({
       onDragOver={handleCanvasDragOver}
       onDragLeave={handleCanvasDragLeave}
       onDrop={handleCanvasDrop}
-      className={`relative flex-1 overflow-hidden canvas-dot-grid bg-slate-50 dark:bg-slate-950 select-none touch-none ${
+      className={`relative flex-1 overflow-hidden canvas-dot-grid bg-slate-50 dark:bg-slate-950 select-none touch-none outline-none ${
         panDrag ? 'cursor-grabbing' : 'cursor-default'
       } ${isCanvasDropActive ? 'ring-2 ring-inset ring-blue-500/60' : ''}`}
     >
@@ -954,6 +954,7 @@ export function PipelineCanvas({
         <button
           type="button"
           data-testid="expand-left-sidebar"
+          data-tour="library-trigger"
           onClick={(e) => {
             e.stopPropagation();
             onExpandLeftSidebar();
@@ -970,6 +971,7 @@ export function PipelineCanvas({
         <button
           type="button"
           data-testid="expand-right-sidebar"
+          data-tour="inspector-trigger"
           onClick={(e) => {
             e.stopPropagation();
             onExpandRightSidebar();

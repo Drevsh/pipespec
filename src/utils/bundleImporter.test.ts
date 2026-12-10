@@ -110,6 +110,7 @@ test('stripCommonRootFolder strips repository archive root while keeping harness
 
 test('analyzeImportedFiles round-trips a full exported PipeSpec zip bundle faithfully', async () => {
   const starter = createInitialPipelineState('opencode');
+  starter.stations[0].optional = true;
   starter.workflow.networkPolicy = {
     enabled: true,
     destinations: [{ host: 'api.internal', port: 443, protocol: 'https', path: '/jobs', operations: ['GET'] }],
@@ -145,7 +146,20 @@ test('analyzeImportedFiles round-trips a full exported PipeSpec zip bundle faith
   assert.equal(rebuilt.workflow.title, starter.workflow.title);
   assert.equal(rebuilt.workflow.variables?.length, starter.workflow.variables?.length);
   assert.deepEqual(rebuilt.workflow.networkPolicy, starter.workflow.networkPolicy);
+  assert.equal(rebuilt.stations[0].optional, true);
   assert.equal(rebuilt.edges.find((e) => e.id === 'edge-2')?.requiresApproval, true);
+});
+
+test('optional stations survive Markdown-only exports and workspace backups', () => {
+  const state = createInitialPipelineState();
+  state.stations[0].optional = true;
+  const entries = buildExportManifest(state, { includePipelineJson: false });
+  const restored = buildPipelineStateFromImport(analyzeImportedFiles(entries, 'workflow.zip'), []);
+  assert.equal(restored.stations.find((station) => station.label === state.stations[0].label)?.optional, true);
+  assert.ok(restored.stations.filter((station) => station.label !== state.stations[0].label).every((station) => !station.optional));
+  const backup = parseWorkspaceBackup(serializeWorkspaceBackup(createInitialWorkspace(state)));
+  assert.ok(!('error' in backup));
+  assert.equal(backup.workspace.workflows[0].state.stations[0].optional, true);
 });
 
 test('multi-workflow snapshots cannot be silently imported as a single workflow', () => {

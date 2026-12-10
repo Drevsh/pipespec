@@ -51,59 +51,74 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
     <section aria-labelledby="network-policy-heading" className="space-y-4 sm:space-y-5">
       <div className="flex items-center gap-2">
         <Shield className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+        <input
+          id="network-policy-enabled"
+          type="checkbox"
+          checked={current.enabled}
+          onChange={(event) => onChange({ ...current, enabled: event.target.checked })}
+          className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+        />
         <h2 id="network-policy-heading" className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-          Air-gapped network policy
+          <label htmlFor="network-policy-enabled" className="cursor-pointer">Air-gapped network policy</label>
         </h2>
         <span
           role="img"
           tabIndex={0}
-          title="Stored in this browser and applied to every workflow export. Exported bundles include the allowed destinations."
-          aria-label="Stored in this browser and applied to every workflow export. Exported bundles include the allowed destinations."
+          title="Stored in this browser. When enabled, applied to every workflow export. When disabled, the policy is omitted and destinations are retained."
+          aria-label="Stored in this browser. When enabled, applied to every workflow export. When disabled, the policy is omitted and destinations are retained."
           className="inline-flex items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 cursor-help rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         >
           <Info className="w-3.5 h-3.5" aria-hidden="true" />
         </span>
       </div>
 
-      <div className="flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
-        <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
-        <p>
-          This policy is guidance, not enforcement. The execution environment must enforce network restrictions.
-          Browser use is prohibited; only listed calls are allowed.
-        </p>
-      </div>
-
-      <details className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-3">
-        <summary className="cursor-pointer font-display text-sm font-semibold text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded">
-          OpenCode permissions
-        </summary>
-        <div className="mt-3 space-y-3">
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            OpenCode V2 exports deny these tools by default, including Code Mode because it can make HTTP requests.
-            Web fetch is allowed for the exact URLs below when GET is listed.
-          </p>
-          <ul className="flex flex-wrap gap-2">
-            {OPENCODE_AIR_GAP_DENIED_ACTIONS.map((action) => (
-              <li key={action} className="px-2 py-1 text-xs font-mono rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
-                {action}: {action === 'webfetch' ? 'deny by default' : 'deny'}
-              </li>
-            ))}
-          </ul>
-          {allowedFetchUrls.length > 0 && (
-            <ul className="space-y-1">
-              {allowedFetchUrls.map((url) => (
-                <li key={url} className="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">webfetch: allow {url}</li>
-              ))}
-            </ul>
-          )}
-          <p className="text-xs text-slate-600 dark:text-slate-400">
-            Without a specified port, OpenCode allows only URLs that omit the port.
-            Other methods, TCP and UDP are not represented in web fetch permissions.
-            Shell commands, MCP servers, redirects, and other processes are not restricted by these rules.
-            Enforce the destination allowlist independently in the execution environment.
+      {current.enabled ? (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-200 dark:border-amber-900/70 bg-amber-50/70 dark:bg-amber-950/30 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
+          <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <p>
+            This policy is guidance, not enforcement. The execution environment must enforce network restrictions.
+            Browser use is prohibited; only listed calls are allowed.
           </p>
         </div>
-      </details>
+      ) : (
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Policy disabled. Exports omit network restrictions; saved destinations are retained.
+        </p>
+      )}
+
+      {current.enabled && (
+        <details className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-4 py-3">
+          <summary className="cursor-pointer font-display text-sm font-semibold text-slate-900 dark:text-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded">
+            OpenCode permissions
+          </summary>
+          <div className="mt-3 space-y-3">
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              OpenCode V2 exports deny these tools by default, including Code Mode because it can make HTTP requests.
+              Web fetch is allowed for the exact URLs below when GET is listed.
+            </p>
+            <ul className="flex flex-wrap gap-2">
+              {OPENCODE_AIR_GAP_DENIED_ACTIONS.map((action) => (
+                <li key={action} className="px-2 py-1 text-xs font-mono rounded border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300">
+                  {action}: {action === 'webfetch' ? 'deny by default' : 'deny'}
+                </li>
+              ))}
+            </ul>
+            {allowedFetchUrls.length > 0 && (
+              <ul className="space-y-1">
+                {allowedFetchUrls.map((url) => (
+                  <li key={url} className="text-xs font-mono text-slate-700 dark:text-slate-300 break-all">webfetch: allow {url}</li>
+                ))}
+              </ul>
+            )}
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Without a specified port, OpenCode allows only URLs that omit the port.
+              Other methods, TCP and UDP are not represented in web fetch permissions.
+              Shell commands, MCP servers, redirects, and other processes are not restricted by these rules.
+              Enforce the destination allowlist independently in the execution environment.
+            </p>
+          </div>
+        </details>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
         <section aria-labelledby="allowed-destinations-heading" className="min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
@@ -112,13 +127,13 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
               Allowed destinations ({current.destinations.length})
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              An empty list denies all network calls.
+              {current.enabled ? 'An empty list denies all network calls.' : 'Saved for use when the policy is enabled.'}
             </p>
           </div>
           {current.destinations.length === 0 ? (
             <div className="px-4 py-10 text-center text-xs text-slate-500 dark:text-slate-400">
               <Server className="w-5 h-5 mx-auto mb-2 text-slate-400 dark:text-slate-500" aria-hidden="true" />
-              No destinations allowed. Add a destination to permit specific calls.
+              {current.enabled ? 'No destinations allowed. Add a destination to permit specific calls.' : 'No saved destinations. Enable the policy to restrict network calls.'}
             </div>
           ) : (
             <ul className="divide-y divide-slate-100 dark:divide-slate-800">

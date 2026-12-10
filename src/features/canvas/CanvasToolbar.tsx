@@ -102,6 +102,7 @@ export function CanvasToolbar({
             {onOpenLibraryDrawer && (
               <button
                 type="button"
+                data-tour="library-trigger"
                 onClick={onOpenLibraryDrawer}
                 className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md shadow-sm transition-colors whitespace-nowrap"
               >
@@ -112,6 +113,7 @@ export function CanvasToolbar({
             {onOpenInspectorDrawer && (
               <button
                 type="button"
+                data-tour="inspector-trigger"
                 onClick={onOpenInspectorDrawer}
                 className="inline-flex items-center gap-1.5 min-h-[38px] px-2.5 sm:px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 rounded-md shadow-sm transition-colors whitespace-nowrap"
               >

@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   ChevronDown,
   CloudUpload,
@@ -25,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { hasSafeDownloadUrl } from '../utils/binaryFiles';
+import type { WorkspacePage } from '../state/uiReducer';
 import type { CloudSyncStatus } from '../hooks/useCloudWorkspaceSync';
 import type {
   ExportHarnessPreset,
@@ -64,11 +66,16 @@ import {
 import { downloadMultiWorkflowZip, formatBytes } from '../utils/zipExporter';
 import { AddToCollectionPopover } from './AddToCollectionPopover';
 import {
-  WorkflowCollectionModal,
+  WorkspaceEditor,
   type WorkflowCollectionInput,
-} from './WorkflowCollectionModal';
+  type WorkspaceTab,
+} from './WorkspaceEditor';
 
 interface WorkflowsViewProps {
+  viewMode?: 'workflows' | 'workspaces';
+  workspacePage?: WorkspacePage;
+  onWorkspacePageChange?: (page: WorkspacePage) => void;
+  onWorkspaceDirtyChange?: (dirty: boolean) => void;
   workspace: WorkspaceCollection;
   activeState: PipelineState;
   activeHarness: WorkflowHarness;
@@ -84,7 +91,7 @@ interface WorkflowsViewProps {
   canDeleteCollection?: (collectionId: string) => boolean;
   isWorkflowPublished?: (workflowId: string) => boolean;
   onPublishWorkflow?: (workflowId?: string) => Promise<void>;
-  onSaveWorkflowCollection?: (input: WorkflowCollectionInput) => Promise<boolean>;
+  onSaveWorkflowCollection?: (input: WorkflowCollectionInput) => Promise<string | null>;
   onAssignWorkflowsToCollection?: (
     collectionId: string,
     workflowIds: string[],
@@ -100,8 +107,11 @@ interface WorkflowsViewProps {
     initialPresetId?: string | 'blank';
     initialHarness?: WorkflowHarness;
     initialSourceWorkflowId?: string;
+    workspaceId?: string;
   }) => void;
   onOpenImport: () => void;
+  onCreateMcpServer?: () => void;
+  onUploadFile?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -109,16 +119,11 @@ type PreviewTarget =
   | { kind: 'selection' }
   | { kind: 'collection'; collectionId: string };
 
-type CollectionModalState =
-  | { open: false }
-  | {
-      open: true;
-      collection: WorkflowCollection | null;
-      duplicateFrom?: WorkflowCollection | null;
-      initialWorkflowIds?: string[];
-    };
-
 export function WorkflowsView({
+  viewMode = 'workflows',
+  workspacePage = { kind: 'list' },
+  onWorkspacePageChange,
+  onWorkspaceDirtyChange,
   workspace,
   activeState,
   activeHarness,
@@ -144,6 +149,8 @@ export function WorkflowsView({
   onDeleteWorkflow,
   onOpenNewWorkflow,
   onOpenImport,
+  onCreateMcpServer,
+  onUploadFile,
   onNotify,
 }: WorkflowsViewProps) {
   // Always evaluate against the latest live active workflow state
@@ -164,6 +171,7 @@ export function WorkflowsView({
     () => activeState.definitions.filter((d) => d.kind === 'skill'),
     [activeState.definitions],
   );
+  const availableAgents = useMemo(() => activeState.definitions.filter((definition) => definition.kind === 'agent'), [activeState.definitions]);
   const availableMcpServers: McpServerConfig[] = useMemo(
     () => activeState.mcpServers || [],
     [activeState.mcpServers],
@@ -176,6 +184,15 @@ export function WorkflowsView({
     () => new Map(availableMcpServers.map((s) => [s.id, s])),
     [availableMcpServers],
   );
+  const availableFiles = activeState.binaryFiles || [];
+  const fileById = useMemo(() => new Map((activeState.binaryFiles || []).map((file) => [file.id, file])), [activeState.binaryFiles]);
+  const [workspaceTab, setWorkspaceTab] = useState<WorkspaceTab>('workflows');
+  const [workspaceResourceQuery, setWorkspaceResourceQuery] = useState('');
+  const [workspaceDirty, setWorkspaceDirty] = useState(false);
+  const handleWorkspaceDirtyChange = useCallback((dirty: boolean) => {
+    setWorkspaceDirty(dirty);
+    onWorkspaceDirtyChange?.(dirty);
+  }, [onWorkspaceDirtyChange]);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [customExportHarness, setCustomExportHarness] =
@@ -204,11 +221,6 @@ export function WorkflowsView({
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null);
   const [previewPath, setPreviewPath] = useState<string>('WORKFLOW.md');
 
-  // Create/Edit/Duplicate collection modal state
-  const [collectionModal, setCollectionModal] = useState<CollectionModalState>({
-    open: false,
-  });
-
   // Workflows list search, filters, sort & Add-to-Collection popovers
   const [workflowQuery, setWorkflowQuery] = useState('');
   const [collectionQuery, setCollectionQuery] = useState('');
@@ -217,8 +229,11 @@ export function WorkflowsView({
     useState<Exclude<WorkflowScopeFilter, 'selected'>>('all');
   const [workflowHarnessFilter, setWorkflowHarnessFilter] =
     useState<WorkflowHarnessFilter>('all');
-  const [workflowCollectionFilter, setWorkflowCollectionFilter] =
+  const [workflowMembershipFilter, setWorkflowCollectionFilter] =
     useState<WorkflowCollectionFilter>('all');
+  const workflowCollectionFilter = viewMode === 'workspaces' && workspacePage.kind === 'detail'
+    ? workspacePage.workspaceId
+    : workflowMembershipFilter;
   const [workflowSort, setWorkflowSort] =
     useState<Exclude<WorkflowSortOption, 'selected-first'>>('updated-desc');
   const [bulkCollectionPopoverOpen, setBulkCollectionPopoverOpen] = useState(false);
@@ -237,14 +252,14 @@ export function WorkflowsView({
 
   // Reset collection filter if the filtered collection is deleted
   useEffect(() => {
-    if (
+    if (viewMode === 'workflows' &&
       workflowCollectionFilter !== 'all' &&
       workflowCollectionFilter !== 'none' &&
       !workflowCollections.some((c) => c.id === workflowCollectionFilter)
     ) {
       setWorkflowCollectionFilter('all');
     }
-  }, [workflowCollectionFilter, workflowCollections]);
+  }, [viewMode, workflowCollectionFilter, workflowCollections]);
 
   const filteredWorkflows = useMemo(
     () =>
@@ -278,9 +293,12 @@ export function WorkflowsView({
     (currentPage - 1) * pageSize,
     currentPage * pageSize,
   );
-  const selectedCollection = workflowCollections.find(
-    (collection) => collection.id === workflowCollectionFilter,
-  );
+  const selectedCollection = viewMode === 'workspaces' && workspacePage.kind === 'detail'
+    ? workflowCollections.find((collection) => collection.id === workspacePage.workspaceId)
+    : undefined;
+  const canEditSelectedWorkspace = Boolean(selectedCollection && canEditCollection?.(selectedCollection.id) && onSaveWorkflowCollection);
+  useEffect(() => setWorkspaceTab('workflows'), [workflowCollectionFilter]);
+  useEffect(() => setWorkspaceResourceQuery(''), [workspaceTab, workflowCollectionFilter]);
   const visibleCollections = workflowCollections
     .filter((collection) =>
       `${collection.name} ${collection.slug} ${collection.description}`
@@ -350,12 +368,25 @@ export function WorkflowsView({
     const extraDefinitions: MarkdownDefinition[] = [];
     for (const skillId of col.extraSkillIds || []) {
       const def = definitionById.get(skillId);
-      if (def) extraDefinitions.push(def);
+      if (def?.kind === 'skill') extraDefinitions.push(def);
+      else missingCount += 1;
+    }
+    for (const agentId of col.extraAgentIds || []) {
+      const definition = definitionById.get(agentId);
+      if (definition?.kind === 'agent') extraDefinitions.push(definition);
+      else missingCount += 1;
     }
     const extraMcpServers: McpServerConfig[] = [];
     for (const srvId of col.extraMcpServerIds || []) {
       const srv = mcpServerById.get(srvId);
       if (srv) extraMcpServers.push(srv);
+      else missingCount += 1;
+    }
+    const extraBinaryFiles = [];
+    for (const fileId of col.fileIds || []) {
+      const file = fileById.get(fileId);
+      if (file) extraBinaryFiles.push(file);
+      else missingCount += 1;
     }
     const defaultHarness: ExportHarnessPreset =
       col.preferredHarness && col.preferredHarness !== 'auto'
@@ -369,6 +400,7 @@ export function WorkflowsView({
       missingCount,
       extraDefinitions,
       extraMcpServers,
+      extraBinaryFiles,
       defaultHarness,
       harness,
     };
@@ -380,27 +412,31 @@ export function WorkflowsView({
     const match = findCollectionByLinkParam(workflowCollections, pendingCollectionParam);
     if (match) {
       setHighlightedCollectionId(match.id);
-      setWorkflowCollectionFilter(match.id);
-      const { records, harness, extraDefinitions, extraMcpServers } =
+      onWorkspacePageChange?.({ kind: 'detail', workspaceId: match.id });
+      const { records, harness, extraDefinitions, extraMcpServers, extraBinaryFiles, missingCount } =
         resolveCollectionBundle(match);
-      if (records.length > 0) {
+      if (missingCount === 0) {
         const result = buildMultiWorkflowExportManifest(records, {
           harness,
           includePipelineJson,
           includeBothCopilotAndOpenCodeMcp: includeBothMcp,
           collectionName: match.name,
           collectionDescription: match.description,
+          networkPolicy: sharedNetworkPolicy,
           extraDefinitions,
           extraMcpServers,
+          extraBinaryFiles,
         });
         if (result.entries.length > 0) {
           setPreviewPath(result.entries[0].path);
           setPreviewTarget({ kind: 'collection', collectionId: match.id });
         }
+      } else {
+        onNotify(`Workspace "${match.name}" contains unavailable resources. Restore or remove them before exporting.`);
       }
       onClearCollectionParam?.();
     } else if (cloudSyncStatus === 'ready') {
-      onNotify(`Collection "${pendingCollectionParam}" was not found.`);
+      onNotify(`Workspace "${pendingCollectionParam}" was not found.`);
       onClearCollectionParam?.();
     }
   }, [
@@ -410,6 +446,7 @@ export function WorkflowsView({
     workflowById,
     definitionById,
     mcpServerById,
+    fileById,
   ]);
 
   // Esc key dismisses inline delete confirmations or preview modal
@@ -447,7 +484,7 @@ export function WorkflowsView({
     }
     const col = workflowCollections.find((c) => c.id === previewTarget.collectionId);
     if (!col) return null;
-    const { records, harness, extraDefinitions, extraMcpServers } =
+    const { records, harness, extraDefinitions, extraMcpServers, extraBinaryFiles } =
       resolveCollectionBundle(col);
     const result = buildMultiWorkflowExportManifest(records, {
       harness,
@@ -455,8 +492,10 @@ export function WorkflowsView({
       includeBothCopilotAndOpenCodeMcp: includeBothMcp,
       collectionName: col.name,
       collectionDescription: col.description,
+      networkPolicy: sharedNetworkPolicy,
       extraDefinitions,
       extraMcpServers,
+      extraBinaryFiles,
     });
     return {
       title: `${col.name} (${result.summary.workflowCount} ${
@@ -478,6 +517,8 @@ export function WorkflowsView({
     definitionById,
     mcpServerById,
     collectionHarnessOverrides,
+    fileById,
+    sharedNetworkPolicy,
     includePipelineJson,
     includeBothMcp,
   ]);
@@ -547,10 +588,10 @@ export function WorkflowsView({
   };
 
   const handleDownloadCollection = async (col: WorkflowCollection) => {
-    const { records, harness, extraDefinitions, extraMcpServers } =
+    const { records, harness, extraDefinitions, extraMcpServers, extraBinaryFiles, missingCount } =
       resolveCollectionBundle(col);
-    if (records.length === 0) {
-      onNotify(`Collection "${col.name}" has no available workflows to download.`);
+    if (missingCount > 0) {
+      onNotify(`Workspace "${col.name}" contains ${missingCount} unavailable resources. Restore or remove them before exporting.`);
       return;
     }
     setDownloadingKey(col.id);
@@ -561,8 +602,10 @@ export function WorkflowsView({
         includeBothCopilotAndOpenCodeMcp: includeBothMcp,
         collectionName: col.name,
         collectionDescription: col.description,
+        networkPolicy: sharedNetworkPolicy,
         extraDefinitions,
         extraMcpServers,
+        extraBinaryFiles,
       });
       const filename = await downloadMultiWorkflowZip(
         records.length,
@@ -578,7 +621,7 @@ export function WorkflowsView({
       );
     } catch (error) {
       onNotify(
-        error instanceof Error ? error.message : 'Could not package collection .zip archive.',
+        error instanceof Error ? error.message : 'Could not package workspace .zip archive.',
       );
     } finally {
       setDownloadingKey(null);
@@ -592,17 +635,22 @@ export function WorkflowsView({
   };
 
   const handleOpenCollectionPreview = (col: WorkflowCollection) => {
-    const { records, harness, extraDefinitions, extraMcpServers } =
+    const { records, harness, extraDefinitions, extraMcpServers, extraBinaryFiles, missingCount } =
       resolveCollectionBundle(col);
-    if (records.length === 0) return;
+    if (missingCount > 0) {
+      onNotify(`Workspace "${col.name}" contains unavailable resources. Restore or remove them before exporting.`);
+      return;
+    }
     const result = buildMultiWorkflowExportManifest(records, {
       harness,
       includePipelineJson,
       includeBothCopilotAndOpenCodeMcp: includeBothMcp,
       collectionName: col.name,
       collectionDescription: col.description,
+      networkPolicy: sharedNetworkPolicy,
       extraDefinitions,
       extraMcpServers,
+      extraBinaryFiles,
     });
     if (result.entries.length === 0) return;
     setPreviewPath(result.entries[0].path);
@@ -654,10 +702,8 @@ export function WorkflowsView({
       onRequestSignIn?.();
       return;
     }
-    setCollectionModal({
-      open: true,
-      collection: null,
-      duplicateFrom: null,
+    onWorkspacePageChange?.({
+      kind: 'create',
       initialWorkflowIds: preselectedWorkflowIds,
     });
   };
@@ -667,9 +713,8 @@ export function WorkflowsView({
       onRequestSignIn?.();
       return;
     }
-    setCollectionModal({
-      open: true,
-      collection: null,
+    onWorkspacePageChange?.({
+      kind: 'create',
       duplicateFrom: col,
     });
   };
@@ -699,10 +744,22 @@ export function WorkflowsView({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         {/* Page Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
-            Workflows
-          </h1>
+          <div className="space-y-2">
+            {viewMode === 'workspaces' && workspacePage.kind !== 'list' && <button type="button" onClick={() => {
+              onWorkspacePageChange?.({ kind: 'list' });
+            }} className="inline-flex items-center gap-1 text-sm text-blue-700 dark:text-blue-400">
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" /> Workspaces
+            </button>}
+            <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
+              {viewMode === 'workflows' ? 'Workflows' : selectedCollection?.name || (workspacePage.kind === 'create' ? 'New Workspace' : 'Workspaces')}
+            </h1>
+          </div>
           <div className="flex items-center gap-2 shrink-0">
+            {viewMode === 'workspaces' ? workspacePage.kind === 'list' && onSaveWorkflowCollection && (
+              <button type="button" data-testid="workspaces-new-button" onClick={() => openCreateCollection()} className="inline-flex items-center gap-1.5 px-4 py-2 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md">
+                <Plus className="w-4 h-4" aria-hidden="true" /> New Workspace
+              </button>
+            ) : <>
             <button
               type="button"
               onClick={onOpenImport}
@@ -725,98 +782,58 @@ export function WorkflowsView({
               <Plus className="w-3.5 h-3.5" aria-hidden="true" />
               New Workflow
             </button>
+            </>}
           </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[15rem_minmax(0,1fr)] gap-6 items-start">
-          <aside aria-label="Collection navigation" className="space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
-                Collections
-              </h2>
-              {onSaveWorkflowCollection && (
-                <button
-                  type="button"
-                  data-testid="new-collection-btn"
-                  onClick={() => openCreateCollection()}
-                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-blue-700 dark:text-blue-400 rounded hover:bg-blue-50 dark:hover:bg-slate-800"
-                >
-                  <FolderPlus className="w-3.5 h-3.5" aria-hidden="true" />
-                  New
-                </button>
-              )}
-            </div>
-            <div className="lg:hidden">
-              <input
-                type="search"
-                aria-label="Search collections"
-                placeholder="Search collections..."
-                value={collectionQuery}
-                onChange={(e) => setCollectionQuery(e.target.value)}
-                className="w-full mb-2 px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md"
-              />
-              <label htmlFor="mobile-collection-filter" className="sr-only">Choose collection</label>
-              <select
-                id="mobile-collection-filter"
-                value={workflowCollectionFilter}
-                onChange={(e) => setWorkflowCollectionFilter(e.target.value)}
-                className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md"
-              >
-                <option value="all">All workflows</option>
-                <option value="none">Unassigned</option>
-                {selectedCollection && !visibleCollections.some((col) => col.id === selectedCollection.id) && (
-                  <option value={selectedCollection.id}>{selectedCollection.name}</option>
-                )}
-                {visibleCollections.map((col) => (
-                  <option key={col.id} value={col.id}>{col.name}</option>
-                ))}
-              </select>
-            </div>
-            <nav className="hidden lg:block space-y-1">
-              {([
-                { id: 'all', name: 'All workflows', count: syncedWorkflows.length },
-                { id: 'none', name: 'Unassigned', count: syncedWorkflows.filter((w) => !membershipMap.has(w.id)).length },
-              ]).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-current={workflowCollectionFilter === item.id ? 'page' : undefined}
-                  onClick={() => setWorkflowCollectionFilter(item.id)}
-                  className={`w-full px-3 py-2 rounded-md text-left text-xs flex items-center justify-between gap-2 ${workflowCollectionFilter === item.id ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 font-semibold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
-                >
-                  <span>{item.name}</span><span>{item.count}</span>
-                </button>
-              ))}
-              <input
-                type="search"
-                aria-label="Search collections"
-                placeholder="Search collections..."
-                value={collectionQuery}
-                onChange={(e) => setCollectionQuery(e.target.value)}
-                className="w-full mt-2 px-3 py-2 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md"
-              />
-              <div className="max-h-80 overflow-y-auto space-y-1">
-                {visibleCollections.map((col) => (
-                  <button
-                    key={col.id}
-                    type="button"
-                    aria-current={workflowCollectionFilter === col.id ? 'page' : undefined}
-                    onClick={() => setWorkflowCollectionFilter(col.id)}
-                    className={`w-full px-3 py-2 rounded-md text-left text-xs flex items-center justify-between gap-2 ${workflowCollectionFilter === col.id ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 font-semibold' : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
-                  >
-                    <span className="truncate">{col.name}</span><span>{col.workflowIds.length}</span>
+        {viewMode === 'workspaces' && workspacePage.kind === 'create' && onSaveWorkflowCollection && (
+          <WorkspaceEditor
+            key={workspacePage.duplicateFrom?.id || 'new-workspace'}
+            initialCollection={null}
+            duplicateFrom={workspacePage.duplicateFrom}
+            initialWorkflowIds={workspacePage.initialWorkflowIds}
+            workflows={syncedWorkflows}
+            availableSkills={availableSkills}
+            availableAgents={availableAgents}
+            availableMcpServers={availableMcpServers}
+            availableFiles={availableFiles}
+            onCreateMcpServer={onCreateMcpServer}
+            onUploadFile={onUploadFile}
+            isWorkflowPublished={isWorkflowPublished}
+            isWorkflowOwnedByUser={canDeleteWorkflow}
+            onDirtyChange={handleWorkspaceDirtyChange}
+            onSave={onSaveWorkflowCollection}
+            onSaved={(workspaceId) => onWorkspacePageChange?.({ kind: 'detail', workspaceId })}
+            onClose={() => onWorkspacePageChange?.({ kind: 'list' })}
+          />
+        )}
+        {viewMode === 'workspaces' && workspacePage.kind === 'list' && (
+          <section aria-label="Workspaces" className="space-y-5">
+            <p className="text-sm text-slate-600 dark:text-slate-400">            Organize workflows, agents, MCP configurations, files, and skills into reusable workspaces.</p>
+            <input type="search" aria-label="Search workspaces" placeholder="Search workspaces..." value={collectionQuery} onChange={(event) => setCollectionQuery(event.target.value)} className="w-full max-w-lg px-3 py-2 text-sm bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md" />
+            {cloudSyncStatus === 'loading' ? <p className="text-sm text-slate-500">Loading workspaces...</p> : visibleCollections.length ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {visibleCollections.map((collection) => (
+                  <button key={collection.id} type="button" data-testid={`workspace-card-${collection.id}`} onClick={() => onWorkspacePageChange?.({ kind: 'detail', workspaceId: collection.id })} className="text-left p-5 space-y-3 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg hover:border-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+                    <span className="flex items-center gap-2 font-semibold"><Layers className="w-4 h-4 text-blue-600" aria-hidden="true" />{collection.name}</span>
+                    {collection.description && <span className="block text-sm text-slate-600 dark:text-slate-400 line-clamp-2">{collection.description}</span>}
+                    <span className="block text-xs text-slate-500 dark:text-slate-400">{collection.workflowIds.length} {collection.workflowIds.length === 1 ? 'workflow' : 'workflows'} · {(collection.extraMcpServerIds || []).length} MCP · {(collection.fileIds || []).length} {(collection.fileIds || []).length === 1 ? 'file' : 'files'} · {(collection.extraSkillIds || []).length} {(collection.extraSkillIds || []).length === 1 ? 'skill' : 'skills'}</span>
+                    {(collection.extraAgentIds || []).length > 0 && <span className="block text-xs text-slate-500 dark:text-slate-400">{(collection.extraAgentIds || []).length} {(collection.extraAgentIds || []).length === 1 ? 'agent' : 'agents'}</span>}
+                    {collection.updatedAt && <span className="block text-xs text-slate-500 dark:text-slate-400">Updated {new Date(collection.updatedAt).toLocaleDateString()}</span>}
                   </button>
                 ))}
-                {visibleCollections.length === 0 && (
-                  <p className="px-3 py-2 text-xs text-slate-500">
-                    {workflowCollections.length === 0 ? 'No collections yet.' : 'No collections found.'}
-                  </p>
-                )}
               </div>
-            </nav>
-          </aside>
-
-          <div className={`min-w-0 space-y-5 ${validSelectedIds.length > 0 ? 'pb-48 md:pb-32 lg:pb-0' : ''}`}>
+            ) : <div className="p-8 text-center bg-white dark:bg-slate-900 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg">
+              <h2 className="font-semibold">{workflowCollections.length ? 'No matching workspaces' : 'Create your first workspace'}</h2>
+              <p className="mt-2 text-sm text-slate-500">{workflowCollections.length ? 'Try a different search.' : 'Start empty or add workflows and resources during setup.'}</p>
+              {!workflowCollections.length && onSaveWorkflowCollection && <button type="button" onClick={() => openCreateCollection()} className="mt-4 px-4 py-2 text-sm font-semibold text-white bg-blue-700 rounded-md">New Workspace</button>}
+            </div>}
+          </section>
+        )}
+        {viewMode === 'workspaces' && workspacePage.kind === 'detail' && !selectedCollection && (
+          <p role={cloudSyncStatus === 'loading' ? 'status' : 'alert'}>{cloudSyncStatus === 'loading' ? 'Loading workspace...' : 'This workspace is no longer available. Return to Workspaces to choose another.'}</p>
+        )}
+        {(viewMode === 'workflows' || selectedCollection) && <div className={`min-w-0 space-y-5 ${validSelectedIds.length > 0 ? 'pb-48 md:pb-32 lg:pb-0' : ''}`}>
         {/* Selected collection details */}
         {selectedCollection && (
         <section
@@ -834,7 +851,7 @@ export function WorkflowsView({
                 id="workflow-collections-heading"
                 className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100"
               >
-                Collection details
+                Workspace details
               </h2>
             </div>
 
@@ -847,9 +864,9 @@ export function WorkflowsView({
                   missingCount,
                   extraDefinitions,
                   extraMcpServers,
+                  extraBinaryFiles,
                   harness,
                 } = resolveCollectionBundle(col);
-                const canEditThis = canEditCollection ? canEditCollection(col.id) : false;
                 const canDeleteThis = canDeleteCollection
                   ? canDeleteCollection(col.id)
                   : false;
@@ -895,12 +912,14 @@ export function WorkflowsView({
                             <span>+{extraMcpServers.length} MCP</span>
                           </>
                         )}
-                        {extraDefinitions.length > 0 && (
+                        {extraBinaryFiles.length > 0 && <span>· {extraBinaryFiles.length} files</span>}
+                        {extraDefinitions.some((definition) => definition.kind === 'agent') && <span>· {extraDefinitions.filter((definition) => definition.kind === 'agent').length} {extraDefinitions.filter((definition) => definition.kind === 'agent').length === 1 ? 'agent' : 'agents'}</span>}
+                        {extraDefinitions.some((definition) => definition.kind === 'skill') && (
                           <>
                             <span aria-hidden="true">·</span>
                             <span>
-                              +{extraDefinitions.length}{' '}
-                              {extraDefinitions.length === 1 ? 'skill' : 'skills'}
+                              +{extraDefinitions.filter((definition) => definition.kind === 'skill').length}{' '}
+                              {extraDefinitions.filter((definition) => definition.kind === 'skill').length === 1 ? 'skill' : 'skills'}
                             </span>
                           </>
                         )}
@@ -930,7 +949,7 @@ export function WorkflowsView({
                           className="flex items-center gap-2 pl-2"
                         >
                           <span className="text-xs font-medium text-red-700 dark:text-red-400 whitespace-nowrap">
-                            Delete collection?
+                            Delete workspace?
                           </span>
                           <button
                             type="button"
@@ -974,7 +993,8 @@ export function WorkflowsView({
                           <button
                             type="button"
                             data-testid={`collection-preview-${col.slug}`}
-                            disabled={records.length === 0}
+                            disabled={missingCount > 0 || workspaceDirty}
+                            title={workspaceDirty ? 'Save workspace changes before exporting.' : undefined}
                             onClick={() => handleOpenCollectionPreview(col)}
                             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
                           >
@@ -985,7 +1005,8 @@ export function WorkflowsView({
                           <button
                             type="button"
                             data-testid={`collection-download-${col.slug}`}
-                            disabled={records.length === 0 || isBusy}
+                            disabled={missingCount > 0 || isBusy || workspaceDirty}
+                            title={workspaceDirty ? 'Save workspace changes before exporting.' : undefined}
                             onClick={() => void handleDownloadCollection(col)}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
                           >
@@ -1000,7 +1021,7 @@ export function WorkflowsView({
                               event.currentTarget.querySelector('summary')?.focus();
                             }
                           }}>
-                            <summary aria-label={`More actions for collection ${col.name}`} className="list-none cursor-pointer p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800">
+                            <summary aria-label={`More actions for workspace ${col.name}`} className="list-none cursor-pointer p-1.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800">
                               <MoreHorizontal className="w-4 h-4" aria-hidden="true" />
                             </summary>
                             <div className="absolute right-0 top-full z-30 mt-1 flex flex-col items-stretch gap-1 p-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md shadow-lg whitespace-nowrap text-xs [&>button]:flex [&>button]:items-center">
@@ -1028,11 +1049,11 @@ export function WorkflowsView({
                               type="button"
                               data-testid={`collection-duplicate-${col.slug}`}
                               onClick={() => openDuplicateCollection(col)}
-                              aria-label={`Duplicate collection ${col.name}`}
+                              aria-label={`Duplicate workspace ${col.name}`}
                               title={
                                 canContribute
-                                  ? 'Duplicate collection to create your own variant'
-                                  : 'Sign in with Google to duplicate this collection'
+                                  ? 'Duplicate workspace to create your own variant'
+                                  : 'Sign in with Google to duplicate this workspace'
                               }
                               className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
                             >
@@ -1041,33 +1062,13 @@ export function WorkflowsView({
                             </button>
                           )}
 
-                          {canEditThis && onSaveWorkflowCollection && (
-                            <button
-                              type="button"
-                              data-testid={`collection-edit-${col.slug}`}
-                              onClick={() =>
-                                setCollectionModal({
-                                  open: true,
-                                  collection: col,
-                                  duplicateFrom: null,
-                                })
-                              }
-                              aria-label={`Edit collection ${col.name}`}
-                              title="Edit collection"
-                              className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
-                            >
-                              <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
-                              <span className="ml-1">Edit</span>
-                            </button>
-                          )}
-
                           {canDeleteThis && onDeleteWorkflowCollection && (
                             <button
                               type="button"
                               data-testid={`collection-delete-${col.slug}`}
                               onClick={() => setConfirmDeleteCollectionId(col.id)}
-                              aria-label={`Delete collection ${col.name}`}
-                              title="Delete collection"
+                              aria-label={`Delete workspace ${col.name}`}
+                              title="Delete workspace"
                               className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-md transition-colors"
                             >
                               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1083,11 +1084,77 @@ export function WorkflowsView({
                 );
               })}
             </div>
+          {canEditSelectedWorkspace && onSaveWorkflowCollection ? (
+            <WorkspaceEditor
+              key={selectedCollection.id}
+              initialCollection={selectedCollection}
+              workflows={syncedWorkflows}
+              availableSkills={availableSkills}
+              availableAgents={availableAgents}
+              availableMcpServers={availableMcpServers}
+              availableFiles={availableFiles}
+              onCreateWorkflow={() => onOpenNewWorkflow({ initialPresetId: 'blank', initialHarness: activeHarness, workspaceId: selectedCollection.id })}
+              onOpenWorkflow={onSwitchWorkflow}
+              onCreateMcpServer={onCreateMcpServer}
+              onUploadFile={onUploadFile}
+              isWorkflowPublished={isWorkflowPublished}
+              isWorkflowOwnedByUser={canDeleteWorkflow}
+              onDirtyChange={handleWorkspaceDirtyChange}
+              onSave={onSaveWorkflowCollection}
+              onSaved={(workspaceId) => onWorkspacePageChange?.({ kind: 'detail', workspaceId })}
+              onClose={() => onWorkspacePageChange?.({ kind: 'list' })}
+            />
+          ) : <>
+          <div role="tablist" aria-label="Workspace contents" className="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-700">
+            {([
+              ['workflows', 'Workflows'],
+              ['agents', 'Agents'],
+              ['mcp', 'MCP servers'],
+              ['files', 'Files'],
+              ['skills', 'Skills'],
+              ['settings', 'Settings'],
+            ] as const).map(([tab, label]) => (
+              <button key={tab} type="button" role="tab" id={`workspace-tab-${tab}`} aria-selected={workspaceTab === tab} aria-controls={tab === 'workflows' ? 'workspace-workflows-panel' : 'workspace-resources-panel'} onClick={() => setWorkspaceTab(tab)} className={`px-3 py-2 text-xs font-medium whitespace-nowrap border-b-2 ${workspaceTab === tab ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent text-slate-500 dark:text-slate-400'}`}>
+                {label}
+              </button>
+            ))}
+          </div>
+          {workspaceTab !== 'workflows' && (() => {
+            const items = workspaceTab === 'mcp'
+              ? (selectedCollection.extraMcpServerIds || []).map((id) => ({ id, name: mcpServerById.get(id)?.name || `Unavailable MCP server (${id})`, description: mcpServerById.get(id)?.description || '', searchKey: mcpServerById.get(id)?.key || '' }))
+              : workspaceTab === 'files'
+                ? (selectedCollection.fileIds || []).map((id) => ({ id, name: fileById.get(id)?.name || `Unavailable file (${id})`, description: fileById.get(id)?.description || '', searchKey: fileById.get(id)?.filename || '' }))
+                : (workspaceTab === 'agents' ? selectedCollection.extraAgentIds || [] : selectedCollection.extraSkillIds || []).map((id) => ({ id, name: definitionById.get(id)?.name || `Unavailable ${workspaceTab === 'agents' ? 'agent' : 'skill'} (${id})`, description: definitionById.get(id)?.description || '', searchKey: definitionById.get(id)?.filename || '' }));
+            const resourceLabel = workspaceTab === 'mcp' ? 'MCP servers' : workspaceTab;
+            const matchingItems = items.filter((item) => `${item.id} ${item.name} ${item.description} ${item.searchKey}`.toLowerCase().includes(workspaceResourceQuery.trim().toLowerCase()));
+            return (
+              <div role="tabpanel" id="workspace-resources-panel" aria-labelledby={`workspace-tab-${workspaceTab}`} className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                {workspaceTab === 'settings' ? (
+                  <div className="p-4 space-y-2 text-xs text-slate-600 dark:text-slate-400">
+                    <p>Default export layout: <strong>{selectedCollection.preferredHarness}</strong></p>
+                    <p>Workflows retain their own harness settings. Network policy is controlled by Settings → Security.</p>
+                  </div>
+                ) : <>
+                  <div className="p-4"><input type="search" aria-label={`Search workspace ${resourceLabel}`} placeholder={`Search ${resourceLabel}...`} value={workspaceResourceQuery} onChange={(event) => setWorkspaceResourceQuery(event.target.value)} className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md" /></div>
+                  {matchingItems.length === 0 ? (
+                  <p className="p-4 text-xs text-slate-500 dark:text-slate-400">{workspaceResourceQuery.trim() ? `No matching ${resourceLabel}.` : `No ${resourceLabel} in this workspace yet.`}</p>
+                ) : matchingItems.map((item) => (
+                  <div key={item.id} className="p-4 text-xs">
+                    <span className="font-medium text-slate-900 dark:text-slate-100">{item.name}</span>
+                    <span className="ml-2 text-slate-500 dark:text-slate-400">Global workspace resource</span>
+                    {item.description && <p className="mt-1 text-slate-500 dark:text-slate-400">{item.description}</p>}
+                  </div>
+                ))}
+                </>}
+              </div>
+            );
+          })()}
+          </>}
         </section>
         )}
 
         {/* Section 2: Current Draft & Shared Workflows + Multi-Workflow Merged Download */}
-        <section aria-labelledby="saved-workflows-heading" className="space-y-3">
+        {(viewMode === 'workflows' || (!canEditSelectedWorkspace && workspaceTab === 'workflows')) && <section id="workspace-workflows-panel" role={selectedCollection ? 'tabpanel' : undefined} aria-labelledby={selectedCollection ? 'workspace-tab-workflows' : 'saved-workflows-heading'} className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2
               id="saved-workflows-heading"
@@ -1120,6 +1187,10 @@ export function WorkflowsView({
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {viewMode === 'workflows' && <select aria-label="Filter workflow workspace membership" value={workflowMembershipFilter} onChange={(event) => setWorkflowCollectionFilter(event.target.value)} className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md">
+                  <option value="all">All workflows</option>
+                  <option value="none">Unassigned</option>
+                </select>}
                 <select
                   aria-label="Filter workflows by ownership or status"
                   data-testid="workflows-scope-filter"
@@ -1255,11 +1326,11 @@ export function WorkflowsView({
                         setRowCollectionPopoverId(null);
                         setBulkCollectionPopoverOpen((prev) => !prev);
                       }}
-                      title="Add selected workflows to an existing collection"
+                      title="Add selected workflows to an existing workspace"
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
                     >
                       <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                      Add to Collection
+                      Add to Workspace
                       <ChevronDown className="w-3 h-3 text-slate-400" aria-hidden="true" />
                     </button>
 
@@ -1289,8 +1360,8 @@ export function WorkflowsView({
                     onClick={() => openCreateCollection(validSelectedIds)}
                     title={
                       canContribute
-                        ? 'Save selected workflows as a new reusable collection'
-                        : 'Sign in with Google to save a workflow collection'
+                        ? 'Save selected workflows as a new reusable workspace'
+                        : 'Sign in with Google to save a workspace'
                     }
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
                   >
@@ -1299,7 +1370,7 @@ export function WorkflowsView({
                     ) : (
                       <Lock className="w-3 h-3" aria-hidden="true" />
                     )}
-                    Save as Collection
+                    Save as Workspace
                   </button>
                 )}
 
@@ -1561,15 +1632,9 @@ export function WorkflowsView({
                                     type="button"
                                     aria-pressed={isFilteredByThis}
                                     onClick={() =>
-                                      setWorkflowCollectionFilter((prev) =>
-                                        prev === col.id ? 'all' : col.id,
-                                      )
+                                      onWorkspacePageChange?.({ kind: 'detail', workspaceId: col.id })
                                     }
-                                    title={
-                                      isFilteredByThis
-                                        ? `Showing workflows in "${col.name}" — click to clear filter`
-                                        : `Filter workflows in collection "${col.name}"`
-                                    }
+                                    title={`Open workspace "${col.name}"`}
                                     className={`inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-medium rounded border transition-colors cursor-pointer ${
                                       isFilteredByThis
                                         ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300'
@@ -1701,11 +1766,11 @@ export function WorkflowsView({
                                   data-testid={`workflow-add-collection-${wfSlug}`}
                                   aria-expanded={rowCollectionPopoverId === rec.id}
                                   aria-haspopup="dialog"
-                                  aria-label={`Manage collections for ${rec.state.workflow.title}`}
+                                  aria-label={`Manage workspaces for ${rec.state.workflow.title}`}
                                   title={
                                     memberCollections.length > 0
-                                      ? `In ${memberCollections.length} ${memberCollections.length === 1 ? 'collection' : 'collections'} — manage collections`
-                                      : 'Add to collection'
+                                      ? `In ${memberCollections.length} ${memberCollections.length === 1 ? 'workspace' : 'workspaces'} — manage workspaces`
+                                      : 'Add to workspace'
                                   }
                                   onClick={() => {
                                     setBulkCollectionPopoverOpen(false);
@@ -1720,7 +1785,7 @@ export function WorkflowsView({
                                   }`}
                                 >
                                   <Layers className="w-3.5 h-3.5" aria-hidden="true" />
-                                  <span className="ml-1">Manage collections</span>
+                                  <span className="ml-1">Manage workspaces</span>
                                 </button>
 
                                 {rowCollectionPopoverId === rec.id && (
@@ -1796,27 +1861,10 @@ export function WorkflowsView({
               </div>
             )}
           </div>
-        </section>
-          </div>
-        </div>
+        </section>}
+          </div>}
 
       </div>
-
-      {/* Create / Edit / Duplicate Workflow Collection Modal */}
-      {collectionModal.open && onSaveWorkflowCollection && (
-        <WorkflowCollectionModal
-          initialCollection={collectionModal.collection}
-          duplicateFrom={collectionModal.duplicateFrom}
-          initialWorkflowIds={collectionModal.initialWorkflowIds}
-          workflows={syncedWorkflows}
-          availableSkills={availableSkills}
-          availableMcpServers={availableMcpServers}
-          isWorkflowPublished={isWorkflowPublished}
-          isWorkflowOwnedByUser={canDeleteWorkflow}
-          onSave={onSaveWorkflowCollection}
-          onClose={() => setCollectionModal({ open: false })}
-        />
-      )}
 
       {/* Merged Multi-Workflow Bundle Preview Modal */}
       {activePreviewContext && (
@@ -2086,7 +2134,7 @@ export function WorkflowsView({
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                {activePreviewContext.collection ? 'Download Collection .zip' : 'Download Merged .zip'}
+                {activePreviewContext.collection ? 'Download Workspace .zip' : 'Download Merged .zip'}
               </button>
             </div>
           </div>

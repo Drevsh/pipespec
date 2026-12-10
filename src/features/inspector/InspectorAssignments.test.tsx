@@ -52,13 +52,25 @@ test('station inspector shows clickable summary cards with descriptions instead 
   assert.match(html, /Acceptance Spec Writing/);
   assert.match(html, /data-testid="inspect-station-agent-agent-systems-architect"/);
   assert.match(html, /data-testid="inspect-station-skill-skill-spec-writing"/);
-  assert.doesNotMatch(html, /type="checkbox"/);
+  assert.equal((html.match(/type="checkbox"/g) || []).length, 1);
+  assert.match(html, /<label[^>]*><input type="checkbox"[^>]*\/>Optional<\/label>/);
+  assert.doesNotMatch(html, /May be skipped when not applicable/);
   assert.match(html, /Unavailable AI agent \(missing-agent\)/);
   assert.match(html, /Remove unavailable AI agent missing-agent/);
   assert.match(html, /Unavailable skill \(agent-orchestrator\)/);
   assert.match(html, /Remove unavailable skill agent-orchestrator/);
   assert.doesNotMatch(html, /OpenCode Engineer/);
   assert.doesNotMatch(html, /Git &amp; Diff Hygiene/);
+});
+
+test('station inspector distinguishes optional stations from legacy required stations', () => {
+  const state = createInitialPipelineState();
+  const station = state.stations[0];
+  assert.doesNotMatch(renderInspector(state, station.id), /type="checkbox"[^>]*checked/);
+  station.optional = true;
+  assert.match(renderInspector(state, station.id), /type="checkbox"[^>]*checked/);
+  station.optional = false;
+  assert.doesNotMatch(renderInspector(state, station.id), /type="checkbox"[^>]*checked/);
 });
 
 test('workflow inspector shows inspectable global summary cards even when a definition is incompatible', () => {

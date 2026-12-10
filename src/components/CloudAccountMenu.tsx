@@ -9,7 +9,6 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { getFirestoreUpgradeUrl } from '../firebase';
 import type { CloudSyncStatus } from '../hooks/useCloudWorkspaceSync';
 import { useAuth } from '../state/AuthContext';
 
@@ -93,7 +92,7 @@ export function CloudAccountMenu({
 
   const initials = getInitials(user.displayName, user.email);
   const isBusy = cloudSyncStatus === 'loading' || cloudSyncStatus === 'saving';
-  const hasError = cloudSyncStatus === 'error' || cloudSyncStatus === 'quota-exceeded';
+  const hasError = cloudSyncStatus === 'error';
 
   return (
     <div className="relative" ref={containerRef}>
@@ -170,21 +169,11 @@ export function CloudAccountMenu({
               </div>
             )}
 
-            {(cloudSyncStatus === 'error' || cloudSyncStatus === 'quota-exceeded') && (
+            {cloudSyncStatus === 'error' && (
               <div className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/30 p-3 space-y-2 text-xs text-red-800 dark:text-red-300">
                 <p className="leading-relaxed break-words">
                   {cloudError || 'Unable to sync with shared database.'}
                 </p>
-                {cloudSyncStatus === 'quota-exceeded' && (
-                  <a
-                    href={getFirestoreUpgradeUrl()}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-block underline font-medium text-red-900 dark:text-red-200"
-                  >
-                    Open Firestore console
-                  </a>
-                )}
               </div>
             )}
 

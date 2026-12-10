@@ -36,12 +36,7 @@ export type ActiveModal =
       initialHarness: WorkflowHarness;
       initialPresetId: string | 'blank';
       initialSourceWorkflowId?: string;
-    }
-  | {
-      type: 'collection';
-      collection: WorkflowCollection | null;
-      duplicateFrom?: WorkflowCollection | null;
-      initialWorkflowIds?: string[];
+      workspaceId?: string;
     }
   | {
       type: 'station-upload-review';
@@ -66,6 +61,7 @@ export interface ZoomCommand {
 
 export interface EditorUiState {
   activeView: WorkspaceView;
+  workspacePage: WorkspacePage;
   panelLayout: { left: boolean; right: boolean };
   selectedStationId: string | null;
   selectedEdgeId: string | null;
@@ -80,8 +76,14 @@ export interface EditorUiState {
   notice: string | null;
 }
 
+export type WorkspacePage =
+  | { kind: 'list' }
+  | { kind: 'detail'; workspaceId: string }
+  | { kind: 'create'; initialWorkflowIds?: string[]; duplicateFrom?: WorkflowCollection };
+
 export type EditorUiAction =
   | { type: 'SET_VIEW'; view: WorkspaceView }
+  | { type: 'SET_WORKSPACE_PAGE'; page: WorkspacePage }
   | { type: 'SELECT_STATION'; stationId: string | null }
   | { type: 'SELECT_EDGE'; edgeId: string | null }
   | { type: 'CLEAR_SELECTION' }
@@ -109,6 +111,7 @@ export function createInitialEditorUiState(options: {
 }): EditorUiState {
   return {
     activeView: 'editor',
+    workspacePage: { kind: 'list' },
     panelLayout: options.initialPanelLayout,
     selectedStationId: options.initialStationId,
     selectedEdgeId: null,
@@ -129,6 +132,14 @@ export function editorUiReducer(
   action: EditorUiAction,
 ): EditorUiState {
   switch (action.type) {
+    case 'SET_WORKSPACE_PAGE':
+      return {
+        ...state,
+        activeView: 'workspaces',
+        workspacePage: action.page,
+        activeDrawer: null,
+        activePopover: null,
+      };
     case 'SET_VIEW':
       return {
         ...state,

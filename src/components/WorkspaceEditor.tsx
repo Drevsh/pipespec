@@ -7,10 +7,13 @@ import {
   Search,
   Server,
   Wrench,
+  Plus,
+  Paperclip,
   X,
 } from 'lucide-react';
 import type {
   CollectionHarnessPreference,
+  BinaryFileAsset,
   MarkdownDefinition,
   McpServerConfig,
   WorkflowCollection,
@@ -18,7 +21,6 @@ import type {
 import { getWorkflowHarnessLabel } from '../utils/frontmatterValidator';
 import { HARNESS_PRESETS } from '../utils/harnessPresets';
 import { slugify } from '../utils/markdownParser';
-import { collectWorkflowReferencedIds } from '../utils/multiWorkflowExporter';
 import {
   computeBulkSelectUpdate,
   filterAndSortWorkflows,
@@ -35,43 +37,75 @@ export interface WorkflowCollectionInput {
   workflowIds: string[];
   extraMcpServerIds: string[];
   extraSkillIds: string[];
+  extraAgentIds?: string[];
+  fileIds?: string[];
   preferredHarness: CollectionHarnessPreference;
 }
 
-interface WorkflowCollectionModalProps {
+export type WorkspaceTab = 'workflows' | 'agents' | 'mcp' | 'files' | 'skills' | 'settings';
+
+interface WorkspaceEditorProps {
   initialCollection: WorkflowCollection | null;
   duplicateFrom?: WorkflowCollection | null;
   initialWorkflowIds?: string[];
   workflows: SavedWorkflowRecord[];
   availableSkills: MarkdownDefinition[];
+  availableAgents?: MarkdownDefinition[];
   availableMcpServers: McpServerConfig[];
+  availableFiles?: BinaryFileAsset[];
+  initialTab?: WorkspaceTab;
+  onCreateWorkflow?: () => void;
+  onCreateMcpServer?: () => void;
+  onUploadFile?: () => void;
+  onOpenWorkflow?: (workflowId: string) => void;
+  onDirtyChange?: (dirty: boolean) => void;
   isWorkflowPublished?: (workflowId: string) => boolean;
   isWorkflowOwnedByUser?: (workflowId: string) => boolean;
-  onSave: (input: WorkflowCollectionInput) => Promise<boolean>;
+  onSave: (input: WorkflowCollectionInput) => Promise<string | null>;
+  onSaved: (workspaceId: string) => void;
   onClose: () => void;
 }
 
 function buildDuplicateName(sourceName: string): string {
   const cleaned = sourceName.trim().replace(/\s*\(Copy(?:\s+\d+)?\)$/i, '');
-  return `${cleaned || 'Collection'} (Copy)`;
+  return `${cleaned || 'Workspace'} (Copy)`;
 }
 
-export function WorkflowCollectionModal({
+function filterWorkspaceDefinitions(definitions: MarkdownDefinition[], query: string): MarkdownDefinition[] {
+  const normalized = query.trim().toLowerCase();
+  return definitions.filter((definition) =>
+    `${definition.name} ${definition.id} ${definition.filename} ${definition.description}`.toLowerCase().includes(normalized),
+  );
+}
+
+export function WorkspaceEditor({
   initialCollection,
   duplicateFrom = null,
   initialWorkflowIds,
   workflows,
   availableSkills,
+  availableAgents = [],
   availableMcpServers,
+  availableFiles = [],
+  initialTab = 'workflows',
+  onCreateWorkflow,
+  onCreateMcpServer,
+  onUploadFile,
+  onOpenWorkflow,
+  onDirtyChange,
   isWorkflowPublished,
   isWorkflowOwnedByUser,
   onSave,
+  onSaved,
   onClose,
-}: WorkflowCollectionModalProps) {
+}: WorkspaceEditorProps) {
   const isEditing = Boolean(initialCollection);
   const isDuplicating = !isEditing && Boolean(duplicateFrom);
   const seed = initialCollection ?? duplicateFrom;
   const nameInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>(initialTab);
+  const [selectedFileIds, setSelectedFileIds] = useState<string[]>(seed?.fileIds || []);
+  const [fileQuery, setFileQuery] = useState('');
 
   const [name, setName] = useState(() => {
     if (initialCollection) return initialCollection.name;
@@ -85,12 +119,12 @@ export function WorkflowCollectionModal({
   const [selectedIds, setSelectedIds] = useState<string[]>(() => {
     const validSet = new Set(workflows.map((w) => w.id));
     if (seed) {
-      return seed.workflowIds.filter((id) => validSet.has(id));
+      return [...seed.workflowIds];
     }
     if (initialWorkflowIds && initialWorkflowIds.length > 0) {
       return initialWorkflowIds.filter((id) => validSet.has(id));
     }
-    return workflows.length > 0 ? [workflows[0].id] : [];
+    return [];
   });
 
   // Scalable workflow picker controls
@@ -100,41 +134,93 @@ export function WorkflowCollectionModal({
   const [workflowSort, setWorkflowSort] = useState<WorkflowSortOption>('selected-first');
 
   const [extraMcpIds, setExtraMcpIds] = useState<string[]>(() => {
-    const validMcp = new Set(availableMcpServers.map((s) => s.id));
-    return (seed?.extraMcpServerIds || []).filter((id) => validMcp.has(id));
+    return [...(seed?.extraMcpServerIds || [])];
   });
   const [extraSkillIds, setExtraSkillIds] = useState<string[]>(() => {
-    const validSkills = new Set(availableSkills.map((d) => d.id));
-    return (seed?.extraSkillIds || []).filter((id) => validSkills.has(id));
+    return [...(seed?.extraSkillIds || [])];
   });
+  const [extraAgentIds, setExtraAgentIds] = useState<string[]>(seed?.extraAgentIds || []);
+  const [agentQuery, setAgentQuery] = useState('');
 
-  const [mcpExpanded, setMcpExpanded] = useState(
-    () => (seed?.extraMcpServerIds?.length ?? 0) > 0,
-  );
-  const [skillsExpanded, setSkillsExpanded] = useState(
-    () => (seed?.extraSkillIds?.length ?? 0) > 0,
-  );
+  const [mcpExpanded, setMcpExpanded] = useState(true);
+  const [skillsExpanded, setSkillsExpanded] = useState(true);
   const [mcpQuery, setMcpQuery] = useState('');
   const [skillQuery, setSkillQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [step, setStep] = useState(0);
+  const draft = JSON.stringify({
+    name, description, preferredHarness, selectedIds, extraMcpIds, extraSkillIds, extraAgentIds, selectedFileIds,
+  });
+  const [savedDraft, setSavedDraft] = useState(draft);
+  const appliedSeed = useRef(initialCollection?.updatedAt);
+  const dirty = draft !== savedDraft;
+  const showDetails = isEditing ? activeTab === 'settings' : step === 0;
+  const showResources = isEditing || step === 1;
 
   useEffect(() => {
-    nameInputRef.current?.focus();
+    if (!initialCollection || dirty || appliedSeed.current === initialCollection.updatedAt) return;
+    appliedSeed.current = initialCollection.updatedAt;
+    const next = {
+      name: initialCollection.name,
+      description: initialCollection.description,
+      preferredHarness: initialCollection.preferredHarness,
+      selectedIds: initialCollection.workflowIds,
+      extraMcpIds: initialCollection.extraMcpServerIds || [],
+      extraSkillIds: initialCollection.extraSkillIds || [],
+      extraAgentIds: initialCollection.extraAgentIds || [],
+      selectedFileIds: initialCollection.fileIds || [],
+    };
+    setName(next.name);
+    setDescription(next.description);
+    setPreferredHarness(next.preferredHarness);
+    setSelectedIds(next.selectedIds);
+    setExtraMcpIds(next.extraMcpIds);
+    setExtraSkillIds(next.extraSkillIds);
+    setExtraAgentIds(next.extraAgentIds);
+    setSelectedFileIds(next.selectedFileIds);
+    setSavedDraft(JSON.stringify(next));
+  }, [initialCollection, dirty]);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    return () => onDirtyChange?.(false);
+  }, [dirty, onDirtyChange]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [dirty]);
+
+  const confirmLeave = () => !dirty || window.confirm('Discard unsaved workspace changes?');
+  const requestClose = () => {
+    if (!isSaving && confirmLeave()) {
+      onDirtyChange?.(false);
+      onClose();
+    }
+  };
+  const nextStep = () => {
+    if (!name.trim()) {
+      setError('Workspace name is required.');
+      setStep(0);
+      nameInputRef.current?.focus();
+      return;
+    }
+    setError(null);
+    setStep((current) => Math.min(2, current + 1));
+  };
+
+  useEffect(() => {
+    if (!isEditing || activeTab === 'settings') nameInputRef.current?.focus();
     if (isDuplicating) {
       nameInputRef.current?.select();
     }
-  }, [isDuplicating]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isSaving) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isSaving, onClose]);
+  }, [isDuplicating, isEditing, activeTab]);
 
   const selectedIdSet = useMemo(() => new Set(selectedIds), [selectedIds]);
   const workflowById = useMemo(
@@ -183,14 +269,8 @@ export function WorkflowCollectionModal({
   const allMatchingSelected =
     matchingIds.length > 0 && matchingIds.every((id) => selectedIdSet.has(id));
 
-  const inherited = useMemo(
-    () => collectWorkflowReferencedIds(selectedWorkflowRecords),
-    [selectedWorkflowRecords],
-  );
-
   const filteredMcpServers = useMemo(() => {
     const q = mcpQuery.trim().toLowerCase();
-    if (!q) return availableMcpServers;
     return availableMcpServers.filter(
       (srv) =>
         srv.name.toLowerCase().includes(q) ||
@@ -199,26 +279,9 @@ export function WorkflowCollectionModal({
     );
   }, [availableMcpServers, mcpQuery]);
 
-  const filteredSkills = useMemo(() => {
-    const q = skillQuery.trim().toLowerCase();
-    if (!q) return availableSkills;
-    return availableSkills.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.filename.toLowerCase().includes(q) ||
-        s.description.toLowerCase().includes(q),
-    );
-  }, [availableSkills, skillQuery]);
-
-  // Count only standalone extras not already pulled in by selected workflows
-  const standaloneExtraMcpCount = useMemo(
-    () => extraMcpIds.filter((id) => !inherited.mcpServerIds.has(id)).length,
-    [extraMcpIds, inherited.mcpServerIds],
-  );
-  const standaloneExtraSkillCount = useMemo(
-    () => extraSkillIds.filter((id) => !inherited.skillIds.has(id)).length,
-    [extraSkillIds, inherited.skillIds],
-  );
+  const filteredSkills = filterWorkspaceDefinitions(availableSkills, skillQuery);
+  const filteredAgents = filterWorkspaceDefinitions(availableAgents, agentQuery);
+  const filteredFiles = availableFiles.filter((file) => `${file.id} ${file.name} ${file.filename} ${file.description}`.toLowerCase().includes(fileQuery.trim().toLowerCase()));
 
   const toggleWorkflow = (workflowId: string) => {
     setError(null);
@@ -266,87 +329,102 @@ export function WorkflowCollectionModal({
         : [...prev, skillId],
     );
   };
+  const toggleExtraAgent = (agentId: string) => {
+    setExtraAgentIds((ids) => ids.includes(agentId) ? ids.filter((id) => id !== agentId) : [...ids, agentId]);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    const trimmedName = name.trim();
-    if (!trimmedName) {
-      setError('Collection name is required.');
-      nameInputRef.current?.focus();
+    if (isSaving) return;
+    if (!isEditing && step < 2) {
+      nextStep();
       return;
     }
-    if (selectedIds.length === 0) {
-      setError('Select at least one workflow for this collection.');
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      setError('Workspace name is required.');
+      nameInputRef.current?.focus();
       return;
     }
 
     setError(null);
     setIsSaving(true);
     try {
-      const ok = await onSave({
+      const savedId = await onSave({
         id: initialCollection?.id,
         name: trimmedName,
         description: description.trim(),
         workflowIds: selectedIds,
-        extraMcpServerIds: extraMcpIds.filter((id) => !inherited.mcpServerIds.has(id)),
-        extraSkillIds: extraSkillIds.filter((id) => !inherited.skillIds.has(id)),
+        extraMcpServerIds: extraMcpIds,
+        extraSkillIds,
+        extraAgentIds,
+        fileIds: selectedFileIds,
         preferredHarness,
       });
-      if (ok) {
-        onClose();
+      if (savedId) {
+        setSavedDraft(draft);
+        onDirtyChange?.(false);
+        onSaved(savedId);
+      } else {
+        setError('Could not save the workspace. Check the database sync error and try again.');
       }
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Could not save the workspace.');
     } finally {
       setIsSaving(false);
     }
   };
 
-  const slugPreview = name.trim() ? slugify(name.trim()) : 'workflow-collection';
+  const slugPreview = name.trim() ? slugify(name.trim()) : 'workspace';
+  const resourceTabs = (
+    <div role="tablist" aria-label="Workspace resources" className="flex gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-700">
+      {([
+        ['workflows', `Workflows (${selectedIds.length})`],
+        ['agents', `Agents (${extraAgentIds.length})`],
+        ['mcp', `MCP servers (${extraMcpIds.length})`],
+        ['files', `Files (${selectedFileIds.length})`],
+        ['skills', `Skills (${extraSkillIds.length})`],
+        ['settings', 'Settings'],
+      ] as const).filter(([tab]) => isEditing || tab !== 'settings').map(([tab, label]) => (
+        <button key={tab} type="button" role="tab" id={`workspace-editor-tab-${tab}`} aria-selected={activeTab === tab}
+          aria-controls={`workspace-editor-panel-${tab}`} onClick={() => setActiveTab(tab)}
+          className={`px-3 py-2 text-xs font-medium whitespace-nowrap border-b-2 ${activeTab === tab ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent text-slate-500 dark:text-slate-400'}`}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="workflow-collection-modal-title"
-      data-testid="workflow-collection-modal"
-      className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-6"
-      onClick={() => {
-        if (!isSaving) onClose();
-      }}
-    >
+    <section aria-label={isEditing ? 'Edit workspace' : 'Create workspace'} data-testid="workspace-editor">
       <div
-        className="w-full max-w-2xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-lg shadow-xl flex flex-col max-h-[90dvh]"
-        onClick={(e) => e.stopPropagation()}
+        className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"
       >
-        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        {!isEditing && <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 space-y-4">
           <div className="flex items-center gap-2 min-w-0">
             <Layers
               className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0"
               aria-hidden="true"
             />
             <h2
-              id="workflow-collection-modal-title"
               className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
             >
-              {isEditing
-                ? 'Edit Collection'
-                : isDuplicating
-                  ? 'Duplicate Collection'
-                  : 'New Workflow Collection'}
+              {isDuplicating ? 'Duplicate Workspace' : 'New Workspace'}
             </h2>
           </div>
-          <button
-            type="button"
-            disabled={isSaving}
-            onClick={onClose}
-            aria-label="Close collection modal"
-            className="p-1.5 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded disabled:opacity-50"
-          >
-            <X className="w-4 h-4" aria-hidden="true" />
-          </button>
-        </div>
+          <ol aria-label="Workspace creation steps" className="flex gap-3 text-sm">
+            {['Details', 'Resources', 'Review'].map((label, index) => (
+              <li key={label} aria-current={step === index ? 'step' : undefined} className={`flex-1 border-b-2 pb-2 ${step === index ? 'border-blue-600 font-semibold text-blue-700 dark:text-blue-400' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}>
+                {index + 1}. {label}
+              </li>
+            ))}
+          </ol>
+        </div>}
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+            {isEditing && resourceTabs}
+            <div hidden={!showDetails} role={isEditing ? 'tabpanel' : undefined} id={isEditing ? 'workspace-editor-panel-settings' : undefined} aria-labelledby={isEditing ? 'workspace-editor-tab-settings' : undefined} className="space-y-4">
             {/* Name & Default Export Layout */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
@@ -355,7 +433,7 @@ export function WorkflowCollectionModal({
                     htmlFor="collection-name-input"
                     className="text-xs font-medium text-slate-700 dark:text-slate-300"
                   >
-                    Collection Name <span className="text-red-600 dark:text-red-400">*</span>
+                    Workspace Name <span className="text-red-600 dark:text-red-400">*</span>
                   </label>
                   <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500 truncate">
                     {slugPreview}.zip
@@ -366,6 +444,7 @@ export function WorkflowCollectionModal({
                   id="collection-name-input"
                   data-testid="collection-name-input"
                   type="text"
+                  maxLength={200}
                   value={name}
                   onChange={(e) => {
                     setName(e.target.value);
@@ -414,6 +493,7 @@ export function WorkflowCollectionModal({
                 id="collection-description-input"
                 data-testid="collection-description-input"
                 rows={2}
+                maxLength={2000}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Brief summary for teammates downloading this bundle"
@@ -421,8 +501,52 @@ export function WorkflowCollectionModal({
               />
             </div>
 
+            {isEditing && <p className="text-xs text-slate-500 dark:text-slate-400">Workflows retain their own harness settings. Network policy remains controlled by Settings → Security.</p>}
+            </div>
+            <div hidden={!showResources} className="space-y-4">
+            {!isEditing && resourceTabs}
+
+            {activeTab !== 'workflows' && activeTab !== 'settings' && (
+              <p className="text-xs text-slate-500 dark:text-slate-400">Select resources for global workspace configuration. Workflow assignments do not select resources here.</p>
+            )}
+            <div role="tabpanel" id="workspace-editor-panel-agents" aria-labelledby="workspace-editor-tab-agents" hidden={activeTab !== 'agents'} className="space-y-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Select Library agents to include in the workspace export.</p>
+              <input type="search" aria-label="Search workspace agents" placeholder="Search agents..." value={agentQuery} onChange={(event) => setAgentQuery(event.target.value)} className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md" />
+              <div data-testid="collection-extra-agents-list" className="border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredAgents.length === 0 ? <p className="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">No matching agents.</p> : filteredAgents.map((agent) => (
+                  <label key={agent.id} className="flex items-start gap-2.5 px-3 py-2 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <input type="checkbox" checked={extraAgentIds.includes(agent.id)} onChange={() => toggleExtraAgent(agent.id)} className="mt-0.5 rounded text-blue-600 shrink-0" />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        <span className="text-xs font-medium text-slate-900 dark:text-slate-100">{agent.name}</span>
+                        <code className="text-[11px] text-slate-500 dark:text-slate-400">{agent.filename}</code>
+                      </span>
+                      {agent.description && <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{agent.description}</span>}
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {extraAgentIds.filter((id) => !availableAgents.some((agent) => agent.id === id)).map((id) => (
+                <div key={id} role="alert" className="flex justify-between gap-2 text-xs text-amber-700 dark:text-amber-400">
+                  <span>Unavailable agent ({id})</span>
+                  <button type="button" onClick={() => toggleExtraAgent(id)}>Remove from workspace</button>
+                </div>
+              ))}
+            </div>
+
             {/* Included Workflows (Searchable, Filterable, Sortable Picker) */}
-            <div className="space-y-2">
+            <div role="tabpanel" id="workspace-editor-panel-workflows" aria-labelledby="workspace-editor-tab-workflows" hidden={activeTab !== 'workflows'} className="space-y-2">
+              {selectedIds.filter((id) => !workflowById.has(id)).map((id) => (
+                <div key={id} role="alert" className="flex justify-between gap-2 text-xs text-amber-700 dark:text-amber-400">
+                  <span>Unavailable workflow ({id})</span>
+                  <button type="button" onClick={() => toggleWorkflow(id)}>Remove from workspace</button>
+                </div>
+              ))}
+              {onCreateWorkflow && (
+                <button type="button" onClick={() => { if (confirmLeave()) onCreateWorkflow(); }} className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400">
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Create workflow
+                </button>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
                   Included Workflows ({selectedIds.length}
@@ -472,10 +596,15 @@ export function WorkflowCollectionModal({
                         className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 text-[11px] font-medium bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded max-w-[220px]"
                       >
                         <span className="truncate">{label}</span>
+                        {onOpenWorkflow && (
+                          <button type="button" onClick={() => { if (confirmLeave()) onOpenWorkflow(rec.id); }} aria-label={`Open workflow ${label}`} className="text-blue-700 dark:text-blue-400 hover:underline">
+                            Open
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => toggleWorkflow(rec.id)}
-                          aria-label={`Remove ${label} from collection`}
+                          aria-label={`Remove ${label} from workspace`}
                           className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
                         >
                           <X className="w-3 h-3" aria-hidden="true" />
@@ -648,8 +777,20 @@ export function WorkflowCollectionModal({
             </div>
 
             {/* Extra MCP Servers */}
-            {availableMcpServers.length > 0 && (
-              <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
+            <div role="tabpanel" id="workspace-editor-panel-mcp" aria-labelledby="workspace-editor-tab-mcp" hidden={activeTab !== 'mcp'} className="space-y-2">
+              {extraMcpIds.filter((id) => !availableMcpServers.some((server) => server.id === id)).map((id) => (
+                <div key={id} role="alert" className="flex justify-between gap-2 text-xs text-amber-700 dark:text-amber-400">
+                  <span>Unavailable MCP server ({id})</span>
+                  <button type="button" onClick={() => toggleExtraMcp(id)}>Remove from workspace</button>
+                </div>
+              ))}
+              {onCreateMcpServer && (
+                <button type="button" onClick={onCreateMcpServer} className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400">
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> New MCP configuration in Library
+                </button>
+              )}
+              <p className="text-xs text-slate-500 dark:text-slate-400">Add Library configurations as global workspace resources.</p>
+              <div>
                 <button
                   type="button"
                   data-testid="collection-extra-mcp-toggle"
@@ -664,16 +805,15 @@ export function WorkflowCollectionModal({
                       <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                     )}
                     <Server className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                    Extra MCP Servers
+                    MCP Servers
                   </span>
                   <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                    {standaloneExtraMcpCount > 0 ? `+${standaloneExtraMcpCount} attached` : 'Optional'}
+                    {extraMcpIds.length} global
                   </span>
                 </button>
 
                 {mcpExpanded && (
                   <div className="mt-2 space-y-2">
-                    {availableMcpServers.length > 5 && (
                       <div className="relative">
                         <Search
                           className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -684,15 +824,14 @@ export function WorkflowCollectionModal({
                           value={mcpQuery}
                           onChange={(e) => setMcpQuery(e.target.value)}
                           placeholder="Filter MCP servers..."
-                          aria-label="Filter extra MCP servers"
+                          aria-label="Search workspace MCP servers"
                           className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
                         />
                       </div>
-                    )}
 
                     <div
                       data-testid="collection-extra-mcp-list"
-                      className="border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto"
+                      className="border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800"
                     >
                       {filteredMcpServers.length === 0 ? (
                         <p className="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">
@@ -700,15 +839,12 @@ export function WorkflowCollectionModal({
                         </p>
                       ) : (
                         filteredMcpServers.map((srv) => {
-                          const isInherited = inherited.mcpServerIds.has(srv.id);
-                          const checked = isInherited || extraMcpIds.includes(srv.id);
+                          const checked = extraMcpIds.includes(srv.id);
                           return (
                             <label
                               key={srv.id}
                               className={`flex items-start gap-2.5 px-3 py-2 transition-colors ${
-                                isInherited
-                                  ? 'bg-slate-50/70 dark:bg-slate-800/30 cursor-default'
-                                  : checked
+                                checked
                                     ? 'bg-blue-50/40 dark:bg-blue-950/25 cursor-pointer'
                                     : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer'
                               }`}
@@ -716,7 +852,6 @@ export function WorkflowCollectionModal({
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                disabled={isInherited}
                                 onChange={() => toggleExtraMcp(srv.id)}
                                 className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 disabled:opacity-60 shrink-0"
                               />
@@ -728,11 +863,6 @@ export function WorkflowCollectionModal({
                                   <code className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                     {srv.key}
                                   </code>
-                                  {isInherited && (
-                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                      · Included by workflow
-                                    </span>
-                                  )}
                                 </div>
                                 {srv.description && (
                                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
@@ -748,11 +878,17 @@ export function WorkflowCollectionModal({
                   </div>
                 )}
               </div>
-            )}
+            </div>
 
             {/* Extra Skills */}
-            {availableSkills.length > 0 && (
-              <div className="border-t border-slate-100 dark:border-slate-800 pt-3">
+            <div role="tabpanel" id="workspace-editor-panel-skills" aria-labelledby="workspace-editor-tab-skills" hidden={activeTab !== 'skills'}>
+              {extraSkillIds.filter((id) => !availableSkills.some((skill) => skill.id === id)).map((id) => (
+                <div key={id} role="alert" className="flex justify-between gap-2 text-xs text-amber-700 dark:text-amber-400">
+                  <span>Unavailable skill ({id})</span>
+                  <button type="button" onClick={() => toggleExtraSkill(id)}>Remove from workspace</button>
+                </div>
+              ))}
+              <div>
                 <button
                   type="button"
                   data-testid="collection-extra-skills-toggle"
@@ -767,16 +903,15 @@ export function WorkflowCollectionModal({
                       <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                     )}
                     <Wrench className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                    Extra Skills
+                    Skills
                   </span>
                   <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                    {standaloneExtraSkillCount > 0 ? `+${standaloneExtraSkillCount} attached` : 'Optional'}
+                    {extraSkillIds.length} global
                   </span>
                 </button>
 
                 {skillsExpanded && (
                   <div className="mt-2 space-y-2">
-                    {availableSkills.length > 5 && (
                       <div className="relative">
                         <Search
                           className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -787,15 +922,14 @@ export function WorkflowCollectionModal({
                           value={skillQuery}
                           onChange={(e) => setSkillQuery(e.target.value)}
                           placeholder="Filter skills..."
-                          aria-label="Filter extra skills"
+                          aria-label="Search workspace skills"
                           className="w-full pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
                         />
                       </div>
-                    )}
 
                     <div
                       data-testid="collection-extra-skills-list"
-                      className="border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800 max-h-40 overflow-y-auto"
+                      className="border border-slate-200 dark:border-slate-800 rounded-md divide-y divide-slate-100 dark:divide-slate-800"
                     >
                       {filteredSkills.length === 0 ? (
                         <p className="px-3 py-2.5 text-xs text-slate-500 dark:text-slate-400">
@@ -803,15 +937,12 @@ export function WorkflowCollectionModal({
                         </p>
                       ) : (
                         filteredSkills.map((skill) => {
-                          const isInherited = inherited.skillIds.has(skill.id);
-                          const checked = isInherited || extraSkillIds.includes(skill.id);
+                          const checked = extraSkillIds.includes(skill.id);
                           return (
                             <label
                               key={skill.id}
                               className={`flex items-start gap-2.5 px-3 py-2 transition-colors ${
-                                isInherited
-                                  ? 'bg-slate-50/70 dark:bg-slate-800/30 cursor-default'
-                                  : checked
+                                checked
                                     ? 'bg-blue-50/40 dark:bg-blue-950/25 cursor-pointer'
                                     : 'hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer'
                               }`}
@@ -819,7 +950,6 @@ export function WorkflowCollectionModal({
                               <input
                                 type="checkbox"
                                 checked={checked}
-                                disabled={isInherited}
                                 onChange={() => toggleExtraSkill(skill.id)}
                                 className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600 disabled:opacity-60 shrink-0"
                               />
@@ -831,11 +961,6 @@ export function WorkflowCollectionModal({
                                   <code className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
                                     {skill.filename}
                                   </code>
-                                  {isInherited && (
-                                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                                      · Included by workflow
-                                    </span>
-                                  )}
                                 </div>
                                 {skill.description && (
                                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
@@ -851,6 +976,56 @@ export function WorkflowCollectionModal({
                   </div>
                 )}
               </div>
+            </div>
+
+            <div role="tabpanel" id="workspace-editor-panel-files" aria-labelledby="workspace-editor-tab-files" hidden={activeTab !== 'files'} className="space-y-3">
+              <p className="text-xs text-slate-500 dark:text-slate-400">Workspace files are exported without assigning them to every workflow or station.</p>
+              {onUploadFile && (
+                <button type="button" onClick={onUploadFile} className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400">
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Upload file to Library
+                </button>
+              )}
+              <input type="search" aria-label="Search workspace files" placeholder="Search Library files..." value={fileQuery} onChange={(event) => setFileQuery(event.target.value)} className="w-full px-3 py-2 text-xs rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800" />
+              {filteredFiles.length === 0 && <p className="text-xs text-slate-500 dark:text-slate-400">No matching files.</p>}
+              {filteredFiles.map((file) => (
+                <label key={file.id} className="flex items-start gap-2 px-3 py-2 border border-slate-200 dark:border-slate-700 rounded cursor-pointer">
+                  <input type="checkbox" checked={selectedFileIds.includes(file.id)} onChange={(event) => setSelectedFileIds((ids) => event.target.checked ? [...ids, file.id] : ids.filter((id) => id !== file.id))} className="mt-0.5 rounded text-blue-600" />
+                  <Paperclip className="w-3.5 h-3.5 mt-0.5 text-slate-400" aria-hidden="true" />
+                  <span className="min-w-0 text-xs text-slate-700 dark:text-slate-300">
+                    <span className="block font-medium">{file.name}</span>
+                    <span className="block text-slate-500 dark:text-slate-400">{file.filename}{file.description ? ` — ${file.description}` : ''}</span>
+                  </span>
+                </label>
+              ))}
+              {selectedFileIds.filter((id) => !availableFiles.some((file) => file.id === id)).map((id) => (
+                <div key={id} role="alert" className="flex justify-between gap-2 text-xs text-amber-700 dark:text-amber-400">
+                  <span>Unavailable file ({id})</span>
+                  <button type="button" onClick={() => setSelectedFileIds((ids) => ids.filter((fileId) => fileId !== id))}>Remove from workspace</button>
+                </div>
+              ))}
+            </div>
+
+            </div>
+
+            {!isEditing && step === 2 && (
+              <section aria-label="Workspace review" className="space-y-4">
+                <h3 className="font-semibold">{name.trim()}</h3>
+                {description.trim() && <p className="text-sm text-slate-600 dark:text-slate-400">{description.trim()}</p>}
+                <p className="text-sm">Default export layout: {preferredHarness === 'auto' ? 'Auto (match workflows)' : HARNESS_PRESETS.find((preset) => preset.id === preferredHarness)?.label}</p>
+                {([
+                  ['Workflows', selectedIds.map((id) => workflowById.get(id)?.state.workflow.title || `Unavailable workflow (${id})`)],
+                  ['Agents', extraAgentIds.map((id) => availableAgents.find((agent) => agent.id === id)?.name || `Unavailable agent (${id})`)],
+                  ['MCP servers', extraMcpIds.map((id) => availableMcpServers.find((server) => server.id === id)?.name || `Unavailable MCP server (${id})`)],
+                  ['Files', selectedFileIds.map((id) => availableFiles.find((file) => file.id === id)?.name || `Unavailable file (${id})`)],
+                  ['Skills', extraSkillIds.map((id) => availableSkills.find((skill) => skill.id === id)?.name || `Unavailable skill (${id})`)],
+                ] as const).map(([label, names]) => (
+                  <div key={label}>
+                    <h4 className="text-sm font-medium">{label} ({names.length})</h4>
+                    {names.length ? <ul className="mt-1 list-disc pl-5 text-sm text-slate-600 dark:text-slate-400">{names.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="text-sm text-slate-500">None selected</p>}
+                  </div>
+                ))}
+                {!selectedIds.length && !selectedFileIds.length && !extraMcpIds.length && !extraSkillIds.length && !extraAgentIds.length && <p className="text-sm text-slate-500">You can add resources after creating this workspace.</p>}
+              </section>
             )}
 
             {error && (
@@ -866,24 +1041,28 @@ export function WorkflowCollectionModal({
           <div className="px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 flex flex-wrap items-center justify-between gap-3 shrink-0 rounded-b-lg">
             <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
               {selectedIds.length} {selectedIds.length === 1 ? 'workflow' : 'workflows'}
-              {standaloneExtraMcpCount > 0 ? ` · +${standaloneExtraMcpCount} MCP` : ''}
-              {standaloneExtraSkillCount > 0
-                ? ` · +${standaloneExtraSkillCount} ${standaloneExtraSkillCount === 1 ? 'skill' : 'skills'}`
+              {selectedFileIds.length > 0 ? ` · ${selectedFileIds.length} files` : ''}
+              {extraMcpIds.length > 0 ? ` · ${extraMcpIds.length} MCP` : ''}
+              {extraAgentIds.length > 0 ? ` · ${extraAgentIds.length} ${extraAgentIds.length === 1 ? 'agent' : 'agents'}` : ''}
+              {extraSkillIds.length > 0
+                ? ` · ${extraSkillIds.length} ${extraSkillIds.length === 1 ? 'skill' : 'skills'}`
                 : ''}
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 disabled={isSaving}
-                onClick={onClose}
+                onClick={requestClose}
                 className="px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white rounded-md disabled:opacity-50"
               >
-                Cancel
+                {isEditing ? 'Back to workspaces' : 'Cancel'}
               </button>
-              <button
+              {!isEditing && step > 0 && <button type="button" disabled={isSaving} onClick={() => { setError(null); setStep((current) => current - 1); }} className="px-3.5 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-md">Back</button>}
+              {!isEditing && step === 1 && <button type="button" onClick={() => setStep(2)} className="px-3.5 py-2 text-xs font-medium text-blue-700 dark:text-blue-400">Skip for now</button>}
+              {(isEditing || step === 2) ? <button
                 type="submit"
                 data-testid="save-collection-submit-btn"
-                disabled={isSaving}
+                disabled={isSaving || (isEditing && !dirty)}
                 className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors disabled:opacity-50 whitespace-nowrap"
               >
                 {isSaving
@@ -892,12 +1071,12 @@ export function WorkflowCollectionModal({
                     ? 'Save Changes'
                     : isDuplicating
                       ? 'Save Copy'
-                      : 'Create Collection'}
-              </button>
+                      : 'Create Workspace'}
+              </button> : <button type="submit" className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md">Next</button>}
             </div>
           </div>
         </form>
       </div>
-    </div>
+    </section>
   );
 }

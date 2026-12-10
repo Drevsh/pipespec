@@ -470,7 +470,7 @@
         },
         "workflowIds": {
           "type": "array",
-          "description": "Bounded non-empty list of up to 100 workflow document IDs included in the collection."
+          "description": "Bounded list of up to 100 workflow document IDs included in the workspace. Empty workspaces are supported."
         },
         "extraMcpServerIds": {
           "type": "array",
@@ -479,6 +479,10 @@
         "extraSkillIds": {
           "type": "array",
           "description": "Bounded list of up to 100 standalone skill definition IDs attached directly to the collection."
+        },
+        "fileIds": {
+          "type": "array",
+          "description": "Optional bounded list of up to 100 Library file IDs attached directly to the workspace. Files are exported without assigning them to every workflow."
         },
         "preferredHarness": {
           "type": "string",
@@ -541,7 +545,7 @@
     },
     "/workflowCollections/{collectionId}": {
       "schema": { "$ref": "#/entities/WorkflowCollection" },
-      "description": "Shared public library of named workflow collections for one-click merged team downloads, readable by anyone and writable only by verified signed-in contributors."
+      "description": "Shared public workspaces containing workflows, MCP configurations, skills, and file references. The legacy storage path and existing share links are retained."
     }
   }
 }

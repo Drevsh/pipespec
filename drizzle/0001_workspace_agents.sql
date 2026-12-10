@@ -1,0 +1,1 @@
+ALTER TABLE "workflow_collections" ADD COLUMN "extra_agent_ids" jsonb DEFAULT '[]'::jsonb NOT NULL;

@@ -216,6 +216,7 @@ interface ParsedWorkflowMd {
   harness?: WorkflowHarness;
   variables: WorkflowVariable[];
   policyPaths: string[];
+  optionalStationNodes: string[];
   mermaidNodes: { id: string; label: string }[];
   mermaidEdges: {
     sourceId: string;
@@ -366,6 +367,7 @@ function parseWorkflowMarkdownDoc(content: string): ParsedWorkflowMd {
     harness,
     variables: Array.from(mergedVars.values()),
     policyPaths: Array.isArray(meta.workflow_policies) ? meta.workflow_policies.filter((path): path is string => typeof path === 'string') : [],
+    optionalStationNodes: Array.isArray(meta.optional_station_nodes) ? meta.optional_station_nodes.filter((id): id is string => typeof id === 'string') : [],
     mermaidNodes,
     mermaidEdges,
   };
@@ -690,6 +692,7 @@ export function analyzeImportedFiles(
         id: stationId,
         definitionId: def.id,
         label: node.label,
+        optional: rootWorkflowMd.optionalStationNodes.includes(node.id),
         x: 48 + idx * 432,
         y: 72,
         agentIds: [],

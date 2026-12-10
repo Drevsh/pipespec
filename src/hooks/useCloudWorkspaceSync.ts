@@ -23,16 +23,15 @@ import {
   saveMcpServerToApi,
   saveWorkflowCollectionToApi,
   saveWorkflowToApi,
+  type PublicCatalogData,
 } from '../utils/catalogApiClient';
-import type { PublicCatalogData } from '../utils/firestoreWorkspaceService';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
 
 export type CloudSyncStatus =
   | 'loading'
   | 'ready'
   | 'saving'
-  | 'error'
-  | 'quota-exceeded';
+  | 'error';
 
 export interface CatalogOwnershipMaps {
   definitions: Record<string, string>;
@@ -637,12 +636,12 @@ export function useCloudWorkspaceSync(params: {
   const persistWorkflowCollection = useCallback(
     async (collectionItem: WorkflowCollection): Promise<boolean> => {
       if (!canContribute || !uid || !user) {
-        onNotifyRef.current('Sign in with Google to save workflow collections.');
+        onNotifyRef.current('Sign in with Google to save workspaces.');
         return false;
       }
       const existingOwner = ownersRef.current.collections[collectionItem.id];
       if (existingOwner && existingOwner !== uid) {
-        onNotifyRef.current('Only the original creator can update this collection.');
+        onNotifyRef.current('Only the original creator can update this workspace.');
         return false;
       }
       setCloudSyncStatus('saving');
@@ -675,12 +674,12 @@ export function useCloudWorkspaceSync(params: {
   const removeWorkflowCollection = useCallback(
     async (collectionId: string): Promise<boolean> => {
       if (!canContribute || !uid || !user) {
-        onNotifyRef.current('Sign in with Google to delete workflow collections.');
+        onNotifyRef.current('Sign in with Google to delete workspaces.');
         return false;
       }
       const owner = ownersRef.current.collections[collectionId];
       if (!owner || owner !== uid) {
-        onNotifyRef.current('Only the original creator can delete this collection.');
+        onNotifyRef.current('Only the original creator can delete this workspace.');
         return false;
       }
       setCloudSyncStatus('saving');

@@ -68,6 +68,34 @@ test('generateWorkflowMarkdown supports inlineDefinitions mode', () => {
   assert.ok(md.includes('## Inlined Agent, Skill & Workflow Definitions'));
 });
 
+test('optional station guidance and recoverable checkpoints appear in every harness export', () => {
+  const state = createInitialPipelineState();
+  state.stations[0].optional = true;
+  state.stations[1].optional = false;
+  for (const harness of ['generic', 'opencode', 'claude-code', 'github-copilot'] as const) {
+    const markdown = generateWorkflowMarkdown(state, { harness });
+    assert.match(markdown, /Requirements Intake\*\* \(optional\)/);
+    assert.match(markdown, /\*\*Execution:\*\* Optional; may be skipped only when not applicable/);
+    assert.match(markdown, /\*\*Execution:\*\* Required when reached/);
+    assert.match(markdown, /A failed station.*must not be relabeled as skipped/);
+    assert.match(markdown, /never fabricate outputs or assume an on-pass edge passed/);
+    assert.match(markdown, /request human approval with the failure/);
+    assert.match(markdown, /Update the file before invoking tools/);
+    assert.match(markdown, /Serialize updates from parallel agents/);
+    assert.match(markdown, /Do not blindly replay completed work or non-idempotent operations/);
+    const jsonBlock = markdown.match(/```json\n([\s\S]*?)\n```/);
+    assert.ok(jsonBlock);
+    const checkpoint = JSON.parse(jsonBlock[1]);
+    assert.equal(checkpoint.workflow_id, state.workflow.slug);
+    assert.deepEqual(checkpoint.current_station_ids, []);
+    assert.deepEqual(Object.keys(checkpoint.stations).sort(), state.stations.map((station) => station.id).sort());
+    assert.equal(checkpoint.stations[state.stations[0].id].status, 'pending');
+    const entries = buildExportManifest(state, { harness });
+    assert.equal(entries.find((entry) => entry.path === 'WORKFLOW.md')?.content, markdown);
+    assert.ok(!entries.some((entry) => entry.path.startsWith('.pipespec/runs/')));
+  }
+});
+
 test('air-gapped policy is present in previews and every export harness', () => {
   const state = createInitialPipelineState();
   state.workflow.networkPolicy = {

@@ -55,6 +55,18 @@ test('station widths survive Firestore round trips while legacy widths remain op
   assert.equal(bounded.stations[0].width, 720);
 });
 
+test('optional station settings survive Firestore round trips without changing legacy stations', () => {
+  const record = createInitialWorkspace(createInitialPipelineState()).workflows[0];
+  record.state.stations[0].optional = true;
+  record.state.stations[1].optional = false;
+  const serialized = serializeWorkflowForFirestore(record, 'owner');
+  assert.equal(serialized.stations[0].optional, true);
+  assert.equal(serialized.stations[1].optional, false);
+  assert.equal(serialized.stations[2].optional, undefined);
+  const restored = deserializeWorkflowFromFirestore({ ...serialized }, record.state.definitions, []);
+  assert.deepEqual(restored?.state.stations.map((station) => station.optional), record.state.stations.map((station) => station.optional));
+});
+
 test('workflow network policy survives catalog serialization and rejects corrupt data', () => {
   const record = createInitialWorkspace(createInitialPipelineState()).workflows[0];
   record.state.workflow.networkPolicy = {
@@ -135,6 +147,7 @@ test('workflow collection serializer enforces schema bounds and round-trips clea
       workflowIds: ['wf-1', 'wf-1', 'bad$id', 'wf-2'],
       extraMcpServerIds: ['mcp-mattermost', 'mcp-mattermost', 'bad!id'],
       extraSkillIds: ['skill-audit', 'skill-testing'],
+      extraAgentIds: ['agent-reviewer', 'agent-reviewer', 'invalid!id'],
       preferredHarness: 'opencode',
       updatedAt: '2026-12-06T12:00:00.000Z',
     },
@@ -148,6 +161,7 @@ test('workflow collection serializer enforces schema bounds and round-trips clea
   assert.deepEqual(serialized.workflowIds, ['wf-1', 'wf-2']);
   assert.deepEqual(serialized.extraMcpServerIds, ['mcp-mattermost']);
   assert.deepEqual(serialized.extraSkillIds, ['skill-audit', 'skill-testing']);
+  assert.deepEqual(serialized.extraAgentIds, ['agent-reviewer']);
   assert.equal(serialized.preferredHarness, 'opencode');
 
   const roundTrip = deserializeWorkflowCollectionFromFirestore(
@@ -158,6 +172,7 @@ test('workflow collection serializer enforces schema bounds and round-trips clea
   assert.deepEqual(roundTrip.workflowIds, ['wf-1', 'wf-2']);
   assert.deepEqual(roundTrip.extraMcpServerIds, ['mcp-mattermost']);
   assert.deepEqual(roundTrip.extraSkillIds, ['skill-audit', 'skill-testing']);
+  assert.deepEqual(roundTrip.extraAgentIds, ['agent-reviewer']);
   assert.equal(roundTrip.preferredHarness, 'opencode');
 
   // Legacy collection docs without extra attachment arrays deserialize cleanly to []
@@ -173,6 +188,21 @@ test('workflow collection serializer enforces schema bounds and round-trips clea
   assert.ok(legacy);
   assert.deepEqual(legacy.extraMcpServerIds, []);
   assert.deepEqual(legacy.extraSkillIds, []);
+  assert.deepEqual(legacy.extraAgentIds, []);
+});
+
+test('empty workspaces preserve file membership and legacy workspaces need no migration', () => {
+  const serialized = serializeWorkflowCollectionForFirestore({
+    id: 'col-resources', name: 'Resources', slug: 'resources', description: '',
+    workflowIds: [], fileIds: ['file-brief', 'file-brief'], preferredHarness: 'auto', updatedAt: '',
+  }, 'owner');
+  assert.deepEqual(serialized.workflowIds, []);
+  assert.deepEqual(serialized.fileIds, ['file-brief']);
+  const restored = deserializeWorkflowCollectionFromFirestore({ ...serialized });
+  assert.equal(restored?.id, 'col-resources');
+  assert.deepEqual(restored?.fileIds, ['file-brief']);
+  const { fileIds, ...legacy } = serialized;
+  assert.deepEqual(deserializeWorkflowCollectionFromFirestore(legacy)?.fileIds, []);
 });
 
 test('mergeCatalogWithStarters combines remote public docs with starter library and preserves owner metadata', () => {

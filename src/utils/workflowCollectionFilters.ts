@@ -167,7 +167,7 @@ export interface CollectionMembershipUpdateResult {
 
 /**
  * Computes an updated `workflowIds` array when adding, removing, or toggling workflows
- * on an existing collection. Enforces the invariant that a collection must retain at least 1 workflow.
+ * on an existing workspace, which may also be empty or contain only resources.
  */
 export function computeCollectionMembershipUpdate(
   currentWorkflowIds: readonly string[],
@@ -218,15 +218,6 @@ export function computeCollectionMembershipUpdate(
         nextWorkflowIds: existing,
         changed: false,
         blockedBecauseEmpty: false,
-        addedCount: 0,
-        removedCount: 0,
-      };
-    }
-    if (remaining.length === 0) {
-      return {
-        nextWorkflowIds: existing,
-        changed: false,
-        blockedBecauseEmpty: true,
         addedCount: 0,
         removedCount: 0,
       };

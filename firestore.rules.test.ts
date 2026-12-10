@@ -164,7 +164,7 @@ function evaluateSharedCatalogRule(params: {
       'clientUpdatedAt', 'createdAt', 'updatedAt',
     ]);
     const keys = Object.keys(incomingDoc);
-    if (keys.length !== allowed.size || keys.some((k) => !allowed.has(k))) return 'PERMISSION_DENIED';
+    if ([...allowed].some((key) => !(key in incomingDoc)) || keys.some((key) => !allowed.has(key) && key !== 'fileIds')) return 'PERMISSION_DENIED';
     if (incomingDoc.id !== docId || !isValidId(incomingDoc.id)) return 'PERMISSION_DENIED';
     if (typeof incomingDoc.name !== 'string' || incomingDoc.name.length < 1 || incomingDoc.name.length > 200) {
       return 'PERMISSION_DENIED';
@@ -176,8 +176,7 @@ function evaluateSharedCatalogRule(params: {
     if (
       !isBoundedStringList(incomingDoc.workflowIds, 100) ||
       !Array.isArray(incomingDoc.workflowIds) ||
-      incomingDoc.workflowIds.length < 1 ||
-      !isValidId(incomingDoc.workflowIds[0])
+      (incomingDoc.workflowIds.length > 0 && !isValidId(incomingDoc.workflowIds[0]))
     ) {
       return 'PERMISSION_DENIED';
     }
@@ -197,6 +196,10 @@ function evaluateSharedCatalogRule(params: {
     ) {
       return 'PERMISSION_DENIED';
     }
+    if ('fileIds' in incomingDoc && (
+      !isBoundedStringList(incomingDoc.fileIds, 100) ||
+      (Array.isArray(incomingDoc.fileIds) && incomingDoc.fileIds.length > 0 && !isValidId(incomingDoc.fileIds[0]))
+    )) return 'PERMISSION_DENIED';
     if (
       !['auto', 'opencode', 'github-copilot', 'claude-code', 'generic'].includes(
         String(incomingDoc.preferredHarness),
@@ -512,7 +515,7 @@ test('public reads succeed for public docs and all Dirty Dozen adversarial paylo
   );
 });
 
-test('workflowCollections allows public read and enforces required name, non-empty workflows, and ownership', () => {
+test('workflowCollections allows public read and empty workspaces while enforcing valid resources and ownership', () => {
   const validCollection = {
     id: 'col-team-starter',
     ownerId: 'alice',
@@ -626,8 +629,19 @@ test('workflowCollections allows public read and enforces required name, non-emp
       auth: { uid: 'alice', emailVerified: true },
       incomingDoc: { ...validCollection, workflowIds: [] },
     }),
-    'PERMISSION_DENIED',
+    'ALLOW',
   );
+  for (const [fileIds, expected] of [
+    [[], 'ALLOW'],
+    [['file-brief'], 'ALLOW'],
+    [['bad$id'], 'PERMISSION_DENIED'],
+    [Array.from({ length: 101 }, () => 'file-brief'), 'PERMISSION_DENIED'],
+  ] as const) {
+    assert.equal(evaluateSharedCatalogRule({
+      operation: 'create', collection: 'workflowCollections', docId: validCollection.id,
+      auth: { uid: 'alice', emailVerified: true }, incomingDoc: { ...validCollection, workflowIds: [], fileIds },
+    }), expected);
+  }
 
   // Invalid preferredHarness rejected
   assert.equal(

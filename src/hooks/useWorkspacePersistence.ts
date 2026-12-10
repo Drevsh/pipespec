@@ -22,7 +22,7 @@ const PANEL_LAYOUT_STORAGE_KEY = 'pipespec_panel_layout_v1';
 /**
  * Local browser persistence now covers ONLY the user's current working workflow
  * (`workflow`, `stations`, `edges`) — shared agents, skills, stations, policies,
- * MCP servers, and published workflows live in the shared Firestore database.
+ * MCP servers, and published workflows live in the shared PostgreSQL database.
  */
 export interface LocalCurrentWorkflowDraft {
   id: string;

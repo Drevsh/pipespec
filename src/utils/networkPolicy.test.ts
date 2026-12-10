@@ -17,7 +17,7 @@ function memoryStorage(): Storage {
   };
 }
 
-test('shared policy starts deny-all, persists, and rejects disabled or corrupt data', () => {
+test('shared policy starts deny-all, persists enabled and disabled settings, and rejects corrupt data', () => {
   const storage = memoryStorage();
   assert.deepEqual(loadSharedNetworkPolicy(storage), { enabled: true, destinations: [] });
   const policy = {
@@ -26,9 +26,55 @@ test('shared policy starts deny-all, persists, and rejects disabled or corrupt d
   };
   saveSharedNetworkPolicy(storage, policy);
   assert.deepEqual(loadSharedNetworkPolicy(storage), policy);
-  assert.throws(() => saveSharedNetworkPolicy(storage, { enabled: false, destinations: [] }), /must be enabled/);
+  const disabled = { ...policy, enabled: false };
+  saveSharedNetworkPolicy(storage, disabled);
+  assert.deepEqual(loadSharedNetworkPolicy(storage), disabled);
+  saveSharedNetworkPolicy(storage, { ...loadSharedNetworkPolicy(storage), enabled: true });
+  assert.deepEqual(loadSharedNetworkPolicy(storage), policy);
   storage.setItem(storage.key(0)!, '{');
   assert.throws(() => loadSharedNetworkPolicy(storage), /not valid JSON/);
+});
+
+test('disabled shared policy omits legacy restrictions from all previews, exports, and snapshots', () => {
+  const first = createInitialPipelineState();
+  const second = createInitialPipelineState();
+  first.workflow.slug = 'first';
+  second.workflow.slug = 'second';
+  const policy = {
+    enabled: false,
+    destinations: [{ host: 'saved.internal', protocol: 'https' as const, path: '/', operations: ['GET'] }],
+  };
+  for (const state of [first, second]) {
+    state.workflow.networkPolicy = { ...policy, enabled: true };
+  }
+  const applied = [first, second].map((state) => applySharedNetworkPolicy(state, policy));
+  assert.equal(applied[0].workflow.networkPolicy, undefined);
+  assert.match(generateWorkflowMarkdown(first), /## Air-gapped network policy/);
+  assert.doesNotMatch(generateWorkflowMarkdown(applied[0]), /## Air-gapped network policy|saved\.internal/);
+  const records = applied.map((state, index) => ({ id: `wf-${index}`, updatedAt: '', state }));
+  for (const harness of ['generic', 'opencode', 'claude-code', 'github-copilot'] as const) {
+    for (const entries of [
+      buildExportManifest(applied[0], { harness }),
+      buildMultiWorkflowExportManifest(records, { harness }).entries,
+    ]) {
+      for (const entry of entries.filter((item) => item.path.endsWith('.md'))) {
+        assert.doesNotMatch(entry.content, /## Air-gapped network policy|saved\.internal/);
+      }
+      const config = entries.find((entry) => entry.path === 'opencode.json');
+      if (config) {
+        const parsed = JSON.parse(config.content);
+        assert.equal(parsed.permissions, undefined);
+        assert.equal(parsed.policies, undefined);
+      }
+      const singleSnapshot = entries.find((entry) => entry.path === 'pipeline.json');
+      if (singleSnapshot) assert.equal(JSON.parse(singleSnapshot.content).workflow.networkPolicy, undefined);
+      const multiSnapshot = entries.find((entry) => entry.path === 'pipelines.json');
+      if (multiSnapshot) {
+        assert.ok(JSON.parse(multiSnapshot.content).workflows.every((workflow: { workflow: { networkPolicy?: unknown } }) => workflow.workflow.networkPolicy === undefined));
+      }
+    }
+  }
+  assert.deepEqual(applySharedNetworkPolicy(applied[0], { ...policy, enabled: true }).workflow.networkPolicy, { ...policy, enabled: true });
 });
 
 test('shared policy overrides legacy policies in previews and single and multi-workflow exports', () => {

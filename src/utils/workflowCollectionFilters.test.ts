@@ -188,7 +188,7 @@ test('filterAndSortWorkflows supports selected-first, updated-desc, and title-as
   );
 });
 
-test('computeCollectionMembershipUpdate handles add, remove, toggle, deduplication, and non-empty invariant', () => {
+test('computeCollectionMembershipUpdate handles add, remove, toggle, deduplication, and empty workspaces', () => {
   const added = computeCollectionMembershipUpdate(['w1'], ['w1', 'w2', 'w3'], 'add');
   assert.deepEqual(added, {
     nextWorkflowIds: ['w1', 'w2', 'w3'],
@@ -211,11 +211,10 @@ test('computeCollectionMembershipUpdate handles add, remove, toggle, deduplicati
     removedCount: 1,
   });
 
-  // Removing the last workflow in a collection is blocked
-  const blocked = computeCollectionMembershipUpdate(['w1'], ['w1'], 'toggle');
-  assert.equal(blocked.changed, false);
-  assert.equal(blocked.blockedBecauseEmpty, true);
-  assert.deepEqual(blocked.nextWorkflowIds, ['w1']);
+  const emptied = computeCollectionMembershipUpdate(['w1'], ['w1'], 'toggle');
+  assert.equal(emptied.changed, true);
+  assert.equal(emptied.blockedBecauseEmpty, false);
+  assert.deepEqual(emptied.nextWorkflowIds, []);
 });
 
 test('computeBulkSelectUpdate selects or deselects only matching workflows without disturbing hidden selections', () => {

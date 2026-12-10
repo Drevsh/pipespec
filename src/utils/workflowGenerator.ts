@@ -302,6 +302,13 @@ export function generateWorkflowMarkdown(
   }
   lines.push(`station_count: ${state.stations.length}`);
   lines.push(`edge_count: ${state.edges.length}`);
+  const optionalStations = state.stations.filter((station) => station.optional === true);
+  if (optionalStations.length > 0) {
+    lines.push('optional_station_nodes:');
+    for (const station of optionalStations) {
+      lines.push(`  - ${mermaidSafeId(station.id)}`);
+    }
+  }
   if (variables.length > 0) {
     lines.push('variables:');
     for (const v of variables) {
@@ -491,7 +498,7 @@ export function generateWorkflowMarkdown(
     lines.push('');
     topology.stages.forEach((stage, idx) => {
       const parallelNote = stage.length > 1 ? ' *(parallelizable)*' : '';
-      const names = stage.map((s) => `**${s.label}**`).join(', ');
+      const names = stage.map((s) => `**${s.label}**${s.optional === true ? ' (optional)' : ''}`).join(', ');
       lines.push(`${idx + 1}. Stage ${idx + 1}${parallelNote}: ${names}`);
     });
     lines.push('');
@@ -517,6 +524,7 @@ export function generateWorkflowMarkdown(
       lines.push(`### ${idx + 1}. ${station.label}`);
       lines.push('');
       lines.push(`- **Station ID:** \`${station.id}\``);
+      lines.push(`- **Execution:** ${station.optional === true ? 'Optional; may be skipped only when not applicable. Record the reason and verify downstream inputs.' : 'Required when reached by the workflow transition conditions.'}`);
       if (stationDef) {
         lines.push(`- **Station Definition:** \`${relativeDefinitionPath(stationDef, harness)}\``);
       }
@@ -623,6 +631,45 @@ export function generateWorkflowMarkdown(
   if (referencedBinaryFiles.length > 0) {
     lines.push('5. Check the path, file type, and description of any **Attached Files** listed globally or per station to decide whether they are relevant before reading or parsing them.');
   }
+  lines.push('');
+  lines.push('### Optional Stations & Failure Remediation');
+  lines.push('');
+  lines.push('- Assess applicability before starting an optional station, using the task, station definition, run notes, and available inputs. If applicability is unclear, ask the human rather than guessing.');
+  lines.push('- Skip an optional station only when it is not applicable. Record it as `skipped` with a concrete reason in the run file. A failed station is not a not-applicable station and must not be relabeled as skipped.');
+  lines.push('- A skip does not produce outputs or count as a successful execution. Before advancing, verify that downstream required inputs are available and transition conditions are satisfied; never fabricate outputs or assume an on-pass edge passed.');
+  lines.push('- If any station fails, record the error and affected artifacts immediately. Follow only explicitly configured failure branches and bounded retries, respecting existing approval gates. Do not continue dependent stations with invalid or missing inputs.');
+  lines.push('- When no permitted recovery applies, retries are exhausted, or remediation needs authorization, mark the run `awaiting_approval`, pause affected work, and request human approval with the failure, impact, and proposed remediation. Record the decision before retrying or changing course; never approve on the human’s behalf.');
+
+  lines.push('');
+  lines.push('### Run Checkpoint & Unexpected-Error Recovery');
+  lines.push('');
+  const runPath = `.pipespec/runs/${slug}.json`;
+  lines.push(`- Before executing any station, create or resume \`${runPath}\` relative to the workspace root. This file is maintained by the harness, not by the editor. Use the following initial structure:`);
+  lines.push('');
+  lines.push('```json');
+  lines.push(JSON.stringify({
+    workflow_id: slug,
+    run_id: '<unique run ID>',
+    status: 'pending',
+    current_station_ids: [],
+    updated_at: '<ISO 8601 timestamp>',
+    stations: Object.fromEntries(topology.ordered.map((station) => [station.id, {
+      status: 'pending',
+      attempts: 0,
+      outputs: [],
+      reason: null,
+      error: null,
+    }])),
+    approvals: [],
+  }, null, 2));
+  lines.push('```');
+  lines.push('');
+  lines.push('- Before each station starts, persist its `running` status, increment `attempts`, and add its exact Station ID to `current_station_ids`. Update the file before invoking tools, including when the next station begins.');
+  lines.push('- After each completion, skip, failure, or approval decision, persist the station status (`completed`, `skipped`, or `failed`), real output paths, skip reason or error, and an updated timestamp. Remove finished stations from `current_station_ids`. Record approval decisions and their scope in `approvals`.');
+  lines.push('- Set the run status to `running`, `awaiting_approval`, `interrupted`, or `completed` as appropriate. Mark it completed only when all reached required stations succeeded and every skip or untaken branch is explained.');
+  lines.push('- A single orchestrator owns checkpoint writes. Serialize updates from parallel agents and preserve all active IDs; atomically replace the file using a temporary file in the same directory. If a checkpoint write fails, stop and report it instead of continuing without recoverable state.');
+  lines.push('- After an unexpected interruption, read the existing run file and this workflow before doing more work. Verify workflow identity, recorded approvals, completed outputs, and any side effects of stations still marked running. Do not blindly replay completed work or non-idempotent operations; request human review if state is uncertain.');
+  lines.push('- Resume at the earliest unfinished applicable station whose dependencies and gates are satisfied, preserving valid progress. If the specification changed or the checkpoint is invalid, stop and request human reconciliation. For a separate new run, archive the old checkpoint and use a new run ID rather than overwriting it silently.');
 
   // Approval Gates & Retry Policies
   const gatedOrRetryEdges = state.edges.filter(
@@ -716,6 +763,9 @@ export interface ExportBundleOptions {
   includePipelineJson?: boolean;
   includeBothCopilotAndOpenCodeMcp?: boolean;
   harness?: ExportHarnessPreset;
+  extraBinaryFiles?: BinaryFileAsset[];
+  extraDefinitions?: MarkdownDefinition[];
+  extraMcpServers?: McpServerConfig[];
 }
 
 export function buildExportManifest(
@@ -732,9 +782,12 @@ export function buildExportManifest(
   const entries: ExportFileEntry[] = [];
   const usedPaths = new Set<string>();
 
-  const binaryFilesToExport = includeUnusedLibrary
+  const referencedFiles = includeUnusedLibrary
     ? state.binaryFiles || []
     : collectReferencedBinaryFiles(state);
+  const binaryFilesToExport = [...new Map(
+    [...referencedFiles, ...(options.extraBinaryFiles || [])].map((file) => [file.id, file]),
+  ).values()];
   const binaryExportPaths = resolveBinaryExportPaths(binaryFilesToExport);
 
   usedPaths.add('WORKFLOW.md');
@@ -743,7 +796,7 @@ export function buildExportManifest(
     ? state.definitions
     : collectReferencedDefinitions(state);
 
-  const sortedDefs = [...defsToExport].sort((a, b) =>
+  const sortedDefs = [...new Map([...(options.extraDefinitions || []), ...defsToExport].map((definition) => [definition.id, definition])).values()].sort((a, b) =>
     relativeDefinitionPath(a, harness).localeCompare(relativeDefinitionPath(b, harness)),
   );
 
@@ -799,9 +852,16 @@ export function buildExportManifest(
   }
 
   // Emit local MCP configuration files (opencode.json, .vscode/mcp.json, .mcp.json)
-  const mcpServersToExport = includeUnusedLibrary
+  const assignedMcpServers = includeUnusedLibrary
     ? state.mcpServers || []
     : collectAssignedMcpServers(state);
+  const seenMcpKeys = new Set(assignedMcpServers.map((server) => server.key.trim().toLowerCase()));
+  const mcpServersToExport = [...assignedMcpServers, ...(options.extraMcpServers || []).filter((server) => {
+    const key = server.key.trim().toLowerCase();
+    if (seenMcpKeys.has(key)) return false;
+    seenMcpKeys.add(key);
+    return true;
+  })];
   const mcpConfigFiles = buildMcpExportFiles(mcpServersToExport, harness, {
     includeBothCopilotAndOpenCode: includeBothCopilotAndOpenCodeMcp,
     openCodeNetworkPolicy: parseNetworkPolicy(state.workflow.networkPolicy),

@@ -360,7 +360,7 @@ export function normalizeCollectionWriteInput(
 ): SerializedWorkflowCollectionData {
   const rawName = typeof body.name === 'string' ? body.name.trim() : '';
   if (!rawName) {
-    throw new Error('Collection "name" is required.');
+    throw new Error('Workspace "name" is required.');
   }
   const rawId =
     forcedId ??
@@ -378,6 +378,8 @@ export function normalizeCollectionWriteInput(
       ? (body.extraMcpServerIds as string[])
       : [],
     extraSkillIds: Array.isArray(body.extraSkillIds) ? (body.extraSkillIds as string[]) : [],
+    extraAgentIds: Array.isArray(body.extraAgentIds) ? body.extraAgentIds.filter((id): id is string => typeof id === 'string') : [],
+    fileIds: Array.isArray(body.fileIds) ? body.fileIds.filter((id): id is string => typeof id === 'string') : [],
     preferredHarness: (body.preferredHarness as WorkflowCollection['preferredHarness']) || 'auto',
     updatedAt:
       typeof body.updatedAt === 'string' && body.updatedAt.trim()

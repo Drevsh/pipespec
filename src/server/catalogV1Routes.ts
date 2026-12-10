@@ -682,19 +682,30 @@ export function createCatalogV1Router() {
           .map((id) => wfMap.get(id))
           .filter((w): w is NonNullable<typeof w> => Boolean(w));
 
-        if (selectedWorkflows.length === 0) {
-          res.status(400).json({ error: 'Collection does not contain any published workflows.' });
-          return;
-        }
 
         const defMap = new Map(merged.definitions.map((d) => [d.id, d]));
         const mcpMap = new Map(merged.mcpServers.map((m) => [m.id, m]));
         const extraDefinitions = (collection.extraSkillIds ?? [])
           .map((id) => defMap.get(id))
-          .filter((d): d is NonNullable<typeof d> => Boolean(d));
+          .filter((d): d is NonNullable<typeof d> => d?.kind === 'skill');
+        const extraAgents = (collection.extraAgentIds ?? [])
+          .map((id) => defMap.get(id))
+          .filter((d): d is NonNullable<typeof d> => d?.kind === 'agent');
         const extraMcpServers = (collection.extraMcpServerIds ?? [])
           .map((id) => mcpMap.get(id))
           .filter((m): m is NonNullable<typeof m> => Boolean(m));
+        const fileMap = new Map(merged.binaryFiles.map((file) => [file.id, file]));
+        const extraBinaryFiles = (collection.fileIds ?? [])
+          .map((id) => fileMap.get(id))
+          .filter((file): file is NonNullable<typeof file> => Boolean(file));
+        if (selectedWorkflows.length !== collection.workflowIds.length ||
+          extraDefinitions.length !== (collection.extraSkillIds || []).length ||
+          extraAgents.length !== (collection.extraAgentIds || []).length ||
+          extraMcpServers.length !== (collection.extraMcpServerIds || []).length ||
+          extraBinaryFiles.length !== (collection.fileIds || []).length) {
+          res.status(400).json({ error: 'Workspace contains unavailable resources. Restore or remove them before exporting.' });
+          return;
+        }
 
         const defaultHarness =
           collection.preferredHarness && collection.preferredHarness !== 'auto'
@@ -709,8 +720,9 @@ export function createCatalogV1Router() {
           includePipelineJson: true,
           collectionName: collection.name,
           collectionDescription: collection.description,
-          extraDefinitions,
+          extraDefinitions: [...extraDefinitions, ...extraAgents],
           extraMcpServers,
+          extraBinaryFiles,
         });
 
         await sendCompiledBundle({

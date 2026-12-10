@@ -195,6 +195,8 @@ export interface SerializedWorkflowCollectionData {
   workflowIds: string[];
   extraMcpServerIds: string[];
   extraSkillIds: string[];
+  extraAgentIds: string[];
+  fileIds: string[];
   preferredHarness: CollectionHarnessPreference;
   clientUpdatedAt: string;
 }
@@ -340,6 +342,9 @@ function sanitizeStations(stations: CanvasStation[] | undefined): CanvasStation[
     }
     if (typeof st.width === 'number' && Number.isFinite(st.width)) {
       node.width = getStationWidth(st);
+    }
+    if (typeof st.optional === 'boolean') {
+      node.optional = st.optional;
     }
     out.push(node);
     if (out.length >= FIRESTORE_LIMITS.maxStations) break;
@@ -609,7 +614,7 @@ export function serializeWorkflowCollectionForFirestore(
 ): SerializedWorkflowCollectionData {
   const safeId = sanitizeFirestoreId(collectionItem.id, 'col');
   const safeName = clampString(
-    (collectionItem.name || '').trim() || 'Untitled Collection',
+    (collectionItem.name || '').trim() || 'Untitled Workspace',
     FIRESTORE_LIMITS.maxNameLength,
   );
   const safeSlug = sanitizeFirestoreId(
@@ -640,6 +645,8 @@ export function serializeWorkflowCollectionForFirestore(
       collectionItem.extraSkillIds,
       FIRESTORE_LIMITS.maxAssignedIds,
     ),
+    extraAgentIds: sanitizeIdList(collectionItem.extraAgentIds, FIRESTORE_LIMITS.maxAssignedIds),
+    fileIds: sanitizeIdList(collectionItem.fileIds, FIRESTORE_LIMITS.maxAssignedIds),
     preferredHarness: safePreferredHarness,
     clientUpdatedAt: clampString(
       collectionItem.updatedAt || new Date().toISOString(),
@@ -653,7 +660,7 @@ export function deserializeWorkflowCollectionFromFirestore(
 ): WorkflowCollection | null {
   if (typeof raw.id !== 'string' || !raw.id) return null;
   const name =
-    typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Untitled Collection';
+    typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Untitled Workspace';
   const slug =
     typeof raw.slug === 'string' && raw.slug.trim() ? raw.slug.trim() : slugify(name);
   const preferredHarness: CollectionHarnessPreference = VALID_COLLECTION_HARNESSES.includes(
@@ -673,6 +680,8 @@ export function deserializeWorkflowCollectionFromFirestore(
       FIRESTORE_LIMITS.maxAssignedIds,
     ),
     extraSkillIds: sanitizeIdList(raw.extraSkillIds, FIRESTORE_LIMITS.maxAssignedIds),
+    extraAgentIds: sanitizeIdList(raw.extraAgentIds, FIRESTORE_LIMITS.maxAssignedIds),
+    fileIds: sanitizeIdList(raw.fileIds, FIRESTORE_LIMITS.maxAssignedIds),
     preferredHarness,
     updatedAt:
       typeof raw.clientUpdatedAt === 'string' && raw.clientUpdatedAt

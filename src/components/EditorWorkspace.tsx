@@ -328,10 +328,9 @@ export function EditorWorkspace() {
           canEditCollection={canEditCollection}
           onAssignWorkflowToCollection={handleAssignWorkflowsToCollection}
           onOpenNewCollectionForActive={() =>
-            openModal({
-              type: 'collection',
-              collection: null,
-              initialWorkflowIds: [workspace.activeWorkflowId],
+            dispatchUi({
+              type: 'SET_WORKSPACE_PAGE',
+              page: { kind: 'create', initialWorkflowIds: [workspace.activeWorkflowId] },
             })
           }
           draggingDefinition={draggingDefinition}

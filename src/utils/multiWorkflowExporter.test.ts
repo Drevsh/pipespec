@@ -6,6 +6,7 @@ import {
   resolveRecommendedExportHarness,
 } from './multiWorkflowExporter';
 import type { SavedWorkflowRecord } from './workspaceStore';
+import type { BinaryFileAsset } from '../types/pipeline';
 
 function makeRecord(
   id: string,
@@ -25,6 +26,39 @@ function makeRecord(
   };
 }
 
+test('workspace exports include direct files with zero, one, or multiple workflows without assigning them', () => {
+  const file: BinaryFileAsset = {
+    id: 'file-brief', name: 'Brief', filename: 'brief.pdf', description: 'Shared reference',
+    mimeType: 'application/pdf', sizeBytes: 10, storagePath: 'files/brief.pdf',
+    downloadUrl: 'https://example.com/brief.pdf', tags: [],
+  };
+  const first = makeRecord('wf-1', 0, 'opencode', { slug: 'first' });
+  const second = makeRecord('wf-2', 0, 'opencode', { slug: 'second' });
+  const mcp = first.state.mcpServers![0];
+  for (const records of [[], [first], [first, second]]) {
+    const result = buildMultiWorkflowExportManifest(records, {
+      harness: 'opencode', collectionName: 'Team workspace',
+      extraBinaryFiles: [file, file], extraMcpServers: [mcp],
+    });
+    assert.equal(result.summary.workflowCount, records.length);
+    assert.equal(result.summary.binaryFileCount, 1);
+    assert.equal(result.entries.filter((entry) => entry.binaryFileId === file.id).length, 1);
+    assert.match(result.entries.find((entry) => entry.path === 'WORKFLOW.md')!.content, /files\/brief\.pdf/);
+    assert.ok(result.entries.some((entry) => entry.path === 'opencode.json'));
+    const snapshot = JSON.parse(result.entries.find((entry) => entry.path === (records.length === 1 ? 'pipeline.json' : 'pipelines.json'))!.content);
+    assert.equal(snapshot.workspace.name, 'Team workspace');
+    assert.ok(snapshot.workspace.fileIds.includes(file.id));
+    assert.equal(snapshot.binaryFiles[0].id, file.id);
+    assert.ok(!first.state.workflow.globalBinaryFileIds?.includes(file.id));
+  }
+  const restricted = buildMultiWorkflowExportManifest([], {
+    collectionName: 'Air-gapped resources', harness: 'opencode', extraMcpServers: [mcp],
+    networkPolicy: { enabled: true, destinations: [] },
+  });
+  assert.match(restricted.entries.find((entry) => entry.path === 'WORKFLOW.md')!.content, /No network calls are permitted/);
+  assert.ok(JSON.parse(restricted.entries.find((entry) => entry.path === 'opencode.json')!.content).permissions.some((rule: { effect: string }) => rule.effect === 'deny'));
+});
+
 test('single selected workflow delegates cleanly to canonical WORKFLOW.md bundle', () => {
   const rec = makeRecord('wf-1', 0, 'opencode', {
     title: 'Delivery Flow',
@@ -38,6 +72,43 @@ test('single selected workflow delegates cleanly to canonical WORKFLOW.md bundle
   assert.ok(result.entries.some((e) => e.path === 'WORKFLOW.md'));
   assert.ok(result.entries.some((e) => e.path === 'pipeline.json'));
   assert.equal(result.harnessMismatches.length, 0);
+});
+
+test('workspace global resources export separately without changing workflow assignments', () => {
+    const first = makeRecord('wf-1', 0, 'opencode');
+    const second = makeRecord('wf-2', 1, 'opencode');
+    const agent = { ...first.state.definitions.find((definition) => definition.kind === 'agent')!, id: 'workspace-agent', name: 'Workspace agent', filename: 'workspace-agent.md', content: '---\nname: workspace-agent\n---\n# Workspace agent\nCoordinate shared tasks.' };
+    const skill = { ...first.state.definitions.find((definition) => definition.kind === 'skill')!, id: 'workspace-skill', name: 'Workspace skill', filename: 'workspace-skill.md', content: '---\nname: workspace-skill\n---\n# Workspace skill\nValidate shared tasks.' };
+    const server = { ...first.state.mcpServers![0], id: 'workspace-server', key: 'workspace-server', name: 'Workspace server' };
+    const file: BinaryFileAsset = {
+      id: 'workflow-file', name: 'Workflow reference', filename: 'workflow-only.pdf', description: '',
+      mimeType: 'application/pdf', sizeBytes: 10, storagePath: 'files/workflow-only.pdf',
+      downloadUrl: 'https://example.com/workflow-only.pdf', tags: [],
+    };
+    first.state.binaryFiles = [file];
+    first.state.workflow.globalBinaryFileIds = [file.id];
+    for (const records of [[], [first], [first, second]]) {
+      const result = buildMultiWorkflowExportManifest(records, {
+        harness: 'opencode', collectionName: 'Global configuration',
+        extraDefinitions: [agent, skill], extraMcpServers: [server],
+      });
+      assert.equal(result.entries.filter((entry) => entry.category === 'agent' && entry.path.endsWith('/workspace-agent.md')).length, 1);
+      assert.equal(result.entries.filter((entry) => entry.category === 'skill' && entry.content === skill.content).length, 1);
+      const root = result.entries.find((entry) => entry.path === 'WORKFLOW.md')!.content;
+      const globalSection = root.slice(root.indexOf('## Workspace Resources'));
+      for (const name of ['Workspace agent', 'Workspace skill', 'Workspace server']) assert.ok(globalSection.includes(name));
+      assert.doesNotMatch(globalSection, /workflow-only\.pdf/);
+      if (records.length > 0) assert.ok(result.entries.some((entry) => entry.binaryFileId === file.id));
+      const snapshot = JSON.parse(result.entries.find((entry) => entry.path === (records.length === 1 ? 'pipeline.json' : 'pipelines.json'))!.content);
+      assert.deepEqual(snapshot.workspace.extraAgentIds, [agent.id]);
+      assert.deepEqual(snapshot.workspace.extraSkillIds, [skill.id]);
+      const exportedWorkflows = records.length === 1 ? [snapshot.workflow] : snapshot.workflows.map((record: { workflow: typeof first.state.workflow }) => record.workflow);
+      for (let index = 0; index < exportedWorkflows.length; index += 1) {
+        assert.deepEqual(exportedWorkflows[index].globalAgentIds, records[index].state.workflow.globalAgentIds);
+        assert.deepEqual(exportedWorkflows[index].globalSkillIds, records[index].state.workflow.globalSkillIds);
+        assert.deepEqual(exportedWorkflows[index].mcpServerIds, records[index].state.workflow.mcpServerIds);
+      }
+    }
 });
 
 test('multi-workflow export assigns mandatory policies in every workflow and snapshot', () => {
@@ -56,6 +127,22 @@ test('multi-workflow export assigns mandatory policies in every workflow and sna
   const snapshot = JSON.parse(entries.find((entry) => entry.path === 'pipelines.json')!.content);
   assert.deepEqual(snapshot.workflows.map((workflow: { workflow: { workflowPolicyIds: string[] } }) => workflow.workflow.workflowPolicyIds), [['required-policy'], ['required-policy']]);
   assert.match(entries.find((entry) => entry.path.endsWith('required.md'))!.content, /mandatory: true/);
+});
+
+test('duplicate workflow slugs produce separate recovery checkpoint paths', () => {
+  const first = makeRecord('wf-1', 0, 'opencode', { slug: 'delivery' });
+  const second = makeRecord('wf-2', 0, 'opencode', { slug: 'delivery' });
+  first.state.stations[0].optional = true;
+  const { entries } = buildMultiWorkflowExportManifest([first, second]);
+  const index = entries.find((entry) => entry.path === 'WORKFLOW.md')!.content;
+  assert.match(index, /## Execution & Recovery/);
+  assert.match(index, /Request human approval/);
+  const firstMd = entries.find((entry) => entry.path === 'workflows/delivery.md')!.content;
+  const secondMd = entries.find((entry) => entry.path === 'workflows/delivery-2.md')!.content;
+  assert.match(firstMd, /`\.pipespec\/runs\/delivery\.json`/);
+  assert.match(secondMd, /`\.pipespec\/runs\/delivery-2\.json`/);
+  assert.match(firstMd, /\*\*Execution:\*\* Optional/);
+  assert.doesNotMatch(secondMd, /\*\*Execution:\*\* Optional/);
 });
 
 test('multi-workflow export keeps network allowlists isolated per workflow', () => {

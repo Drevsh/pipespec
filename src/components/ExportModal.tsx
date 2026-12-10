@@ -167,6 +167,7 @@ export function ExportModal({
           <div className="min-w-0">
             <h2
               id="export-modal-title"
+              data-tour="export-title"
               className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
             >
               Export Agent-Ready Pipeline Bundle

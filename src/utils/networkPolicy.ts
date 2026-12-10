@@ -37,21 +37,21 @@ export function loadSharedNetworkPolicy(storage: Storage): WorkflowNetworkPolicy
     throw new NetworkPolicyError('The shared network policy is not valid JSON.');
   }
   const policy = parseNetworkPolicy(value);
-  if (!policy?.enabled) throw new NetworkPolicyError('The shared network policy must be enabled.');
+  if (!policy) throw new NetworkPolicyError('The shared network policy is missing.');
   return policy;
 }
 
 export function saveSharedNetworkPolicy(storage: Storage, value: WorkflowNetworkPolicy): WorkflowNetworkPolicy {
   const policy = parseNetworkPolicy(value);
-  if (!policy?.enabled) throw new NetworkPolicyError('The shared network policy must be enabled.');
+  if (!policy) throw new NetworkPolicyError('The shared network policy is missing.');
   storage.setItem(SHARED_NETWORK_POLICY_KEY, JSON.stringify(policy));
   return policy;
 }
 
 export function applySharedNetworkPolicy(state: PipelineState, policy: WorkflowNetworkPolicy): PipelineState {
   const validated = parseNetworkPolicy(policy);
-  if (!validated?.enabled) throw new NetworkPolicyError('The shared network policy must be enabled.');
-  return { ...state, workflow: { ...state.workflow, networkPolicy: validated } };
+  if (!validated) throw new NetworkPolicyError('The shared network policy is missing.');
+  return { ...state, workflow: { ...state.workflow, networkPolicy: validated.enabled ? validated : undefined } };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

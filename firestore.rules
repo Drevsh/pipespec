@@ -310,6 +310,7 @@ service cloud.firestore {
           'workflowIds',
           'extraMcpServerIds',
           'extraSkillIds',
+          'fileIds',
           'preferredHarness',
           'clientUpdatedAt',
           'createdAt',
@@ -324,12 +325,15 @@ service cloud.firestore {
         isValidId(data.slug) &&
         data.description is string && data.description.size() <= 2000 &&
         isBoundedStringList(data.workflowIds, 100) &&
-        data.workflowIds.size() >= 1 &&
-        isValidId(data.workflowIds[0]) &&
+        (data.workflowIds.size() == 0 || isValidId(data.workflowIds[0])) &&
         isBoundedStringList(data.extraMcpServerIds, 100) &&
         (data.extraMcpServerIds.size() == 0 || isValidId(data.extraMcpServerIds[0])) &&
         isBoundedStringList(data.extraSkillIds, 100) &&
         (data.extraSkillIds.size() == 0 || isValidId(data.extraSkillIds[0])) &&
+        (!('fileIds' in data) || (
+          isBoundedStringList(data.fileIds, 100) &&
+          (data.fileIds.size() == 0 || isValidId(data.fileIds[0]))
+        )) &&
         data.preferredHarness in ['auto', 'opencode', 'github-copilot', 'claude-code', 'generic'] &&
         data.clientUpdatedAt is string && data.clientUpdatedAt.size() <= 64 &&
         data.createdAt is timestamp &&
@@ -541,6 +545,7 @@ service cloud.firestore {
             'workflowIds',
             'extraMcpServerIds',
             'extraSkillIds',
+            'fileIds',
             'preferredHarness',
             'clientUpdatedAt',
             'updatedAt'

@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppModals } from './components/AppModals';
 import { EditorWorkspace } from './components/EditorWorkspace';
+import { EditorTour, readTourSeen, saveTourSeen } from './components/EditorTour';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LibraryManagerView } from './components/LibraryManagerView';
-import { MobileBottomNav, TopBar } from './components/TopBar';
+import { MobileBottomNav, TopBar, type WorkspaceView } from './components/TopBar';
 import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
 import { WorkflowsView } from './components/WorkflowsView';
 import { ApiSyncSettings } from './features/apiKeys/ApiSyncSettings';
 import { NetworkPolicySettings } from './features/security/NetworkPolicySettings';
 import { SkillCatalogSettings } from './features/skillCatalog/SkillCatalogSettings';
 import { AuthProvider, useAuth } from './state/AuthContext';
+import type { WorkspacePage } from './state/uiReducer';
 import { useWorkspace, WorkspaceProvider } from './state/WorkspaceContext';
 import {
   readCollectionQueryParam,
@@ -69,15 +71,52 @@ function AppShell() {
   } = useWorkspace();
   const { user, signInWithGoogle } = useAuth();
   const [settingsTab, setSettingsTab] = useState<'security' | 'skills' | 'api'>('security');
+  const [tourOpen, setTourOpen] = useState(false);
+  const [hasSeenTour, setHasSeenTour] = useState(readTourSeen);
+  const workspaceDirtyRef = useRef(false);
+  const handleWorkspaceDirtyChange = useCallback((dirty: boolean) => {
+    workspaceDirtyRef.current = dirty;
+  }, []);
+  const confirmWorkspaceNavigation = useCallback(() => {
+    if (workspaceDirtyRef.current && !window.confirm('Discard unsaved workspace changes?')) return false;
+    workspaceDirtyRef.current = false;
+    return true;
+  }, []);
+  const handleSelectView = useCallback((view: WorkspaceView) => {
+    if (view === 'workspaces') {
+      if (ui.activeView === 'workspaces' && ui.workspacePage.kind === 'list') return;
+      if (!confirmWorkspaceNavigation()) return;
+      dispatchUi({ type: 'SET_WORKSPACE_PAGE', page: { kind: 'list' } });
+      return;
+    }
+    if (view === ui.activeView || !confirmWorkspaceNavigation()) return;
+    dispatchUi({ type: 'SET_VIEW', view });
+  }, [ui.activeView, ui.workspacePage, confirmWorkspaceNavigation, dispatchUi]);
+  const handleWorkspacePageChange = useCallback((page: WorkspacePage) => {
+    if (!confirmWorkspaceNavigation()) return;
+    dispatchUi({ type: 'SET_WORKSPACE_PAGE', page });
+  }, [confirmWorkspaceNavigation, dispatchUi]);
+  const handleOpenTour = useCallback(() => {
+    if (ui.activeView !== 'editor') {
+      if (!confirmWorkspaceNavigation()) return;
+      dispatchUi({ type: 'SET_VIEW', view: 'editor' });
+    }
+    setTourOpen(true);
+  }, [ui.activeView, confirmWorkspaceNavigation, dispatchUi]);
+  const handleCloseTour = useCallback(() => {
+    saveTourSeen();
+    setHasSeenTour(true);
+    setTourOpen(false);
+  }, []);
 
   const [pendingCollectionParam, setPendingCollectionParam] = useState<string | null>(() =>
     readCollectionQueryParam(window.location.search),
   );
 
-  // If the visitor arrived via ?collection=<slug>, jump directly to the Workflows view
+  // Existing workspace share links retain their collection query parameter.
   useEffect(() => {
     if (pendingCollectionParam) {
-      dispatchUi({ type: 'SET_VIEW', view: 'workflows' });
+      dispatchUi({ type: 'SET_VIEW', view: 'workspaces' });
     }
   }, [pendingCollectionParam, dispatchUi]);
 
@@ -97,9 +136,11 @@ function AppShell() {
         activeView={ui.activeView}
         isDark={theme === 'dark'}
         onToggleTheme={toggleTheme}
-        onSelectView={(view) => dispatchUi({ type: 'SET_VIEW', view })}
+        onSelectView={handleSelectView}
         onOpenImport={() => openModal({ type: 'import' })}
         onOpenExport={() => openModal({ type: 'export' })}
+        onOpenTour={handleOpenTour}
+        hasSeenTour={hasSeenTour}
         cloudSyncStatus={cloudSyncStatus}
         cloudError={cloudError}
         lastSyncedAt={lastSyncedAt}
@@ -209,8 +250,12 @@ function AppShell() {
         />
       )}
 
-      {ui.activeView === 'workflows' && (
+      {(ui.activeView === 'workflows' || ui.activeView === 'workspaces') && (
         <WorkflowsView
+          viewMode={ui.activeView}
+          workspacePage={ui.workspacePage}
+          onWorkspacePageChange={handleWorkspacePageChange}
+          onWorkspaceDirtyChange={handleWorkspaceDirtyChange}
           workspace={workspace}
           activeState={state}
           sharedNetworkPolicy={sharedNetworkPolicy}
@@ -243,19 +288,23 @@ function AppShell() {
               initialHarness: opts?.initialHarness ?? activeWorkflowHarness,
               initialPresetId: opts?.initialPresetId ?? 'blank',
               initialSourceWorkflowId: opts?.initialSourceWorkflowId,
+              workspaceId: opts?.workspaceId,
             })
           }
           onOpenImport={() => openModal({ type: 'import' })}
           onNotify={showNotice}
+          onCreateMcpServer={() => openModal({ type: 'mcp', server: null })}
+          onUploadFile={() => openModal({ type: 'binary-file', file: null, initialSelectedFile: null })}
         />
       )}
 
       <MobileBottomNav
         activeView={ui.activeView}
-        onSelectView={(view) => dispatchUi({ type: 'SET_VIEW', view })}
+        onSelectView={handleSelectView}
       />
 
-      <AppModals />
+      <AppModals onBeforeNavigate={confirmWorkspaceNavigation} />
+      {tourOpen && <EditorTour activeView={ui.activeView} activeModal={ui.activeModal} activeDrawer={ui.activeDrawer} onClose={handleCloseTour} />}
     </div>
   );
 }

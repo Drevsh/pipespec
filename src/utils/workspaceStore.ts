@@ -19,7 +19,7 @@ export interface SavedWorkflowRecord {
   state: PipelineState;
 }
 
-export interface WorkspaceCollection {
+export interface AppWorkspaceState {
   version: 2;
   activeWorkflowId: string;
   /** Shared workspace library of markdown definitions across all workflows. */
@@ -30,6 +30,8 @@ export interface WorkspaceCollection {
   binaryFiles?: BinaryFileAsset[];
   workflows: SavedWorkflowRecord[];
 }
+
+export type WorkspaceCollection = AppWorkspaceState;
 
 export function generateWorkflowRecordId(): string {
   return `wf-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;

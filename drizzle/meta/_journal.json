@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796813938932,
+      "tag": "0000_workspace_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796821460549,
+      "tag": "0001_workspace_agents",
+      "breakpoints": true
+    }
+  ]
+}

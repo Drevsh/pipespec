@@ -13,7 +13,7 @@ import {
 import type { BinaryFileUploadSubmit } from '../components/BinaryFileModal';
 import type { ImportCommitMode } from '../components/ImportModal';
 import type { CreateWorkflowInput } from '../components/NewWorkflowModal';
-import type { WorkflowCollectionInput } from '../components/WorkflowCollectionModal';
+import type { WorkflowCollectionInput } from '../components/WorkspaceEditor';
 import {
   PIPELINE_PRESETS,
   STARTER_DEFINITIONS,
@@ -112,7 +112,7 @@ import {
   type WorkspaceCollection,
 } from '../utils/workspaceStore';
 import { generateWorkflowCollectionId } from '../utils/firestoreSerializer';
-import type { PublicCatalogData } from '../utils/firestoreWorkspaceService';
+import type { PublicCatalogData } from '../utils/catalogApiClient';
 import { computeCollectionMembershipUpdate } from '../utils/workflowCollectionFilters';
 import { applySharedNetworkPolicy, loadSharedNetworkPolicy, saveSharedNetworkPolicy } from '../utils/networkPolicy';
 import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds } from '../utils/workflowPolicies';
@@ -224,7 +224,7 @@ export interface WorkspaceContextValue {
   // Workflow & workspace actions
   handleUpdateWorkflow: (patch: Partial<WorkflowConfig>) => void;
   handleChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
-  handleCreateNewWorkflow: (input: CreateWorkflowInput) => void;
+  handleCreateNewWorkflow: (input: CreateWorkflowInput) => Promise<void>;
   handleRenameWorkflow: (workflowId: string, title: string, slug: string) => void;
   handleSwitchWorkflow: (workflowId: string) => void;
   handleDuplicateWorkflow: (workflowId: string) => void;
@@ -258,7 +258,7 @@ export interface WorkspaceContextValue {
   canDeleteCollection: (collectionId: string) => boolean;
   isWorkflowPublished: (workflowId: string) => boolean;
   handlePublishWorkflow: (workflowId?: string) => Promise<void>;
-  handleSaveWorkflowCollection: (input: WorkflowCollectionInput) => Promise<boolean>;
+  handleSaveWorkflowCollection: (input: WorkflowCollectionInput) => Promise<string | null>;
   handleAssignWorkflowsToCollection: (
     collectionId: string,
     workflowIds: string[],
@@ -683,7 +683,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [ui.selectedEdgeId, commitState],
   );
 
-  // Definition & MCP handlers (signed-in contributors persist to the shared Firestore catalog)
+  // Definition & MCP handlers (signed-in contributors persist to the shared PostgreSQL catalog)
   const handleCommitStationUploads = useCallback(
     (definitions: MarkdownDefinition[]) => {
       if (!canContribute) {
@@ -1855,27 +1855,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   );
 
   const handleSaveWorkflowCollection = useCallback(
-    async (input: WorkflowCollectionInput): Promise<boolean> => {
+    async (input: WorkflowCollectionInput): Promise<string | null> => {
       if (!canContribute) {
-        showNotice('Sign in with Google to save workflow collections.');
-        return false;
+        showNotice('Sign in with Google to save workspaces.');
+        return null;
       }
 
       const cleanName = input.name.trim();
       if (!cleanName) {
-        showNotice('Collection name is required.');
-        return false;
+        showNotice('Workspace name is required.');
+        return null;
       }
 
       const uniqueWorkflowIds = Array.from(new Set(input.workflowIds.filter(Boolean)));
-      if (uniqueWorkflowIds.length === 0) {
-        showNotice('Select at least one workflow for the collection.');
-        return false;
-      }
 
       if (input.id && !canEditCollection(input.id)) {
-        showNotice('Only the creator of this collection can edit it.');
-        return false;
+        showNotice('Only the creator of this workspace can edit it.');
+        return null;
       }
 
       // If the active local draft workflow is included and not yet published, publish it first
@@ -1891,7 +1887,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           state,
         };
         const publishedDraft = await persistWorkflow(draftRecord);
-        if (!publishedDraft) return false;
+        if (!publishedDraft) return null;
         setActiveUpdatedAt(draftRecord.updatedAt);
       }
 
@@ -1901,6 +1897,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const uniqueExtraSkillIds = Array.from(
         new Set((input.extraSkillIds || []).filter(Boolean)),
       );
+      const uniqueExtraAgentIds = Array.from(new Set((input.extraAgentIds || []).filter(Boolean)));
 
       const nowIso = new Date().toISOString();
       const collectionRecord: WorkflowCollection = {
@@ -1911,19 +1908,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         workflowIds: resolvedWorkflowIds,
         extraMcpServerIds: uniqueExtraMcpIds,
         extraSkillIds: uniqueExtraSkillIds,
+        extraAgentIds: uniqueExtraAgentIds,
+        fileIds: Array.from(new Set((input.fileIds || []).filter(Boolean))),
         preferredHarness: input.preferredHarness,
         updatedAt: nowIso,
       };
 
       const saved = await persistWorkflowCollection(collectionRecord);
-      if (!saved) return false;
+      if (!saved) return null;
 
       showNotice(
         input.id
-          ? `Updated collection "${cleanName}"`
-          : `Saved collection "${cleanName}" (${resolvedWorkflowIds.length} ${resolvedWorkflowIds.length === 1 ? 'workflow' : 'workflows'})`,
+          ? `Updated workspace "${cleanName}"`
+          : `Saved workspace "${cleanName}" (${resolvedWorkflowIds.length} ${resolvedWorkflowIds.length === 1 ? 'workflow' : 'workflows'})`,
       );
-      return true;
+      return collectionRecord.id;
     },
     [
       canContribute,
@@ -1944,16 +1943,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       mode: 'toggle' | 'add',
     ): Promise<boolean> => {
       if (!canContribute) {
-        showNotice('Sign in with Google to update workflow collections.');
+        showNotice('Sign in with Google to update workspaces.');
         return false;
       }
       const targetCollection = workflowCollections.find((c) => c.id === collectionId);
       if (!targetCollection) {
-        showNotice('Collection not found.');
+        showNotice('Workspace not found.');
         return false;
       }
       if (!canEditCollection(collectionId)) {
-        showNotice('Only the creator of this collection can edit it.');
+        showNotice('Only the creator of this workspace can edit it.');
         return false;
       }
 
@@ -1963,12 +1962,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         mode,
       );
 
-      if (update.blockedBecauseEmpty) {
-        showNotice(
-          `Collection "${targetCollection.name}" needs at least one workflow. Delete the collection instead.`,
-        );
-        return false;
-      }
 
       if (!update.changed) {
         showNotice(`Already included in "${targetCollection.name}"`);
@@ -1982,6 +1975,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         workflowIds: update.nextWorkflowIds,
         extraMcpServerIds: targetCollection.extraMcpServerIds || [],
         extraSkillIds: targetCollection.extraSkillIds || [],
+        extraAgentIds: targetCollection.extraAgentIds || [],
+        fileIds: targetCollection.fileIds || [],
         preferredHarness: targetCollection.preferredHarness,
       });
 
@@ -2001,7 +1996,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      return saved;
+      return Boolean(saved);
     },
     [
       canContribute,
@@ -2017,22 +2012,29 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (!canDeleteCollection(collectionId)) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to delete workflow collections.'
-            : 'Only collections you created can be deleted.',
+            ? 'Sign in with Google to delete workspaces.'
+            : 'Only workspaces you created can be deleted.',
         );
         return;
       }
       const target = workflowCollections.find((c) => c.id === collectionId);
       const removed = await removeWorkflowCollection(collectionId);
       if (removed && target) {
-        showNotice(`Deleted collection "${target.name}"`);
+        showNotice(`Deleted workspace "${target.name}"`);
       }
     },
     [canContribute, canDeleteCollection, workflowCollections, removeWorkflowCollection, showNotice],
   );
 
   const handleCreateNewWorkflow = useCallback(
-    (input: CreateWorkflowInput) => {
+    async (input: CreateWorkflowInput) => {
+      const targetWorkspace = input.workspaceId
+        ? workflowCollections.find((item) => item.id === input.workspaceId)
+        : undefined;
+      if (input.workspaceId && (!targetWorkspace || !canContribute || !canEditCollection(input.workspaceId))) {
+        showNotice('Only the workspace creator can add a new workflow to it. Sign in and try again.');
+        return;
+      }
       const label = getWorkflowHarnessLabel(input.targetHarness);
       const effectiveSlug = slugify(input.slug || input.title);
       const sharedDefs = state.definitions;
@@ -2129,6 +2131,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
       const newId = generateWorkflowRecordId();
       const nowIso = new Date().toISOString();
+      if (targetWorkspace) {
+        const published = await persistWorkflow({ id: newId, updatedAt: nowIso, state: nextState });
+        if (!published) return;
+        const added = await persistWorkflowCollection({
+          ...targetWorkspace,
+          workflowIds: [...new Set([...targetWorkspace.workflowIds, newId])],
+          updatedAt: nowIso,
+        });
+        if (!added) {
+          showNotice('The workflow was published, but could not be added to the workspace. Add it from All workflows after resolving the database error.');
+          return;
+        }
+      }
       setActiveWorkflowId(newId);
       setActiveUpdatedAt(nowIso);
       setHistory(createHistoryState(nextState));
@@ -2150,6 +2165,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       state.definitions,
       state.mcpServers,
       state.binaryFiles,
+      workflowCollections,
+      canContribute,
+      canEditCollection,
+      persistWorkflow,
+      persistWorkflowCollection,
       closeModal,
       showNotice,
     ],
@@ -2759,7 +2779,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           openModal({ type: 'export' });
           break;
         case 'navigate':
-          dispatchUi({ type: 'SET_VIEW', view: action.view });
+          if (action.view === 'workspaces') {
+            dispatchUi({ type: 'SET_WORKSPACE_PAGE', page: { kind: 'list' } });
+          } else {
+            dispatchUi({ type: 'SET_VIEW', view: action.view });
+          }
           break;
         case 'auto-layout':
           dispatchUi({ type: 'SET_VIEW', view: 'editor' });

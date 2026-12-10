@@ -5,6 +5,7 @@ import type {
   MarkdownDefinition,
   McpServerConfig,
   WorkflowHarness,
+  WorkflowNetworkPolicy,
 } from '../types/pipeline';
 import {
   collectReferencedBinaryFiles,
@@ -35,6 +36,8 @@ export interface MultiWorkflowExportOptions {
   collectionDescription?: string;
   extraDefinitions?: MarkdownDefinition[];
   extraMcpServers?: McpServerConfig[];
+  extraBinaryFiles?: BinaryFileAsset[];
+  networkPolicy?: WorkflowNetworkPolicy;
 }
 
 export interface MergedWorkflowEntryMeta {
@@ -85,28 +88,35 @@ export interface MultiWorkflowExportResult {
 }
 
 /**
- * Returns the sets of skill definition IDs and MCP server IDs already referenced
+ * Returns the sets of agent, skill, file, and MCP server IDs already referenced
  * by the given workflows, so collection editors can highlight what is inherited.
  */
 export function collectWorkflowReferencedIds(records: SavedWorkflowRecord[]): {
   skillIds: Set<string>;
+  agentIds: Set<string>;
   mcpServerIds: Set<string>;
+  fileIds: Set<string>;
 } {
   const skillIds = new Set<string>();
+  const agentIds = new Set<string>();
   const mcpServerIds = new Set<string>();
+  const fileIds = new Set<string>();
 
   for (const rec of records) {
     for (const def of collectReferencedDefinitions(rec.state)) {
       if (def.kind === 'skill') {
         skillIds.add(def.id);
+      } else if (def.kind === 'agent') {
+        agentIds.add(def.id);
       }
     }
     for (const srv of collectAssignedMcpServers(rec.state)) {
       mcpServerIds.add(srv.id);
     }
+    for (const file of collectReferencedBinaryFiles(rec.state)) fileIds.add(file.id);
   }
 
-  return { skillIds, mcpServerIds };
+  return { skillIds, agentIds, mcpServerIds, fileIds };
 }
 
 function byteLength(text: string): number {
@@ -209,6 +219,7 @@ function mergeMcpServersFromRecords(
 function mergeBinaryFilesFromRecords(
   records: SavedWorkflowRecord[],
   includeUnusedLibrary: boolean,
+  extraFiles: BinaryFileAsset[] = [],
 ): BinaryFileAsset[] {
   const byId = new Map<string, BinaryFileAsset>();
   for (const rec of records) {
@@ -220,6 +231,9 @@ function mergeBinaryFilesFromRecords(
         byId.set(asset.id, asset);
       }
     }
+  }
+  for (const asset of extraFiles) {
+    if (!byId.has(asset.id)) byId.set(asset.id, asset);
   }
   return Array.from(byId.values());
 }
@@ -241,6 +255,21 @@ function computeMcpHarnessWarnings(
 
 function escapeYamlString(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\r?\n+/g, ' ').trim();
+}
+
+function workspaceResourceMarkdown(entries: ExportFileEntry[], servers: McpServerConfig[], definitions: MarkdownDefinition[]): string {
+  const files = entries.filter((entry) => entry.isBinary);
+  if (files.length === 0 && servers.length === 0 && definitions.length === 0) return '';
+  return [
+    '',
+    '## Workspace Resources',
+    '',
+    'These resources are explicitly assigned as global workspace configuration. Workflow-specific resources remain in their workflows and are not workspace assignments. Use global resources when relevant; their inclusion does not rewrite workflow or station assignments.',
+    ...files.map((entry) => `- File: \`${entry.path}\`${entry.description ? ` — ${entry.description}` : ''}`),
+    ...servers.map((server) => `- MCP configuration: **${server.name}** (\`${server.key}\`)`),
+    ...definitions.map((definition) => `- ${definition.kind === 'agent' ? 'Agent' : 'Skill'}: **${definition.name}**`),
+    '',
+  ].join('\n');
 }
 
 function buildMultiWorkflowIndexMarkdown(
@@ -279,7 +308,15 @@ function buildMultiWorkflowIndexMarkdown(
     `# ${indexTitle}`,
     '',
     ...(trimmedCollectionDesc ? [trimmedCollectionDesc, ''] : []),
-    'Select the workflow below that best matches the task and follow its specification file.',
+    workflows.length > 0
+      ? 'Select the workflow below that best matches the task and follow its specification file.'
+      : 'This workspace contains shared resources but no workflows. Resources are available for use; their inclusion does not assign them to an agent or station.',
+    '',
+    '## Execution & Recovery',
+    '',
+    'Execute the selected workflow’s stations according to its Agent Execution Protocol, transition conditions, and approval gates. Optional stations may be skipped only when not applicable, with a recorded reason and verified downstream inputs.',
+    'Maintain the selected workflow’s `.pipespec/runs/<workflow-id>.json` checkpoint at the workspace root before each station starts and after every status change. Keep checkpoints separate for different workflows and follow the selected specification’s recovery instructions after an interruption.',
+    'If a station fails, record the failure, pause dependent work, and use only configured failure branches or bounded retries. Request human approval when remediation requires authorization or no permitted recovery remains.',
     '',
     '## Available Workflows',
     '',
@@ -315,9 +352,13 @@ export function buildMultiWorkflowExportManifest(
     collectionDescription,
     extraDefinitions = [],
     extraMcpServers = [],
+    extraBinaryFiles = [],
   } = options;
+  const extraSkillIds = extraDefinitions.filter((definition) => definition.kind === 'skill').map((definition) => definition.id);
+  const extraAgentIds = extraDefinitions.filter((definition) => definition.kind === 'agent').map((definition) => definition.id);
+  const globalFileIds = new Set(extraBinaryFiles.map((file) => file.id));
 
-  if (records.length === 0) {
+  if (records.length === 0 && !collectionName && extraDefinitions.length === 0 && extraMcpServers.length === 0 && extraBinaryFiles.length === 0) {
     return {
       entries: [],
       workflows: [],
@@ -351,7 +392,7 @@ export function buildMultiWorkflowExportManifest(
     includeUnusedLibrary,
     extraMcpServers,
   );
-  const mergedBinaryFiles = mergeBinaryFilesFromRecords(records, includeUnusedLibrary);
+  const mergedBinaryFiles = mergeBinaryFilesFromRecords(records, includeUnusedLibrary, extraBinaryFiles);
   const mcpHarnessWarnings = computeMcpHarnessWarnings(mergedMcpServers, harness);
 
   const harnessMismatches: WorkflowHarnessMismatch[] = [];
@@ -371,61 +412,37 @@ export function buildMultiWorkflowExportManifest(
   // merging any collection-level extra skills or MCP servers cleanly.
   if (records.length === 1) {
     const rec = records[0];
-    let effectiveState = rec.state;
-
-    if (extraDefinitions.length > 0 || extraMcpServers.length > 0) {
-      const defMap = new Map(rec.state.definitions.map((d) => [d.id, d]));
-      const nextGlobalSkillIds = [...rec.state.workflow.globalSkillIds];
-      const nextGlobalAgentIds = [...rec.state.workflow.globalAgentIds];
-      for (const extraDef of extraDefinitions) {
-        if (!defMap.has(extraDef.id)) {
-          defMap.set(extraDef.id, extraDef);
-        }
-        if (extraDef.kind === 'skill' && !nextGlobalSkillIds.includes(extraDef.id)) {
-          nextGlobalSkillIds.push(extraDef.id);
-        } else if (extraDef.kind === 'agent' && !nextGlobalAgentIds.includes(extraDef.id)) {
-          nextGlobalAgentIds.push(extraDef.id);
-        }
-      }
-
-      const existingServers = rec.state.mcpServers || [];
-      const mcpMap = new Map(existingServers.map((s) => [s.id, s]));
-      const assignedServers = collectAssignedMcpServers(rec.state);
-      const seenAssignedKeys = new Set(
-        assignedServers.map((s) => s.key.trim().toLowerCase()),
-      );
-      const nextMcpIds = [...(rec.state.workflow.mcpServerIds || [])];
-      for (const extraSrv of extraMcpServers) {
-        const keyLower = extraSrv.key.trim().toLowerCase();
-        if (seenAssignedKeys.has(keyLower)) continue;
-        if (!mcpMap.has(extraSrv.id)) {
-          mcpMap.set(extraSrv.id, extraSrv);
-        }
-        if (!nextMcpIds.includes(extraSrv.id)) {
-          nextMcpIds.push(extraSrv.id);
-        }
-        seenAssignedKeys.add(keyLower);
-      }
-
-      effectiveState = {
-        ...rec.state,
-        definitions: Array.from(defMap.values()),
-        mcpServers: Array.from(mcpMap.values()),
-        workflow: {
-          ...rec.state.workflow,
-          globalSkillIds: nextGlobalSkillIds,
-          globalAgentIds: nextGlobalAgentIds,
-          mcpServerIds: nextMcpIds,
-        },
-      };
-    }
-
-    const entries = buildExportManifest(effectiveState, {
+    const entries = buildExportManifest(rec.state, {
       harness,
       includePipelineJson,
       includeBothCopilotAndOpenCodeMcp,
       includeUnusedLibrary,
+      extraBinaryFiles,
+      extraDefinitions,
+      extraMcpServers,
     });
+    if (collectionName) {
+      const root = entries.find((entry) => entry.path === 'WORKFLOW.md')!;
+      root.content += workspaceResourceMarkdown(entries.filter((entry) => entry.binaryFileId && globalFileIds.has(entry.binaryFileId)), extraMcpServers, extraDefinitions);
+      root.sizeBytes = byteLength(root.content);
+      const snapshot = entries.find((entry) => entry.path === 'pipeline.json');
+      if (snapshot) {
+        snapshot.content = JSON.stringify({
+          ...JSON.parse(snapshot.content),
+          workspace: {
+            name: collectionName,
+            description: collectionDescription || '',
+            ...(extraBinaryFiles.length > 0 ? { fileIds: [...new Set(extraBinaryFiles.map((asset) => asset.id))] } : {}),
+            extraMcpServerIds: extraMcpServers.map((server) => server.id),
+            extraSkillIds,
+            ...(extraAgentIds.length > 0
+              ? { extraAgentIds }
+              : {}),
+          },
+        }, null, 2) + '\n';
+        snapshot.sizeBytes = byteLength(snapshot.content);
+      }
+    }
     const wfMeta: MergedWorkflowEntryMeta = {
       recordId: rec.id,
       workflowId: uniqueSlugs[0],
@@ -553,7 +570,7 @@ export function buildMultiWorkflowExportManifest(
     name: collectionName,
     description: collectionDescription,
   });
-  const firstNetworkPolicy = records[0].state.workflow.networkPolicy;
+  const firstNetworkPolicy = records[0]?.state.workflow.networkPolicy ?? (records.length === 0 ? options.networkPolicy : undefined);
   if (
     firstNetworkPolicy?.enabled &&
     records.every((record) => JSON.stringify(record.state.workflow.networkPolicy) === JSON.stringify(firstNetworkPolicy))
@@ -561,6 +578,9 @@ export function buildMultiWorkflowExportManifest(
     indexMd += `\n${networkPolicyMarkdown(firstNetworkPolicy).join('\n')}`;
   } else if (records.some((record) => record.state.workflow.networkPolicy?.enabled)) {
     indexMd += '\nBefore any network access, select a workflow and follow its network policy. Policies are specific to each workflow; do not combine their allowlists.\n';
+  }
+  if (collectionName || extraBinaryFiles.length > 0) {
+    indexMd += workspaceResourceMarkdown(binaryEntries.filter((entry) => entry.binaryFileId && globalFileIds.has(entry.binaryFileId)), extraMcpServers, extraDefinitions);
   }
   entries.push({
     path: 'WORKFLOW.md',
@@ -573,7 +593,9 @@ export function buildMultiWorkflowExportManifest(
   entries.push(...binaryEntries);
 
   // Emit merged local MCP configs (opencode.json, .vscode/mcp.json, .mcp.json)
-  const networkPolicies = records.map((record) => parseNetworkPolicy(record.state.workflow.networkPolicy));
+  const networkPolicies = records.length > 0
+    ? records.map((record) => parseNetworkPolicy(record.state.workflow.networkPolicy))
+    : [parseNetworkPolicy(options.networkPolicy)];
   const enabledNetworkPolicies = networkPolicies.filter((policy) => policy?.enabled);
   const sharedNetworkPolicy = enabledNetworkPolicies.length === 0
     ? undefined
@@ -605,11 +627,25 @@ export function buildMultiWorkflowExportManifest(
                 collection: {
                   name: trimmedCollectionName,
                   ...(trimmedCollectionDesc ? { description: trimmedCollectionDesc } : {}),
-                  ...(extraDefinitions.length > 0
-                    ? { extraSkillIds: extraDefinitions.map((d) => d.id) }
+                  ...(extraSkillIds.length > 0
+                    ? { extraSkillIds }
+                    : {}),
+                  ...(extraAgentIds.length > 0
+                    ? { extraAgentIds }
                     : {}),
                   ...(extraMcpServers.length > 0
                     ? { extraMcpServerIds: extraMcpServers.map((s) => s.id) }
+                    : {}),
+                  ...(extraBinaryFiles.length > 0 ? { fileIds: [...new Set(extraBinaryFiles.map((asset) => asset.id))] } : {}),
+                },
+                workspace: {
+                  name: trimmedCollectionName,
+                  description: trimmedCollectionDesc || '',
+                  fileIds: [...new Set(extraBinaryFiles.map((asset) => asset.id))],
+                  extraMcpServerIds: extraMcpServers.map((server) => server.id),
+                  extraSkillIds,
+                  ...(extraAgentIds.length > 0
+                    ? { extraAgentIds }
                     : {}),
                 },
               }

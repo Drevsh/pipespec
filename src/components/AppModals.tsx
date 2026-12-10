@@ -8,9 +8,8 @@ import { ImportModal } from './ImportModal';
 import { McpServerModal } from './McpServerModal';
 import { NewWorkflowModal } from './NewWorkflowModal';
 import { StationUploadReviewModal } from './StationUploadReviewModal';
-import { WorkflowCollectionModal } from './WorkflowCollectionModal';
 
-export function AppModals() {
+export function AppModals({ onBeforeNavigate }: { onBeforeNavigate: () => boolean }) {
   const { signInWithGoogle } = useAuth();
   const {
     workspace,
@@ -45,9 +44,6 @@ export function AppModals() {
     canDeleteMcpServer,
     canEditBinaryFile,
     canDeleteBinaryFile,
-    canDeleteWorkflow,
-    isWorkflowPublished,
-    handleSaveWorkflowCollection,
   } = useWorkspace();
 
   const modal = ui.activeModal;
@@ -88,26 +84,12 @@ export function AppModals() {
           initialHarness={modal.initialHarness}
           initialPresetId={modal.initialPresetId}
           initialSourceWorkflowId={modal.initialSourceWorkflowId}
-          onCreate={handleCreateNewWorkflow}
-          onLoadPreset={handleLoadPreset}
+          onCreate={(input) => handleCreateNewWorkflow({ ...input, workspaceId: modal.workspaceId })}
+          onLoadPreset={modal.workspaceId ? undefined : handleLoadPreset}
           onClose={closeModal}
         />
       )}
 
-      {modal?.type === 'collection' && (
-        <WorkflowCollectionModal
-          initialCollection={modal.collection}
-          duplicateFrom={modal.duplicateFrom}
-          initialWorkflowIds={modal.initialWorkflowIds}
-          workflows={workspace.workflows}
-          availableSkills={state.definitions.filter((d) => d.kind === 'skill')}
-          availableMcpServers={state.mcpServers || []}
-          isWorkflowPublished={isWorkflowPublished}
-          isWorkflowOwnedByUser={canDeleteWorkflow}
-          onSave={handleSaveWorkflowCollection}
-          onClose={closeModal}
-        />
-      )}
 
       {modal?.type === 'station-upload-review' && (
         <StationUploadReviewModal
@@ -220,7 +202,13 @@ export function AppModals() {
       {modal?.type === 'command-palette' && (
         <CommandPaletteModal
           commands={paletteCommands}
-          onExecute={handleExecuteCommand}
+          onExecute={(action) => {
+            const leavingPage = action.type === 'navigate'
+              ? action.view !== ui.activeView || (action.view === 'workspaces' && ui.workspacePage.kind !== 'list')
+              : ['switch-workflow', 'place-station', 'toggle-station-def', 'auto-layout', 'fit-view'].includes(action.type);
+            if (leavingPage && !onBeforeNavigate()) return;
+            handleExecuteCommand(action);
+          }}
           onClose={closeModal}
         />
       )}

@@ -487,13 +487,13 @@ export function GlobalScopeBar({
                 aria-haspopup="dialog"
                 aria-label={
                   activeCollectionCount > 0
-                    ? `Collections (${activeCollectionCount})`
-                    : 'Add workflow to collection'
+                    ? `Workspaces (${activeCollectionCount})`
+                    : 'Add workflow to workspace'
                 }
                 title={
                   activeCollectionCount > 0
-                    ? `In ${activeCollectionCount} ${activeCollectionCount === 1 ? 'collection' : 'collections'} — manage collections`
-                    : 'Add workflow to a collection'
+                    ? `In ${activeCollectionCount} ${activeCollectionCount === 1 ? 'workspace' : 'workspaces'} — manage workspaces`
+                    : 'Add workflow to a workspace'
                 }
                 onClick={() => {
                   setSwitcherOpen(false);
@@ -507,7 +507,7 @@ export function GlobalScopeBar({
                 }`}
               >
                 <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="hidden 2xl:inline">Collections</span>
+                <span className="hidden 2xl:inline">Workspaces</span>
                 {activeCollectionCount > 0 && (
                   <span className="font-mono tabular-nums text-[10.5px]">
                     ({activeCollectionCount})
@@ -527,7 +527,7 @@ export function GlobalScopeBar({
                   onRequestSignIn={onRequestSignIn}
                   onClose={() => setCollectionPopoverOpen(false)}
                   testId="editor-collections-popover"
-                  title="Workflow Collections"
+                  title="Workspaces"
                 />
               )}
             </div>

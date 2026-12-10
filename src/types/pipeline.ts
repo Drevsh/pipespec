@@ -37,6 +37,7 @@ export interface CanvasStation {
   skillIds: string[];
   binaryFileIds?: string[];
   notes?: string;
+  optional?: boolean;
 }
 
 export type EdgeConditionType = 'default' | 'on-pass' | 'on-fail' | 'retry';
@@ -146,7 +147,7 @@ export interface ExportFileEntry {
 
 export type CollectionHarnessPreference = 'auto' | ExportHarnessPreset;
 
-export interface WorkflowCollection {
+export interface Workspace {
   id: string;
   name: string;
   slug: string;
@@ -154,6 +155,10 @@ export interface WorkflowCollection {
   workflowIds: string[];
   extraMcpServerIds?: string[];
   extraSkillIds?: string[];
+  extraAgentIds?: string[];
+  fileIds?: string[];
   preferredHarness: CollectionHarnessPreference;
   updatedAt: string;
 }
+
+export type WorkflowCollection = Workspace;

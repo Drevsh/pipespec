@@ -22,4 +22,21 @@ test('security settings explain OpenCode tool restrictions and external enforcem
   assert.match(html, /only URLs that omit the port/);
   assert.match(html, /Enforce the destination allowlist independently/);
   assert.match(html, /Leaving the port blank permits any port/);
+  assert.match(html, /id="network-policy-enabled"[^>]*checked/);
+});
+
+test('disabled security policy retains destinations without claiming to restrict tools', () => {
+  const html = renderToStaticMarkup(
+    <NetworkPolicySettings
+      policy={{
+        enabled: false,
+        destinations: [{ host: 'api.internal', protocol: 'https', path: '/jobs', operations: ['GET'] }],
+      }}
+      onChange={() => true}
+    />,
+  );
+  assert.doesNotMatch(html, /id="network-policy-enabled"[^>]*checked/);
+  assert.match(html, /Exports omit network restrictions/);
+  assert.match(html, /api\.internal/);
+  assert.doesNotMatch(html, /OpenCode permissions|Browser use is prohibited|denies all network calls/);
 });

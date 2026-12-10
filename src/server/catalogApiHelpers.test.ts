@@ -16,6 +16,15 @@ import {
 } from './catalogApiHelpers.ts';
 
 describe('catalogApiHelpers', () => {
+  it('normalizes empty workspaces and file membership without changing legacy IDs', () => {
+    const workspace = normalizeCollectionWriteInput({
+      id: 'col-resources', name: 'Resources', workflowIds: [], fileIds: ['file-brief'], extraAgentIds: ['agent-reviewer', 123],
+    }, 'owner');
+    assert.equal(workspace.id, 'col-resources');
+    assert.deepEqual(workspace.workflowIds, []);
+    assert.deepEqual(workspace.fileIds, ['file-brief']);
+    assert.deepEqual(workspace.extraAgentIds, ['agent-reviewer']);
+  });
   it('produces identical canonical content hashes regardless of key ordering', () => {
     const a = { b: 2, a: 1, nested: { y: 'yes', x: 'no' } };
     const b = { nested: { x: 'no', y: 'yes' }, a: 1, b: 2 };

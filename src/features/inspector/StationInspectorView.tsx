@@ -90,12 +90,23 @@ export function StationInspectorView({
         )}
 
         <div>
-          <label
-            htmlFor="station-label-input"
-            className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-          >
-            Station Label
-          </label>
+          <div className="flex items-center justify-between gap-2 mb-1">
+            <label
+              htmlFor="station-label-input"
+              className="text-xs font-medium text-slate-700 dark:text-slate-300"
+            >
+              Station Label
+            </label>
+            <label className="inline-flex items-center gap-1.5 shrink-0 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={station.optional === true}
+                onChange={(event) => onUpdateStation(station.id, { optional: event.target.checked })}
+                className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
+              />
+              Optional
+            </label>
+          </div>
           <input
             id="station-label-input"
             type="text"

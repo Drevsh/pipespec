@@ -117,6 +117,8 @@ export const workflowCollections = pgTable('workflow_collections', {
   workflowIds: jsonb('workflow_ids').$type<string[]>().notNull().default([]),
   extraMcpServerIds: jsonb('extra_mcp_server_ids').$type<string[]>().notNull().default([]),
   extraSkillIds: jsonb('extra_skill_ids').$type<string[]>().notNull().default([]),
+  extraAgentIds: jsonb('extra_agent_ids').$type<string[]>().notNull().default([]),
+  fileIds: jsonb('file_ids').$type<string[]>().notNull().default([]),
   preferredHarness: text('preferred_harness').notNull().default('auto'),
   clientUpdatedAt: text('client_updated_at').notNull(),
   contentHash: text('content_hash').notNull(),

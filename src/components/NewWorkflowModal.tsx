@@ -24,6 +24,7 @@ export interface CreateWorkflowInput {
   targetHarness: WorkflowHarness;
   presetId: string | 'blank';
   sourceWorkflowId?: string;
+  workspaceId?: string;
 }
 
 interface NewWorkflowModalProps {
@@ -32,7 +33,7 @@ interface NewWorkflowModalProps {
   initialHarness: WorkflowHarness;
   initialPresetId?: string | 'blank';
   initialSourceWorkflowId?: string;
-  onCreate: (input: CreateWorkflowInput) => void;
+  onCreate: (input: CreateWorkflowInput) => void | Promise<void>;
   onLoadPreset?: (preset: PipelinePreset, targetHarness: WorkflowHarness) => void;
   onClose: () => void;
 }
@@ -111,6 +112,7 @@ export function NewWorkflowModal({
     initialSource?.state.workflow.description || '',
   );
   const [workflowQuery, setWorkflowQuery] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
   const filteredExistingWorkflows = existingWorkflows.filter((wf) =>
     `${wf.state.workflow.title} ${wf.state.workflow.slug}`.toLowerCase().includes(workflowQuery.trim().toLowerCase()),
   );
@@ -157,18 +159,24 @@ export function NewWorkflowModal({
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isCreating) return;
     const cleanTitle = title.trim() || 'Untitled AI Pipeline';
     const cleanSlug = slugify(slug.trim() || cleanTitle);
-    onCreate({
-      title: cleanTitle,
-      slug: cleanSlug,
-      description: description.trim(),
-      targetHarness,
-      presetId: startChoice.kind === 'preset' ? startChoice.presetId : 'blank',
-      sourceWorkflowId: startChoice.kind === 'workflow' ? startChoice.workflowId : undefined,
-    });
+    setIsCreating(true);
+    try {
+      await onCreate({
+        title: cleanTitle,
+        slug: cleanSlug,
+        description: description.trim(),
+        targetHarness,
+        presetId: startChoice.kind === 'preset' ? startChoice.presetId : 'blank',
+        sourceWorkflowId: startChoice.kind === 'workflow' ? startChoice.workflowId : undefined,
+      });
+    } finally {
+      setIsCreating(false);
+    }
   };
 
   return (
@@ -188,6 +196,7 @@ export function NewWorkflowModal({
           <div className="min-w-0">
             <h2
               id="new-workflow-modal-title"
+              data-tour="new-workflow-title"
               className="font-display text-base font-semibold text-slate-900 dark:text-slate-100"
             >
               Create New Workflow
@@ -473,9 +482,10 @@ export function NewWorkflowModal({
             <button
               type="submit"
               data-testid="create-workflow-submit"
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors"
+              disabled={isCreating}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors disabled:opacity-50"
             >
-              Create Workflow
+              {isCreating ? 'Creating...' : 'Create Workflow'}
               <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
