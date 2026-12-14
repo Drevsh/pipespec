@@ -3,15 +3,15 @@ import type {
   MarkdownDefinition,
   McpServerConfig,
   PipelineState,
-} from '../types/pipeline';
-import { mergeMcpServers, normalizeMcpServer } from './mcpConfig';
-import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds } from './workflowPolicies';
+} from '../types/pipeline.ts';
+import { mergeMcpServers, normalizeMcpServer } from './mcpConfig.ts';
+import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds } from './workflowPolicies.ts';
 import {
   CURRENT_WORKSPACE_SCHEMA_VERSION,
   mergeSharedDefinitions,
   migrateWorkspacePayload,
   normalizeDefinitionsList,
-} from './workspaceMigrations';
+} from './workspaceMigrations.ts';
 
 export interface SavedWorkflowRecord {
   id: string;

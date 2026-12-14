@@ -3,13 +3,13 @@ export {
   translateValueForOpenCode,
   translateValueForCopilot,
   translateValueForClaude,
-} from '../features/mcp/mcpHelpers';
+} from '../features/mcp/mcpHelpers.ts';
 
 export {
   STARTER_MCP_SERVERS,
   MCP_SERVER_TEMPLATES,
   type McpServerTemplate,
-} from '../features/mcp/mcpTemplates';
+} from '../features/mcp/mcpTemplates.ts';
 
 export {
   normalizeMcpServer,
@@ -24,7 +24,7 @@ export {
   type McpConfigTarget,
   type McpJsonValidationResult,
   type McpServerEvaluation,
-} from '../features/mcp/mcpValidation';
+} from '../features/mcp/mcpValidation.ts';
 
 export {
   checkMcpServerHarnessCompatibility,
@@ -32,7 +32,7 @@ export {
   type McpHarnessCompatibility,
   type McpExportCompatibilityIssue,
   type McpExportCompatibilityReport,
-} from '../features/mcp/mcpCompatibility';
+} from '../features/mcp/mcpCompatibility.ts';
 
 export {
   generateOpenCodeMcpJson,
@@ -44,4 +44,4 @@ export {
   isMcpConfigFilename,
   mergeMcpServers,
   type BuildMcpExportOptions,
-} from '../features/mcp/mcpSerializer';
+} from '../features/mcp/mcpSerializer.ts';

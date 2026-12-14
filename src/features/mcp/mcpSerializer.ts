@@ -3,7 +3,7 @@ import type {
   ExportHarnessPreset,
   McpServerConfig,
   WorkflowNetworkPolicy,
-} from '../../types/pipeline';
+} from '../../types/pipeline.ts';
 import {
   collectAllStrings,
   deepMapStrings,
@@ -12,9 +12,9 @@ import {
   prettyJson,
   sanitizeMcpServerKey,
   translateValueForClaude,
-} from './mcpHelpers';
-import { evaluateMcpServer, normalizeMcpServer, type McpConfigTarget } from './mcpValidation';
-import { OPENCODE_AIR_GAP_DENIED_ACTIONS, openCodeAllowedFetchUrls, parseNetworkPolicy } from '../../utils/networkPolicy';
+} from './mcpHelpers.ts';
+import { evaluateMcpServer, normalizeMcpServer, type McpConfigTarget } from './mcpValidation.ts';
+import { OPENCODE_AIR_GAP_DENIED_ACTIONS, openCodeAllowedFetchUrls, parseNetworkPolicy } from '../../utils/networkPolicy.ts';
 
 function isSensitiveInputId(id: string): boolean {
   return /token|key|secret|pass|pwd|auth|bearer|cred|url|dsn|conn/i.test(id);

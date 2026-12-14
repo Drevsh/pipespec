@@ -3,8 +3,8 @@ import type {
   ExportHarnessPreset,
   MarkdownDefinition,
   WorkflowHarness,
-} from '../types/pipeline';
-import { parseFrontmatter, slugify, type FrontmatterValue } from './markdownParser';
+} from '../types/pipeline.ts';
+import { parseFrontmatter, slugify, type FrontmatterValue } from './markdownParser.ts';
 
 export type FrontmatterStandard = WorkflowHarness;
 export type ValidationSeverity = 'error' | 'warning';

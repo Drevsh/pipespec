@@ -1,0 +1,621 @@
+# PipeSpec Feature Handbook (User Guide)
+
+Welcome to the **PipeSpec Feature Handbook**. This guide walks through every concept, screen, control, and end-to-end workflow in PipeSpec—from laying out your first multi-agent pipeline on the canvas to enforcing artifact contracts, packaging multi-workflow Workspaces, importing remote skill catalogs, and automating continuous synchronization into your Git repositories.
+
+---
+
+## Table of Contents
+
+1. [Mental Model & Getting Started](#1-mental-model--getting-started)
+2. [The Visual Pipeline Editor](#2-the-visual-pipeline-editor)
+3. [Stations, Optional Stages & Artifact Contracts](#3-stations-optional-stages--artifact-contracts)
+4. [Connections, Branching, Retries & Human Approval Gates](#4-connections-branching-retries--human-approval-gates)
+5. [Workflow Settings, Variables, Policies & Live `WORKFLOW.md` Preview](#5-workflow-settings-variables-policies--live-workflowmd-preview)
+6. [Command Palette, Live Diagnostics & Keyboard Shortcuts](#6-command-palette-live-diagnostics--keyboard-shortcuts)
+7. [Managing the Shared Library](#7-managing-the-shared-library)
+8. [Organizing Workflows & Workspaces](#8-organizing-workflows--workspaces)
+9. [Exporting & Importing Agent-Ready Bundles](#9-exporting--importing-agent-ready-bundles)
+10. [Settings: Security, Skills Catalog & API Sync](#10-settings-security-skills-catalog--api-sync)
+11. [End-to-End Walkthrough & Troubleshooting FAQ](#11-end-to-end-walkthrough--troubleshooting-faq)
+
+---
+
+## 1. Mental Model & Getting Started
+
+### What PipeSpec Does (and Does Not Do)
+
+PipeSpec is a **visual authoring studio and compiler** for declarative AI agentic pipelines. Instead of hand-editing scattered Markdown files, YAML frontmatter, and MCP JSON configurations across `.opencode/`, `.claude/`, or `.github/` directories, you design workflows visually on a graph canvas and compile them into deterministic, portable, agent-ready bundles.
+
+- **PipeSpec compiles instructions and configurations** (`WORKFLOW.md`, agent definitions, `SKILL.md` capabilities, station playbooks, workflow policies, MCP server configs, and attached binary files).
+- **Your AI coding harness executes the bundle** (OpenCode, Claude Code, GitHub Copilot, or any runner capable of following `WORKFLOW.md`). PipeSpec does not run LLM calls itself and never requires LLM API keys.
+
+### Core Building Blocks
+
+Every pipeline in PipeSpec is composed from six reusable resource types stored in the **Library**:
+
+| Building Block | Purpose | Where It Attaches |
+| --- | --- | --- |
+| **Stations** | Discrete pipeline stages (e.g., *Requirements Intake*, *Architecture Design*, *Implementation*, *Verification & QA*). Each station declares `inputs` and `outputs` artifact contracts and step-by-step instructions. | Placed as nodes on the **Pipeline Canvas** (the same station template can even be placed multiple times with different labels and instructions). |
+| **AI Agents** | Role-specific persona definitions with harness-validated YAML frontmatter (tools, permissions, model, mode). | Assigned to **individual Stations**, **Workflow-Wide (Global)**, or **Workspace-Wide**. |
+| **Skills** | Reusable procedural capabilities (`SKILL.md`) such as *Acceptance Spec Writing*, *Git & Diff Hygiene*, or *Unit Test Verification*. | Assigned to **individual Stations**, **Workflow-Wide (Global)**, or **Workspace-Wide**. |
+| **Workflow Policies** | Cross-cutting governance rules (coding standards, security checklists, review gates). Policies marked **Mandatory** are automatically attached to every workflow and cannot be unchecked. | Attached at the **Workflow** level. |
+| **MCP Servers** | Model Context Protocol server definitions supporting dual JSON formats: **OpenCode** (`opencode.json`) and **GitHub Copilot / VS Code / Claude** (`.vscode/mcp.json` / `.mcp.json`). | Attached at the **Workflow** or **Workspace** level. |
+| **Binary Files** | Reference files up to **10 MB** each (PDFs, architecture diagrams, OpenAPI specs, CSVs, sample payloads). | Attached to **individual Stations**, **Workflow-Wide (Global)**, or **Workspace-Wide**; bundled into `files/` on export. |
+
+### Top Navigation Bar
+
+PipeSpec is organized around five primary views in the top navigation bar, plus global utility controls on the right:
+
+| Control | Purpose |
+| --- | --- |
+| **Editor** | Visual pipeline canvas, collapsible left Library drawer, and right Inspector + live `WORKFLOW.md` preview. |
+| **Library** | Full-page catalog manager for authoring, validating, uploading, and organizing all 6 resource types. |
+| **Workflows** | Browse, filter, search, duplicate, switch, publish, or organize saved workflows (both local drafts and published shared workflows). |
+| **Workspaces** | Bundle multiple workflows together with Workspace-wide Agents, Skills, MCP Servers, and Files into a single repository export with shareable links. |
+| **Settings** | Configure **Security** (air-gapped network policy), **Skills catalog** (external HTTP skill repositories), and **API & Sync** (personal API keys & `curl` sync templates). |
+| **Tour (`?`)** | Re-open the 10-step Interactive Editor Tour at any time. |
+| **Theme Toggle (Sun / Moon)** | Switch between Light Mode and Dark Mode (persisted in your browser). |
+| **Import** | Load `.zip` bundles, native `.opencode/` / `.claude/` / `.github/` folders, `pipeline.json`, MCP configs, or Markdown files. |
+| **Sign in / Account Menu** | Sign in with a verified Google account to publish workflows, contribute library items, create Workspaces, and mint API keys. |
+| **Export Bundle** | Preview the exact generated directory tree and download a compiled `.zip` bundle or standalone `WORKFLOW.md`. |
+
+### Anonymous Browsing vs. Signed-In Contributing
+
+PipeSpec supports a zero-friction local workflow right out of the box, paired with a shared PostgreSQL catalog when signed in:
+
+| Action | Anonymous (No Sign-In) | Signed In (Verified Google Account) |
+| --- | --- | --- |
+| Browse shared Stations, Agents, Skills, Policies, MCP Servers, Workflows, and Workspaces | Yes | Yes |
+| Design, edit, import, and test pipelines on the visual canvas (saved automatically in browser `localStorage`) | Yes | Yes |
+| Export compiled `.zip` bundles and standalone `WORKFLOW.md` | Yes | Yes |
+| Publish workflows to the shared catalog (`Publish`) | No | Yes (owner can update/delete) |
+| Create, edit, upload, or delete Library items (Stations, Agents, Skills, Policies, MCP Servers, Binary Files) | No | Yes (owner-scoped edits/deletes) |
+| Create or edit Workspaces and register external HTTP Skill Catalogs | No | Yes |
+| Mint and revoke personal `ps_live_*` API keys for external synchronizers | No | Yes |
+
+### Interactive 10-Step Editor Tour
+
+First-time visitors are guided through an interactive 10-step spotlight tour (stored in `localStorage` under `pipespec_editor_tour_v1`) that highlights each part of the Editor while keeping the workspace interactive:
+
+![PipeSpec 10-step Interactive Editor Tour highlighting the New Workflow button](./images/editor-tour.png)
+
+The tour walks through:
+1. **Create a workflow** (`New` button)
+2. **Explore the editor** (Library, Canvas, Inspector, and Global Scope bar)
+3. **Add stations** (`Stations` library section and `+ Place`)
+4. **Connect stations** (dragging from output ports to input ports)
+5. **Assign skills** (`+ Station` vs. `Global`)
+6. **Assign agents** (`+ Station` vs. `Global`)
+7. **Inspect your workflow** (Station Inspector, Edge Inspector, and Workflow Settings)
+8. **Preview generated Markdown** (`WORKFLOW.md` tab and read-only agent previews)
+9. **Review diagnostics** (live Pipeline Linter badge and toolbar controls)
+10. **Export your bundle** (`Export Bundle` modal)
+
+You can minimize, step backward/forward, skip, or relaunch the tour at any time by clicking the **`?`** button in the top bar.
+
+---
+
+## 2. The Visual Pipeline Editor
+
+The **Editor** is PipeSpec's primary authoring environment, combining three resizable panes—**Library Sidebar** (left), **Pipeline Canvas** (center), and **Inspector Panel** (right)—separated by draggable resize handles. Press **`[`** to collapse/expand the Library sidebar and **`]`** to collapse/expand the Inspector panel.
+
+![PipeSpec Visual Pipeline Editor showing the Library sidebar, 4-station Pipeline Canvas, and Station Inspector](./images/editor-overview.png)
+
+### Workflow Sub-Header Bar (Above the Canvas)
+
+Directly above the canvas sits the workflow context strip:
+
+- **Workflow Switcher Dropdown** (e.g., `Feature Delivery Pipeline ▾`): Quickly switch between your active local draft and any published workflow in the shared catalog.
+- **Target Harness Badge** (e.g., `>_ OpenCode`): Shows the active compatibility target (`OpenCode` or `GitHub / Claude`). Clicking it jumps straight to Workflow Settings so you can change the target harness.
+- **Sync Status Indicator**: Displays `Local draft` (with `Sign in to publish` when signed out, or a one-click **Publish / Save** control when signed in).
+- **`Ctrl+K` Button**: Opens the global Command Palette.
+- **`New` Button**: Opens the New Workflow modal to start from a blank canvas or a curated preset (e.g., *Feature Delivery Pipeline*, *Research & Architecture Review*, *Bug Triage & Hotfix*).
+- **Add to Workspace Button** (layers icon): Opens the **Add to Workspace** popover so you can immediately include the current workflow in one or more Workspaces.
+- **`Global (N)` Scope Popover**: Shows the total count of workflow-wide resources (Global Agents, Global Skills, Workflow Policies, MCP Servers, and Global Files). Click it to inspect or remove global attachments, or drag items from the Library / files from your computer directly onto the `Global` button to attach them workflow-wide.
+
+### Left Pane: The Library Sidebar
+
+The Library sidebar gives you rapid access to every catalog item without leaving the canvas:
+
+- **Harness Compatibility Filter Badge**: At the top of the sidebar (e.g., `OpenCode · 5 hidden`), PipeSpec automatically filters Agents, Skills, and MCP Servers to those compatible with your workflow's target harness so you cannot accidentally mix incompatible frontmatter formats into an export.
+- **Instant Search & `#tag` Filtering**: Type in `Search name or #tag...` to filter across all sections simultaneously, or click any `#tag` pill (such as `#specs`, `#qa`, `#typescript`) on a card to filter by that tag.
+- **Active Target Station Indicator**: When a station is selected on the canvas, the sidebar displays a `Target: <Station Name>` bar (with an `×` button to clear the selection). Clicking **`+ Station`** on any Agent, Skill, or File immediately assigns it to that target station; clicking **`Assigned`** toggles it off.
+- **Collapsible Sections** (expanded/collapsed state persisted automatically in `pipespec_sidebar_groups_v1`):
+  - **Stations**: Shows live canvas placement counts (`×1`, `×2`, etc.), a drag handle to drag directly onto the canvas, a **`+ Place`** quick-add button, and an eye icon to inspect or edit the source Markdown.
+  - **AI Agents & Skills**: Shows a green checkmark badge when YAML frontmatter passes validation (or warning/error indicator if issues exist), an eye icon to open the definition modal, **`+ Station` / `Assigned`** for the target station, and **`Global` / `Global ✓`** for workflow-wide assignment.
+  - **Policies**: View, create, or upload workflow governance policies.
+  - **MCP Servers**: Shows compatibility prefixes (`OC · GH · filesystem`), view/edit icon, and **`+ Workflow` / `Workflow ✓`** toggle.
+  - **Files**: Drag and drop any file from your operating system (up to **10 MB**) directly onto the Files dropzone (or click the upload icon) to upload and attach it.
+
+### Center Pane: The Interactive Pipeline Canvas
+
+The canvas renders your stations and directed edges on a smooth, pannable, zoomable dot-grid workspace:
+
+- **Station Cards**: Each card displays its topological sequence badge (`01`, `02`, `03`, ...), display name, source path (`stations/requirements-intake.md`), a quick-remove `×` button, an expandable **`Inputs & outputs`** drawer showing contract match status (`2 external inputs`, `1 of 1 inputs matched`, etc.), and lists of assigned **AI Agents**, **Skills**, and **Files** with individual remove buttons.
+- **Drag-and-Drop Assignment**: Drag an Agent, Skill, or File from the Library sidebar—or drag a file straight from your desktop—and drop it directly onto any station card to attach it.
+- **Connecting Ports**: Each station has an **Input port** (left circle) and **Output port** (right circle). Drag from an output port to another station's input port—or click an output port and then click the destination input port—to create a transition edge.
+- **Resizing Cards**: Drag the vertical resize handle on the right edge of any station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
+- **Expand / Collapse All I/O**: Use the **`Expand all I/O`** and **`Collapse all I/O`** buttons in the top-right corner of the canvas to inspect every station's artifact inputs and outputs simultaneously.
+- **Artifact Dependency Links Overlay**: Toggle the link icon in the bottom toolbar to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
+
+![PipeSpec Editor in Dark Mode with Expand all I/O and Artifact Dependency Links overlay enabled](./images/editor-dark-mode.png)
+
+### Canvas Bottom Toolbar
+
+The floating toolbar along the bottom of the canvas provides quick graph and history controls:
+
+| Control | Behavior |
+| --- | --- |
+| **Undo / Redo** | Steps backward and forward through up to 60 canvas transactions (drag moves, connections, assignments, edits, layout changes) with descriptive tooltips (`Ctrl+Z` / `Ctrl+Shift+Z`). |
+| **Diagnostics Badge** (`0 issues` or counts) | Opens the live Pipeline Linter popover showing all errors, warnings, and info hints; clicking any item jumps directly to the affected node or edge. |
+| **Zoom `-` / `%` / `+`** | Adjusts zoom level smoothly (also supports mouse-wheel zoom centered at the cursor). |
+| **`Fit`** | Centers and scales the viewport so every station and edge fits comfortably in view (`0` or `F`). |
+| **`Snap`** | Toggles snapping station drags to the **24px grid** (`G`). |
+| **Artifact Links Icon** | Toggles the dashed upstream-to-downstream artifact provenance overlay across the canvas. |
+| **`Auto-layout`** | Recomputes clean topological left-to-right stage positioning automatically using topological rank sorting. |
+| **`Clear`** | Clears the canvas with an inline confirmation (`Clear? Yes / No`) so you never accidentally wipe a workflow without confirming. |
+| **Keyboard Icon (`?`)** | Opens the quick Keyboard Shortcuts cheat sheet popover. |
+
+### Multi-Select, Bulk Operations & Context Menu
+
+- **Multi-Select**: Hold **`Shift` + Click** stations to toggle them in your selection, or **`Shift` + Drag** on empty canvas space to draw a selection marquee box.
+- **Bulk Toolbar**: When 2 or more stations are selected, a floating bulk action bar lets you **Move** them together, **Align** (top, middle, bottom, left), **Distribute** evenly horizontally or vertically, **Duplicate** the selected subgraph, **Batch-Assign** an Agent or Skill to all selected stations at once, or **Delete** them in one transaction.
+- **Right-Click Context Menu**: Right-click any station card to quickly **Duplicate**, **Toggle Optional**, or **Delete**; right-click empty canvas space to **Auto-Layout**, **Fit to View**, or **Create a New Station**.
+
+---
+
+## 3. Stations, Optional Stages & Artifact Contracts
+
+Selecting any station card on the canvas opens the **Station Inspector** in the right-hand pane.
+
+### Station Configuration
+
+- **Edit Source `.md`**: Opens the underlying Station Markdown definition in the Library editor modal (editable if you own it, read-only if authored by another teammate).
+- **Tags**: Displays the station's `#tags` from its Markdown frontmatter.
+- **Station Label**: Customize the display name for *this instance* on the canvas without renaming the shared Library template. This lets you reuse a generic template (like *Verification & QA*) twice in the same pipeline with distinct labels (e.g., *Unit QA* and *Release QA*).
+- **Optional Checkbox**: Marks the station as an **optional stage**.
+  - **How Optional Stations Execute**: During export, PipeSpec instructs the AI runner to evaluate whether the optional station applies to the current task. If the station's preconditions are genuinely not applicable (for example, a *Database Migration* stage on a pure CSS change), the runner records it as `skipped` in `.pipespec/runs/<workflow-id>.json` with a reason and advances to downstream stages.
+  - **Important Safety Guarantee**: An optional station that *does* apply and **fails** is **never** treated as skipped—it must follow `On Fail` / `Retry Loop` transitions or halt.
+- **Station Run Instructions (optional)**: Add per-instance runtime instructions or overrides specific to this workflow. Below the textarea, clickable **`Insert variable:`** chips (such as `{{target_branch}}`, `{{test_cmd}}`) insert workflow variables at the cursor without typos.
+
+### Artifact Contracts (`N in · M out`)
+
+Stations declare expected `inputs` and produced `outputs` in their YAML frontmatter. PipeSpec evaluates these contracts continuously across your graph:
+
+- **Entry Stations** (stations with no incoming standard/pass/fail edges) show **`Required Inputs (pipeline entry)`**—their inputs are treated as external user inputs supplied at workflow start and marked **`Satisfied`**.
+- **Downstream Stations** trace upstream across all non-retry incoming paths (via breadth-first search) checking both upstream stations' declared `outputs` and edge handoff labels:
+  - Green **`Satisfied`** badge when an upstream station or handoff edge produces the matching artifact.
+  - Amber **`Missing upstream`** badge (plus a live Diagnostics warning) when no upstream stage declares that output—helping you catch broken handoffs before an agent ever runs.
+- **Declared Outputs**: Lists every artifact this station is responsible for producing (e.g., `spec.md · Acceptance checklist`).
+
+### Assigned AI Agents, Skills & Files — Read-Only Preview from the Inspector
+
+In the Station Inspector, each assigned **AI Agent**, **Skill**, and **Attached File** renders as a compact summary card showing its title, description, source path, tags, and an eye icon.
+
+- **Click any assigned Agent or Skill card in the Inspector** to open a **read-only rendered Markdown preview modal**. This lets you review the exact prompt instructions, tool permissions, and YAML frontmatter while inspecting your pipeline—without risking accidental edits to shared catalog items.
+- The modal clearly displays **`Preview only · Edit in the Library drawer`** at the top, includes a collapsible **`Frontmatter`** viewer, and renders the full Markdown body cleanly.
+
+![Read-only Markdown preview modal for Systems Architect opened from the Station Inspector](./images/inspector-readonly-preview.png)
+
+> **Want to edit an Agent or Skill?** Open it from the **Library sidebar** (eye/edit icon) or the full-page **Library** view instead. There, items you own open in the full Markdown & Frontmatter editor with live validation.
+
+- **Unavailable Resource Recovery**: If a workflow references an Agent, Skill, or File ID that is no longer present in the catalog, the Inspector displays an unavailable placeholder card with a **`×`** button so you can cleanly detach the stale reference.
+- **Duplicate / Remove Station**: At the bottom of the Station Inspector, click **`Duplicate Station`** to clone the station (including its label, instructions, and assignments) or **`Remove Station from Canvas`** to remove it and its connected edges.
+
+---
+
+## 4. Connections, Branching, Retries & Human Approval Gates
+
+Click any edge label or connector line on the canvas to open the **Edge Inspector** in the right-hand pane.
+
+![Edge Inspector showing Transition Type options, Handoff Condition label, and Human Approval Gate configuration](./images/editor-edge-inspector.png)
+
+### Transition Types
+
+PipeSpec supports four directed edge semantics that compile directly into the branching and loop rules in `WORKFLOW.md`:
+
+| Transition Type | Visual Style | Execution Semantics |
+| --- | --- | --- |
+| **Standard** | Neutral slate connector | Default sequential handoff once the source station completes its declared outputs. |
+| **On Pass** | Emerald green connector | Taken only when the source station's verification/checks succeed (e.g., `tests passing`). |
+| **On Fail** | Rose/red connector | Taken when verification or quality gates fail—useful for routing to a triage, rollback, or remediation station. |
+| **Retry Loop** | Amber dashed loop connector | Cycles back to an earlier station to fix defects or refine artifacts. |
+
+### Bounded Retry Loops (`Max Retries`)
+
+When you set an edge's Transition Type to **Retry Loop**, a **Max Retries** numeric control appears (range **1–10**, default **2**).
+
+- **Why Max Retries Matters**: Unbounded cycles can cause an AI runner to loop infinitely. PipeSpec's Pipeline Linter flags any cycle without a bounded `Retry Loop` edge (`unbounded-cycle` error) or any retry edge missing a positive `maxRetries` value (`missing-retry-limit` warning).
+- During execution, the agent tracks attempts in `.pipespec/runs/<workflow-id>.json` and halts for human intervention if the retry budget is exhausted.
+
+### Handoff Condition / Artifact Label
+
+Enter a concise **Handoff Condition or Artifact Label** (for example, `spec.md approved`, `architecture.md`, or `tests passing`).
+
+- Labels appear directly on the canvas connector pill so teammates can read the workflow at a glance.
+- Edge labels also participate in **Artifact Contract matching**—mentioning an artifact filename in a handoff label helps document and satisfy downstream expectations.
+
+### Human Approval Gates
+
+Check **Require Human Approval Before Proceeding** to insert a mandatory human-in-the-loop checkpoint before the downstream station starts:
+
+- The canvas connector displays an explicit **`Approval gate · ...`** lock badge.
+- Use the optional **Approval Prompt / Review Checklist** field to specify exactly what the reviewer must sign off on (for example: *"Review architecture.md, interface boundaries, and threat model before writing code."*).
+- In the compiled `WORKFLOW.md`, PipeSpec generates a strict pause instruction requiring explicit operator confirmation before proceeding.
+
+---
+
+## 5. Workflow Settings, Variables, Policies & Live `WORKFLOW.md` Preview
+
+Click empty canvas space (or press **`Esc`**) to deselect any station or edge and display **Workflow Settings** in the Inspector.
+
+![Workflow Settings panel showing Target AI Harness, Workflow Name/ID, Policies, and Workflow Variables](./images/editor-workflow-settings.png)
+
+### Core Workflow Configuration
+
+- **Target AI Harness**: Choose between **`OpenCode`** and **`GitHub / Claude`**.
+  - Changing the target harness updates Library filtering and frontmatter validation immediately.
+  - If existing assignments on the canvas are incompatible with the new target harness, PipeSpec notifies you and automatically prunes incompatible items so your workflow remains valid.
+- **Workflow Name & Workflow ID (slug)**: Editing the Workflow Name automatically keeps the kebab-case Workflow ID slug synchronized (used for exported folder paths like `workflows/<slug>/WORKFLOW.md` and run state `.pipespec/runs/<slug>.json`). You can also override the slug manually.
+- **Overview Description**: Summarizes the workflow's goal at the top of the generated `WORKFLOW.md`.
+- **Global Execution Instructions**: Workflow-wide rules injected into the execution protocol (for example, branching rules, testing expectations, or environment constraints). Supports clickable **`Insert variable:`** chips for every declared workflow variable.
+
+### Workflow Policies & Inline Definitions
+
+- **Workflow Policies (`.md`)**: Toggle reusable governance policies on or off for this workflow. Policies flagged **Mandatory** in the Library appear checked and locked (disabled) so required organizational rules are never accidentally dropped.
+- **Inline Definitions in `WORKFLOW.md`**: Check **`Inline agent, skill, and station definitions`** if you want to distribute a **single self-contained `WORKFLOW.md`** file instead of a multi-file ZIP bundle. When enabled, PipeSpec embeds the full text of every referenced station, agent, skill, and policy directly inside `WORKFLOW.md`.
+
+### Workflow Variables (`{{key}}`)
+
+Define reusable parameterized variables under **Workflow Variables**:
+
+- Each variable has a **`key`** (e.g., `target_branch`, `test_cmd`), a **`defaultValue`** (e.g., `main`, `npm test`), and an optional **`description`**.
+- Reference variables anywhere in Global Execution Instructions or Station Run Instructions using double-brace syntax: `{{target_branch}}`.
+- PipeSpec's linter automatically warns if you reference an undefined variable (`{{typo_var}}`) or declare a variable that is never used.
+
+### Workflow-Wide Resources & MCP Servers
+
+Scroll down in Workflow Settings to review:
+- **Workflow-Wide AI Agents, Skills & Attached Files**: Clicking any Agent or Skill opens the same read-only Markdown preview modal; remove buttons let you detach them from the global scope.
+- **Workflow MCP Servers**: Checklist of catalog MCP servers with `OC · GH` harness badges. If a server lacks configuration for the currently selected harness, PipeSpec highlights a compatibility warning right next to the checkbox.
+
+### Live `WORKFLOW.md` Preview Tab
+
+Switch the Inspector tab from **Station Inspector / Workflow Settings** to **`WORKFLOW.md`** to watch your pipeline compile live as you edit:
+
+![Live WORKFLOW.md preview tab showing Source/Preview and Template/Resolved toggles](./images/editor-workflow-markdown.png)
+
+- **Metadata Header**: Shows live line count and byte size of the compiled file.
+- **`Copy` & `.md` Download**: Copy the entire `WORKFLOW.md` to your clipboard or download it directly as a standalone `.md` file.
+- **`Template | Resolved` Toggle**:
+  - **`Template`** keeps `{{variable}}` placeholders intact so you can inspect the parameterized spec.
+  - **`Resolved`** substitutes every `{{variable}}` with its configured default value so you can verify the exact final text an AI runner will read.
+- **`Source | Preview` Toggle**:
+  - **`Source`** displays raw YAML frontmatter and Markdown syntax.
+  - **`Preview`** renders formatted headings, tables, checklists, and code blocks.
+
+---
+
+## 6. Command Palette, Live Diagnostics & Keyboard Shortcuts
+
+### Command Palette (`Ctrl+K` / `⌘K`)
+
+Press **`Ctrl+K`** (macOS: **`⌘K`**) from anywhere in PipeSpec—or click the **`Ctrl+K`** button above the canvas—to open the fuzzy-search Command Palette:
+
+![Command Palette showing quick actions to assign agents/skills and place stations on the canvas](./images/command-palette.png)
+
+From the Command Palette you can:
+- **Assign Agents & Skills** directly to the currently selected station (`Assign to Selected Station`).
+- **Place any Library Station** onto the canvas (`Place Station on Canvas`).
+- **Switch Views** (`Editor`, `Library`, `Workflows`, `Workspaces`, `Settings`).
+- **Run Canvas Actions** (Auto-Layout, Fit to View, Toggle Snap, Toggle Dark Mode, Open Import/Export, Create New Workflow, Start Editor Tour).
+- **Switch Active Workflows** in two keystrokes.
+
+Use **`↑` / `↓`** to navigate, **`Enter`** to execute, and **`Esc`** to close.
+
+### Live Diagnostics Popover (15-Rule Pipeline Linter)
+
+Click the **Diagnostics badge** (`0 issues` or error/warning count) in the bottom-left canvas toolbar to inspect every rule checked continuously by PipeSpec's Pipeline Linter:
+
+- **Errors** (red): Empty workflow, missing station/agent/skill/policy definition references, unbounded cycle without a retry edge, invalid/incompatible frontmatter for the chosen harness.
+- **Warnings** (amber): Disconnected or unreachable stations, missing `maxRetries` on a retry loop, unsatisfied upstream artifact inputs, undefined `{{variable}}` references, missing mandatory workflow policies, MCP server missing config for the active harness, duplicate station labels.
+- **Info** (blue): Unused workflow variables, stations without any assigned agent or skill, optional station notes.
+
+Clicking any issue in the Diagnostics popover automatically pans the canvas and selects the exact station, edge, or Workflow Settings section so you can fix it immediately.
+
+### Complete Keyboard Shortcuts Reference
+
+| Action | Shortcut |
+| --- | --- |
+| Open Command Palette | `Ctrl+K` / `⌘K` |
+| Undo / Redo | `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`) |
+| Multi-select stations | `Shift + Click` or `Shift + Drag` |
+| Duplicate selected station(s) | `Ctrl+D` / `⌘D` |
+| Delete selected station(s) or edge | `Delete` / `Backspace` |
+| Fine nudge selected station (8px) | `Arrow Keys` |
+| Coarse nudge selected station (24px) | `Shift + Arrow Keys` |
+| Collapse / expand left Library sidebar | `[` |
+| Collapse / expand right Inspector panel | `]` |
+| Toggle Snap to 24px Grid | `G` |
+| Zoom In / Zoom Out | `=` (or `+`) / `-` |
+| Fit pipeline to view | `0` or `F` |
+| Zoom toward cursor | `Mouse Wheel` |
+| Pan canvas | `Click + Drag` empty canvas (or `Space + Drag`) |
+| Context Menu | `Right Click` |
+| Deselect / cancel connection / close modal | `Esc` |
+| Show Shortcuts Reference popover | `?` |
+
+---
+
+## 7. Managing the Shared Library
+
+Click **Library** in the top navigation bar to open the full-page **Markdown Library** manager.
+
+![Full-page Markdown Library view with category tabs, Harness filter, tags, and Frontmatter Spec status column](./images/library-manager.png)
+
+### Filtering, Searching & Inspecting Spec Compliance
+
+- **Category Tabs**: Switch between **`All Markdown`**, **`Stations`**, **`Agents`**, **`Skills`**, **`Policies`**, **`MCP (N)`**, and **`Files (N)`**.
+- **Harness Filter Dropdown**: Filter the table by `All Harnesses`, `OpenCode`, or `GitHub Copilot / Claude Code`.
+- **Search & Tag Chips**: Search across names, descriptions, file paths, and tags, or click any quick-filter `#tag` chip along the top bar.
+- **Frontmatter Spec Column**: Every Agent and Skill row displays live dual-standard validation badges (for example, green `✓ OpenCode` or amber `⚠ GH/Claude (3w)`), telling you immediately which harnesses accept the file cleanly and whether any warnings or errors need attention.
+
+### Authoring & Uploading Each Resource Type
+
+> **Permissions Reminder:** Anyone can view and preview every shared library item. Creating, uploading, editing, or deleting items requires signing in with Google; only the item's owner can edit or delete their uploaded items.
+
+1. **Stations (`.md`)**:
+   - Click **`+ New`** to author a station with Markdown instructions, tags, and YAML frontmatter `inputs` / `outputs` artifact contracts.
+   - Click **`Upload .md`** to batch-upload existing station Markdown files. If any uploaded file is missing required station frontmatter (`name`, `inputs`, `outputs`), PipeSpec automatically opens the **Station Upload Review Modal** so you can standardize metadata cleanly before saving to the shared catalog.
+2. **AI Agents (`.md`)**:
+   - Edit agent prompts and YAML frontmatter with real-time validation against both **OpenCode** (`mode`, `description`, `model`, `tools`, `permission`) and **GitHub Copilot / Claude Code** (`name`, `description`, `tools`, `model`) specifications.
+   - Use **Source / Split / Preview** view inside the Definition Modal to verify formatting as you write.
+3. **Skills (`SKILL.md`)**:
+   - Author procedural skills with validated kebab-case `name` and concise `description` frontmatter.
+   - You can also import community or internal skills directly from external HTTPS catalogs via **Settings → Skills catalog** (see [Chapter 10](#10-settings-security-skills-catalog--api-sync)).
+4. **Workflow Policies (`.md`)**:
+   - Define cross-cutting engineering standards (e.g., *Security Review*, *Zero-PII Logging*, *Air-Gapped Execution*).
+   - Toggle the **Mandatory** flag when creating or editing a policy to enforce automatic attachment on every workflow.
+5. **MCP Servers (`MCP` tab)**:
+   - Configure servers using a **dual-tab JSON editor**:
+     - **OpenCode (`opencode.json`) tab**: Supports `local` (`command` array + `environment`) and `remote` (`url` + `headers`) entries.
+     - **GitHub / VS Code / Claude (`.vscode/mcp.json` / `.mcp.json`) tab**: Supports `stdio` (`command`, `args`, `env`) and `http` / `sse` (`url`, `headers`) entries.
+   - Built-in starter templates and live schema validation prevent malformed JSON configs from ever entering your exports.
+6. **Binary Files (`Files` tab)**:
+   - Upload any file up to **10 MB** (PDFs, architecture PNGs/SVGs, JSON schemas, sample fixtures, spreadsheets).
+   - Files are stored in PostgreSQL and automatically downloaded and packaged into `files/` whenever you export a workflow or Workspace `.zip` bundle.
+
+---
+
+## 8. Organizing Workflows & Workspaces
+
+### Workflows View
+
+Click **Workflows** in the top navigation bar to manage all pipelines across your local browser draft and the shared catalog:
+
+![Workflows view with search, scope/status/harness filters, metadata summary, and Open Editor action](./images/workflows-view.png)
+
+- **Create & Import**: Click **`+ New Workflow`** to start from a blank canvas or preset template, or **`Import...`** to load an existing bundle or JSON file.
+- **Search & Multi-Facet Filters**: Filter workflows by text query, **Scope** (`All Workflows`, `Shared / Published`, `Local Draft`, `My Workflows`), **Status**, **Target Harness** (`All Harnesses`, `OpenCode`, `GitHub / Claude`), and **Sort Order** (`Recently Updated`, `Name A–Z`, `Most Stations`).
+- **Workflow Cards**: Each row shows its name, description, `Local` / `Published` status badge, target harness, station/edge/MCP counts, and quick actions: **`Open Editor`**, **Duplicate**, **Add to Workspace**, **Publish / Sign in to Save**, and **Delete** (for workflows you own).
+- **Bulk Selection**: Check multiple workflows to batch-add them to a Workspace or perform bulk actions.
+
+### Workspaces View
+
+Click **Workspaces** in the top navigation bar to bundle multiple workflows and shared resources into a single cohesive repository package:
+
+![Workspaces view for grouping workflows with Workspace-wide Agents, MCP Servers, Files, and Skills](./images/workspaces-view.png)
+
+#### When to Use a Workspace
+
+Use a **Workspace** whenever a team or repository needs:
+- **Multiple pipelines** in one repo (e.g., *Feature Delivery*, *Bug Triage*, and *Release Cut* together).
+- **Workspace-wide Agents, Skills, MCP Servers, or Files** that should always be exported into `.opencode/` / `.claude/` / `.github/` even if not tied to a single station.
+- A **resource-only starter pack** (Workspaces can contain **zero workflows** and still bundle Agents, Skills, MCP Servers, and Files cleanly).
+- A **single stable sync target** for an external synchronizer daemon polling `/api/v1/collections/<slug>/bundle?format=zip`.
+
+#### Creating a Workspace (3-Step Wizard)
+
+Click **`+ New Workspace`** (signed in) to walk through the 3-step creation wizard:
+1. **Details**: Enter the Workspace **Name** (automatically generates a shareable URL slug), **Description**, and **Preferred Export Harness** (`Auto`, `OpenCode`, `Claude Code`, `GitHub Copilot`, or `Generic`).
+2. **Resources**: Select zero or more member **Workflows** plus optional Workspace-wide **Agents**, **MCP Servers**, **Files**, and **Skills**.
+3. **Review**: Verify resource counts and harness compatibility, then save to PostgreSQL.
+
+#### Editing a Workspace (6-Tab Full-Page Detail Editor)
+
+Click any Workspace to open its full-page **Workspace Detail Editor**, organized into six focused tabs:
+
+| Tab | What You Manage |
+| --- | --- |
+| **Workflows** | Add or remove member workflows, filter by name/harness, or click straight into the visual Editor for any member workflow. |
+| **Agents** | Attach Workspace-wide AI Agents (clearly badged separately from agents inherited via individual member workflows). |
+| **MCP servers** | Attach Workspace-wide MCP server definitions merged into the exported `opencode.json` / `.mcp.json` / `.vscode/mcp.json`. |
+| **Files** | Attach Workspace-wide reference files or upload new binary files inline (up to 10 MB each). |
+| **Skills** | Attach Workspace-wide Skills (`SKILL.md`). |
+| **Settings** | Update Workspace Name, Description, Preferred Export Harness, copy the shareable `?collection=<slug>` link, export the unified Workspace `.zip`, or delete the Workspace. |
+
+> **Unsaved-Changes Protection:** If you edit a Workspace and attempt to switch tabs or leave the page before saving, PipeSpec prompts for confirmation so changes are never silently discarded.
+
+#### Shareable Workspace URLs
+
+Every Workspace is directly addressable via `?collection=<slug>`—for example:
+
+```text
+https://your-pipespec-host/?collection=platform-engineering
+```
+
+Sending that link to a teammate opens PipeSpec directly on that Workspace's detail view, ready to browse or export.
+
+---
+
+## 9. Exporting & Importing Agent-Ready Bundles
+
+### Exporting a Single Workflow (`Export Bundle`)
+
+Click **`Export Bundle`** in the top-right corner of the top bar from any view to open the **Export Agent-Ready Pipeline Bundle** modal:
+
+![Export Bundle modal showing Target Harness presets, frontmatter validation status, Archive Contents file tree, and live preview](./images/export-bundle-modal.png)
+
+1. **Choose a Target Harness**:
+   - **PipeSpec** (`Generic`): Standard root-level layout (`WORKFLOW.md`, `agents/`, `skills/`, `stations/`, `policies/`, `files/`, `pipeline.json`).
+   - **OpenCode**: Native `.opencode/` structure (`.opencode/agents/<slug>.md`, `.opencode/skills/<slug>/SKILL.md`, `opencode.json` with MCP servers + air-gapped permissions, `WORKFLOW.md`).
+   - **Claude Code**: Native `.claude/` structure (`.claude/agents/<slug>.md`, `.claude/skills/<slug>/SKILL.md`, `.mcp.json`, `WORKFLOW.md`).
+   - **GitHub Copilot**: Native `.github/` structure (`.github/agents/<slug>.agent.md`, `.github/skills/<slug>/SKILL.md`, `.vscode/mcp.json`, `WORKFLOW.md`).
+2. **Check the Validation Banner**: Directly under the harness buttons, PipeSpec displays real-time frontmatter compliance (e.g., `✓ 7/7 agents & skills valid for OpenCode`) so you know before downloading whether every exported file satisfies the target harness's schema.
+3. **Configure Export Options**:
+   - **`Include unused library files`**: Bundles compatible catalog items even if they are not currently placed on the canvas.
+   - **`Include pipeline.json`**: Embeds the full PipeSpec graph JSON inside the ZIP so anyone can re-import the exact visual layout later.
+   - **`Inline definitions in WORKFLOW.md`**: Embeds agent, skill, station, and policy Markdown inline inside `WORKFLOW.md` for single-file portability.
+   - **`Export MCP for both OpenCode & Copilot`**: Emits both `opencode.json` and `.vscode/mcp.json` / `.mcp.json` side-by-side for mixed-tool teams.
+4. **Inspect Archive Contents**: Click any file in the left **Archive Contents** tree (complete with byte sizes) to preview its exact generated contents in the right pane before downloading.
+5. **Download**:
+   - Click **`WORKFLOW.md`** to download just the compiled workflow specification.
+   - Click **`Download <Harness> (.zip)`** to download the complete repository-ready archive, including all attached binary files under `files/`.
+
+### Running an Exported Bundle in Your Repository
+
+1. Unzip the downloaded bundle into the root of your Git repository (or let an external synchronizer extract `/api/v1/collections/<slug>/bundle?format=zip` automatically).
+2. Review the generated files (`WORKFLOW.md`, `.opencode/` or `.claude/` or `.github/`, and MCP config) and commit them if desired.
+3. Point your AI harness at `WORKFLOW.md`—for example, tell OpenCode, Claude Code, or GitHub Copilot:
+   > *"Execute `WORKFLOW.md` from station 01, respecting all artifact contracts, approval gates, and `.pipespec/runs/` checkpoint rules."*
+4. As the agent executes each stage, it writes structured run checkpoints to `.pipespec/runs/<workflow-id>.json`, enabling clean resumption after human approval gates or interruptions.
+
+### Exporting a Workspace (Multi-Workflow Bundle)
+
+From a Workspace's header or Settings tab, click **Export Workspace** to download a unified multi-workflow `.zip`:
+- Root `WORKFLOW.md` acts as a master index linking every member workflow.
+- Individual workflows live under `workflows/<workflow-slug>/WORKFLOW.md`.
+- All Agents, Skills, Stations, Policies, Binary Files, and MCP Servers across member workflows and Workspace-wide attachments are **automatically deduplicated** and merged into a single clean harness layout alongside `pipelines.json`.
+
+### Importing Existing Pipelines, Folders & Configs
+
+Click **`Import`** in the top navigation bar to open the **Import Pipeline, Bundle, or Harness Folder** modal:
+
+![Import modal with Files / .zip / Folder and Paste Markdown / JSON tabs](./images/import-modal.png)
+
+PipeSpec supports two input modes:
+- **`Files / .zip / Folder` tab**: Drag and drop files onto the dropzone, click **`Choose .zip / .json / .md`**, or click **`Select Folder`** to ingest an entire local `.opencode/`, `.claude/`, or `.github/` directory straight from disk.
+- **`Paste Markdown / JSON` tab**: Paste raw `WORKFLOW.md`, `pipeline.json`, `opencode.json`, `.mcp.json`, or an individual agent/skill Markdown file directly.
+
+PipeSpec automatically detects **7 source formats**:
+1. PipeSpec Workspace Backup `.json`
+2. PipeSpec Single Workflow `pipeline.json`
+3. PipeSpec Compiled `.zip` Bundle
+4. Native Harness Repo Folder or `.zip` (`.opencode/`, `.claude/`, `.github/`)
+5. Standalone `WORKFLOW.md`
+6. Standalone Agent / Skill / Station / Policy `.md` files
+7. MCP Config JSON (`opencode.json`, `.vscode/mcp.json`, `.mcp.json`)
+
+Before committing, PipeSpec shows a full preview of detected definitions, target harness, and warnings, and lets you choose how to commit:
+- **New Workflow** (loads the imported pipeline onto the canvas as a new workflow)
+- **Merge into Library** (adds detected Agents, Skills, Stations, Policies, and MCP Servers into your Library without replacing your active canvas)
+- **Restore Workspace Backup** (rehydrates a full saved backup snapshot)
+
+---
+
+## 10. Settings: Security, Skills Catalog & API Sync
+
+Click **Settings** in the top navigation bar to configure organization-wide guardrails, remote skill discovery, and external synchronization.
+
+### 10.1 Security — Advisory Air-Gapped Network Policy
+
+Open **Settings → Security** to manage PipeSpec's browser-local **Air-gapped network policy**:
+
+![Settings Security view showing Air-gapped network policy checkbox, OpenCode permissions preview, and Add allowed destination form](./images/settings-security.png)
+
+- **Deny-by-Default Posture**: Enabled by default with **0 allowed destinations**, meaning exported `WORKFLOW.md` instructions explicitly prohibit all outbound network calls, web search, and browser tools unless listed.
+- **Adding Allowed Destinations (up to 50)**:
+  - **Host**: Exact lowercase hostname or IPv4 address (no wildcards—e.g., `api.internal.example` or `10.0.1.50`).
+  - **Port (optional)**: Exact port `1–65535`. Leave blank to permit any port on that host.
+  - **Protocol**: Choose **`HTTPS`**, **`HTTP`**, **`TCP`**, or **`UDP`**.
+  - **Exact path** *(HTTP/HTTPS only)*: Exact path starting with `/` (e.g., `/v1/packages`), max 512 characters, with no query parameters, wildcards, or `..` traversal.
+  - **Allowed operations**:
+    - For `HTTP` / `HTTPS`: Select any combination of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`.
+    - For `TCP`: `CONNECT`.
+    - For `UDP`: `SEND`.
+- **Inspecting Synthesized OpenCode Permissions**: Expand **`OpenCode permissions`** to preview the exact `permission` block synthesized into `opencode.json` (`webfetch`, `websearch`, `browser`, and `execute` denied by default; exact `webfetch` URLs allowed for HTTP/HTTPS destinations that include `GET`).
+- **Important Security Boundary**: This policy is **advisory** (embedded in `WORKFLOW.md` and `opencode.json`) and stored locally in your browser (`pipespec_shared_network_policy_v1`). Always enforce hard egress rules in your container, firewall, or CI runner as well.
+
+### 10.2 Skills Catalog — Importing Remote `SKILL.md` Collections
+
+Open **Settings → Skills catalog** to connect PipeSpec to external HTTP skill registries:
+
+![Settings Skills catalog view for registering external HTTP skill catalog URLs](./images/settings-skills-catalog.png)
+
+1. Paste an HTTPS catalog base URL (or `http://localhost:3000/api/demo-skill-catalog/` in local development to try the built-in demo catalog) and click **`Add catalog`**.
+2. PipeSpec fetches the catalog index via its server-side SSRF-protected proxy and displays all discovered skills with their names, descriptions, and tags.
+3. Select the skills you want and import them into your shared Library in one click.
+   - If a skill with the same ID already exists and belongs to another user, PipeSpec safely skips it and reports the skipped entries so nobody's work is overwritten.
+
+### 10.3 API & Sync — Personal API Keys & External Synchronizers
+
+Open **Settings → API & Sync** to integrate PipeSpec with CI/CD pipelines, GitOps bots, or a local synchronizer daemon:
+
+![Settings API & Sync view showing live Base URL, Sync revision/ETag, interactive curl snippet tabs, and endpoint reference](./images/settings-api-sync.png)
+
+#### Live Sync Status & Copyable `curl` Templates
+
+Right at the top of the **Synchronizer quick-start** card, PipeSpec shows:
+- **Base URL** (e.g., `http://localhost:3000/api/v1`)
+- **Current sync revision & ETag** (e.g., `rev 42 · ETag "rev-42"`)
+- **Stored catalog items** counts
+- **Four interactive copy-ready `curl` tabs**:
+  1. **`Poll manifest (ETag)`** — Lightweight `GET /api/v1/sync/manifest` using `If-None-Match` so idle polling returns `304 Not Modified` with zero wasted bandwidth.
+  2. **`Incremental changes`** — `GET /api/v1/sync/changes?since=<revision>` returning only items created, updated, or deleted since your last sync checkpoint.
+  3. **`Pull compiled bundle`** — `GET /api/v1/collections/<slug>/bundle?format=zip` (or `/api/v1/workflows/<id>/bundle?format=zip`) to download a ready-to-extract harness archive.
+  4. **`Push agent / skill`** — Authenticated `PUT` examples for automated CI publishers pushing updated Markdown definitions into PipeSpec.
+
+#### Creating & Managing Personal API Keys (Signed In)
+
+1. Sign in with your Google account and open **Settings → API & Sync**.
+2. In the **Personal API keys** card, enter a descriptive **Key Name** (e.g., `repo-sync-daemon`), choose scopes:
+   - **`read:catalog`**: Read-only access to manifests, changes, workflows, collections, files, and compiled bundles (recommended for pull synchronizers).
+   - **`write:catalog`**: Adds permission to create/update/delete your own catalog items via REST (for CI/CD publishers).
+3. Optionally set an **Expiration (days)** and click **Create API Key**.
+4. **Copy the `ps_live_...` secret immediately**—PipeSpec displays the plaintext token **once** and stores only its SHA-256 hash in PostgreSQL.
+5. Track each key's prefix, scopes, expiration date, and **Last Used** timestamp, and click **Revoke** anytime to disable a key immediately.
+
+For the full OpenAPI-style endpoint reference and a complete Node.js/shell synchronizer loop, see [REST API, Authentication & Synchronizer Protocol](./api-reference.md).
+
+---
+
+## 11. End-to-End Walkthrough & Troubleshooting FAQ
+
+### 5-Minute Walkthrough: From Blank Canvas to Exported Repository
+
+1. **Start a New Workflow**: Click **`New`** above the canvas, pick **`OpenCode`** as the target harness, give it a name (e.g., *API Endpoint Delivery*), and choose **Blank Canvas**.
+2. **Place & Connect Stations**: In the left Library sidebar under **Stations**, click **`+ Place`** on *Requirements Intake*, *Implementation*, and *Verification & QA*. Drag from each station's right output port to the next station's left input port.
+3. **Add a Retry Loop & Approval Gate**:
+   - Drag an edge from *Verification & QA*'s output port back to *Implementation*'s input port. Click the new edge, set Transition Type to **`Retry Loop`**, set **Max Retries** to `2`, and label it `tests failing`.
+   - Click the edge between *Requirements Intake* and *Implementation*, check **Require Human Approval Before Proceeding**, and write a quick review prompt.
+4. **Assign Agents & Skills**: Click *Implementation* on the canvas (confirm `Target: Implementation` appears in the Library sidebar), then click **`+ Station`** next to *OpenCode Engineer* and *Unit Test Verification*. Assign *Git & Diff Hygiene* as **`Global`**.
+5. **Check Diagnostics & Variables**: Click empty canvas space to open **Workflow Settings**, add a variable `test_cmd` with default `npm test`, and confirm the bottom-left Diagnostics badge reads **`0 issues`**.
+6. **Preview & Export**: Switch the right Inspector to **`WORKFLOW.md`** and toggle **`Resolved`** to inspect the compiled specification. Click **`Export Bundle`**, verify `Archive Contents`, and click **`Download OpenCode (.zip)`**. Unzip into your repo root and run it with OpenCode!
+
+### Troubleshooting & Frequently Asked Questions
+
+**Why are some Agents or Skills missing from the left Library sidebar?**
+The Editor's Library sidebar automatically filters items to match your active workflow's **Target AI Harness** (`OpenCode` vs. `GitHub / Claude`), indicated by the badge at the top of the sidebar (e.g., `OpenCode · 5 hidden`). To see every item regardless of harness, open the full-page **Library** view and set the Harness dropdown to `All Harnesses`.
+
+**Why can't I edit an Agent or Skill when I click it in the Station Inspector?**
+Clicking an attached Agent or Skill inside the **Inspector** intentionally opens a **read-only Markdown preview** so you can verify prompts safely while working on the canvas without accidentally modifying shared definitions. To edit a definition you own, click its view/edit icon in the **Library sidebar** or open it from the full-page **Library** view.
+
+**Why does Diagnostics show an `unbounded-cycle` error on my feedback loop?**
+Every cycle in a PipeSpec graph must include at least one edge whose Transition Type is set to **`Retry Loop`** with a positive **`Max Retries`** value (1–10). Select the backward edge in the canvas, switch its type to **Retry Loop**, and set a retry limit.
+
+**Why does a station show `Missing upstream` under Artifact Contracts?**
+One of the station's declared `inputs` (from its Markdown frontmatter) does not match any `outputs` declared by upstream stations (or edge handoff labels) along incoming non-retry paths. Either connect an upstream station that produces that artifact, add a matching handoff label, or edit the station's source `.md` frontmatter if the input is no longer required.
+
+**Why can't I publish a workflow or upload a file?**
+Anonymous visitors can design, import, and export locally, while writing to the shared PostgreSQL catalog requires signing in with a verified Google account (top-right **`Sign in`** button). Also verify uploaded files are **10 MB or smaller**.
+
+**How do I share a curated multi-workflow setup with teammates?**
+Create a **Workspace** containing your workflows and Workspace-wide Agents, Skills, MCP Servers, and Files, then share its `?collection=<slug>` URL—or mint a `read:catalog` API key under **Settings → API & Sync** so teammates' local synchronizer scripts can pull `/api/v1/collections/<slug>/bundle?format=zip` automatically.
+
+---
+
+## Navigation
+
+- Previous: [Capabilities, Compilation & Validation Engine](./capabilities.md)
+- Next: [Security Model, Operations & Development Guide](./security-and-operations.md)
+- [Documentation Home](./README.md) · [Documentation Plan](./PLAN.md)

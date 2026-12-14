@@ -1,9 +1,9 @@
-import type { ExportHarnessPreset, MarkdownDefinition } from '../types/pipeline';
-import { getExportFolder, normalizeFilename, parseFrontmatter, slugify } from './markdownParser';
+import type { ExportHarnessPreset, MarkdownDefinition } from '../types/pipeline.ts';
+import { getExportFolder, normalizeFilename, parseFrontmatter, slugify } from './markdownParser.ts';
 import {
   validateDefinitionFrontmatter,
   type FrontmatterStandard,
-} from './frontmatterValidator';
+} from './frontmatterValidator.ts';
 
 export interface HarnessPresetMeta {
   id: ExportHarnessPreset;

@@ -1,5 +1,5 @@
-import type { MarkdownDefinition } from '../../types/pipeline';
-import { parseMarkdownDefinition } from '../../utils/markdownParser';
+import type { MarkdownDefinition } from '../../types/pipeline.ts';
+import { parseMarkdownDefinition } from '../../utils/markdownParser.ts';
 
 const MAX_INDEX_BYTES = 500_000;
 const MAX_SKILL_BYTES = 100_000;

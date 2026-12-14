@@ -2,8 +2,8 @@ import type {
   ExportHarnessPreset,
   McpServerConfig,
   WorkflowHarness,
-} from '../../types/pipeline';
-import { evaluateMcpServer, type McpConfigTarget } from './mcpValidation';
+} from '../../types/pipeline.ts';
+import { evaluateMcpServer, type McpConfigTarget } from './mcpValidation.ts';
 
 export interface McpHarnessCompatibility {
   supported: boolean;

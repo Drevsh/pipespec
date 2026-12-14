@@ -1,4 +1,4 @@
-import type { DefinitionKind, MarkdownDefinition } from '../types/pipeline';
+import type { DefinitionKind, MarkdownDefinition } from '../types/pipeline.ts';
 
 export function slugify(value: string): string {
   const cleaned = value

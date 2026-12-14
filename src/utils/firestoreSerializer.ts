@@ -10,20 +10,20 @@ import type {
   WorkflowCollection,
   WorkflowHarness,
   WorkflowVariable,
-} from '../types/pipeline';
-import { getWorkflowPolicyIds } from './workflowPolicies';
-import { getStationWidth } from '../features/canvas/canvasGeometry';
+} from '../types/pipeline.ts';
+import { getWorkflowPolicyIds } from './workflowPolicies.ts';
+import { getStationWidth } from '../features/canvas/canvasGeometry.ts';
 import {
   buildBinaryStoragePath,
   isSafeDownloadUrl,
   MAX_BINARY_FILE_BYTES,
   sanitizeBinaryFilename,
-} from './binaryFiles';
-import { slugify } from './markdownParser';
-import { normalizeMcpServer } from './mcpConfig';
-import { normalizeDefinitionsList } from './workspaceMigrations';
-import { NetworkPolicyError, parseNetworkPolicy } from './networkPolicy';
-import type { SavedWorkflowRecord } from './workspaceStore';
+} from './binaryFiles.ts';
+import { slugify } from './markdownParser.ts';
+import { normalizeMcpServer } from './mcpConfig.ts';
+import { normalizeDefinitionsList } from './workspaceMigrations.ts';
+import { NetworkPolicyError, parseNetworkPolicy } from './networkPolicy.ts';
+import type { SavedWorkflowRecord } from './workspaceStore.ts';
 
 // Blueprint-synchronized volumetric limits & patterns (mirrors firebase-blueprint.json & firestore.rules)
 export const FIRESTORE_LIMITS = {

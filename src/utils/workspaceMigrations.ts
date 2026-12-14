@@ -1,4 +1,4 @@
-import { STARTER_DEFINITIONS } from '../data/starterLibrary';
+import { STARTER_DEFINITIONS } from '../data/starterLibrary.ts';
 import type {
   BinaryFileAsset,
   CanvasStation,
@@ -8,13 +8,13 @@ import type {
   PipelineState,
   WorkflowConfig,
   WorkflowHarness,
-} from '../types/pipeline';
-import { validateDefinitionFrontmatter } from './frontmatterValidator';
-import { extractTagsFromMeta, normalizeTags, parseFrontmatter } from './markdownParser';
-import { mergeMcpServers, normalizeMcpServer, STARTER_MCP_SERVERS } from './mcpConfig';
-import { parseNetworkPolicy } from './networkPolicy';
-import { getWorkflowPolicyIds } from './workflowPolicies';
-import type { SavedWorkflowRecord, WorkspaceCollection } from './workspaceStore';
+} from '../types/pipeline.ts';
+import { validateDefinitionFrontmatter } from './frontmatterValidator.ts';
+import { extractTagsFromMeta, normalizeTags, parseFrontmatter } from './markdownParser.ts';
+import { mergeMcpServers, normalizeMcpServer, STARTER_MCP_SERVERS } from './mcpConfig.ts';
+import { parseNetworkPolicy } from './networkPolicy.ts';
+import { getWorkflowPolicyIds } from './workflowPolicies.ts';
+import type { SavedWorkflowRecord, WorkspaceCollection } from './workspaceStore.ts';
 
 export const CURRENT_WORKSPACE_SCHEMA_VERSION = 2 as const;
 

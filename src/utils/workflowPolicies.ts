@@ -1,5 +1,5 @@
-import type { MarkdownDefinition, PipelineState, WorkflowConfig } from '../types/pipeline';
-import { parseFrontmatter } from './markdownParser';
+import type { MarkdownDefinition, PipelineState, WorkflowConfig } from '../types/pipeline.ts';
+import { parseFrontmatter } from './markdownParser.ts';
 
 export function getWorkflowPolicyIds(
   workflow: WorkflowConfig,

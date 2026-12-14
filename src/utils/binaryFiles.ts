@@ -1,4 +1,4 @@
-import type { BinaryFileAsset, PipelineState } from '../types/pipeline';
+import type { BinaryFileAsset, PipelineState } from '../types/pipeline.ts';
 
 export const MAX_BINARY_FILE_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_BINARY_FILE_LABEL = '10 MB';

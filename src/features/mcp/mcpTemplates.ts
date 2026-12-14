@@ -1,5 +1,5 @@
-import type { McpServerConfig } from '../../types/pipeline';
-import { prettyJson, sanitizeMcpServerKey } from './mcpHelpers';
+import type { McpServerConfig } from '../../types/pipeline.ts';
+import { prettyJson, sanitizeMcpServerKey } from './mcpHelpers.ts';
 
 export { sanitizeMcpServerKey };
 

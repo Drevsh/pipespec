@@ -1,4 +1,4 @@
-import type { CanvasStation } from '../../types/pipeline';
+import type { CanvasStation } from '../../types/pipeline.ts';
 
 export const STATION_CARD_WIDTH = 236;
 export const MAX_STATION_CARD_WIDTH = 720;

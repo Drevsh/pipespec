@@ -1,4 +1,4 @@
-import type { McpServerConfig } from '../../types/pipeline';
+import type { McpServerConfig } from '../../types/pipeline.ts';
 import {
   collectAllStrings,
   deepMapStrings,
@@ -10,7 +10,7 @@ import {
   sanitizeMcpServerKey,
   translateValueForCopilot,
   translateValueForOpenCode,
-} from './mcpHelpers';
+} from './mcpHelpers.ts';
 
 export type McpConfigTarget = 'opencode' | 'github';
 

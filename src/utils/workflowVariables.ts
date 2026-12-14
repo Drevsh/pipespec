@@ -1,4 +1,4 @@
-import type { PipelineState, WorkflowVariable } from '../types/pipeline';
+import type { PipelineState, WorkflowVariable } from '../types/pipeline.ts';
 
 const VARIABLE_TOKEN_REGEX = /\{\{\s*([a-zA-Z0-9_-]+)\s*\}\}/g;
 

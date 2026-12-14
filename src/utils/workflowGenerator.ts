@@ -7,28 +7,28 @@ import type {
   McpServerConfig,
   PipelineEdge,
   PipelineState,
-} from '../types/pipeline';
-import { getStationWidth } from '../features/canvas/canvasGeometry';
+} from '../types/pipeline.ts';
+import { getStationWidth } from '../features/canvas/canvasGeometry.ts';
 import {
   collectReferencedBinaryFiles,
   formatBinaryFileSize,
   resolveBinaryExportPaths,
-} from './binaryFiles';
+} from './binaryFiles.ts';
 import {
   deduplicateExportPath,
   getHarnessPresetMeta,
   resolveDefinitionExportPath,
-} from './harnessPresets';
-import { slugify } from './markdownParser';
+} from './harnessPresets.ts';
+import { slugify } from './markdownParser.ts';
 import {
   buildMcpExportFiles,
   evaluateMcpServer,
   getMcpConfigPathsForHarness,
   summarizeMcpServerTarget,
-} from './mcpConfig';
-import { substituteVariables } from './workflowVariables';
-import { networkPolicyMarkdown, parseNetworkPolicy } from './networkPolicy';
-import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds, workflowPolicyExportContent } from './workflowPolicies';
+} from './mcpConfig.ts';
+import { substituteVariables } from './workflowVariables.ts';
+import { networkPolicyMarkdown, parseNetworkPolicy } from './networkPolicy.ts';
+import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds, workflowPolicyExportContent } from './workflowPolicies.ts';
 
 export interface TopologyResult {
   stages: CanvasStation[][];

@@ -1,0 +1,426 @@
+# Data Types, Persistence & Database Schema
+
+PipeSpec uses a unified TypeScript domain model (`src/types/pipeline.ts`) shared across the browser editor, compilation engine, and Express API, backed by **9 PostgreSQL tables** (`src/db/schema.ts`) and lightweight browser-local `localStorage` persistence for unsaved drafts and UI preferences.
+
+---
+
+## Core TypeScript Domain Types (`src/types/pipeline.ts`)
+
+### Resource & Harness Enums
+
+| Type | Allowed Values | Purpose |
+| --- | --- | --- |
+| `DefinitionKind` | `'station' \| 'agent' \| 'skill' \| 'workflow'` | Categorizes Markdown library files. `'workflow'` represents reusable **Workflow Policies** (governance rules, coding standards, security constraints). |
+| `WorkflowHarness` | `'opencode' \| 'github-claude'` | Authoring compatibility target for a workflow. Filters compatible agents, skills, and MCP server configs in the editor. |
+| `ExportHarnessPreset` | `'generic' \| 'opencode' \| 'claude-code' \| 'github-copilot'` | Output repository layout target when compiling a `WORKFLOW.md` or ZIP bundle. |
+| `CollectionHarnessPreference` | `'auto' \| ExportHarnessPreset` | Preferred harness for exporting a Workspace (`'auto'` infers from member workflows). |
+| `EdgeConditionType` | `'default' \| 'on-pass' \| 'on-fail' \| 'retry'` | Controls conditional routing along a directed pipeline edge. |
+| `NetworkProtocol` | `'http' \| 'https' \| 'tcp'` | Protocol allowed in an advisory air-gapped network destination rule. |
+
+---
+
+### `MarkdownDefinition`
+
+Represents a reusable Station, AI Agent, Skill, or Workflow Policy stored in the shared catalog.
+
+```ts
+export interface MarkdownDefinition {
+  id: string;
+  kind: DefinitionKind;          // 'station' | 'agent' | 'skill' | 'workflow'
+  name: string;                  // Human-readable title
+  filename: string;              // e.g. 'plan-station.md', 'reviewer.md', 'SKILL.md'
+  description: string;
+  content: string;               // Full Markdown (including YAML frontmatter)
+  tags: string[];
+  inputs?: string[];             // Station-only artifact contracts (e.g. ['docs/spec.md'])
+  outputs?: string[];            // Station-only artifact contracts (e.g. ['src/**'])
+  mandatory?: boolean;           // Policy-only ('workflow' kind): auto-attached to all workflows
+}
+```
+
+### `BinaryFileAsset`
+
+Metadata record for a binary or non-Markdown reference file stored in PostgreSQL (`bytea`, max 10 MB).
+
+```ts
+export interface BinaryFileAsset {
+  id: string;
+  name: string;                  // Display label
+  filename: string;              // Sanitized filename (used under files/<filename> in exports)
+  description: string;
+  mimeType: string;              // e.g. 'application/pdf', 'image/png'
+  sizeBytes: number;             // <= 10 * 1024 * 1024 (10 MB)
+  storagePath: string;           // Reference path (e.g. 'binary-files/<id>/<filename>')
+  downloadUrl: string;           // Relative API endpoint ('/api/binary-files/<id>/content')
+  tags: string[];
+  uploadedAt: string;            // ISO-8601 timestamp
+}
+```
+
+### `McpServerConfig`
+
+Dual-format Model Context Protocol (MCP) server definition supporting both OpenCode (`opencode.json`) and GitHub Copilot / VS Code / Claude Code (`.vscode/mcp.json`, `.mcp.json`).
+
+```ts
+export interface McpServerConfig {
+  id: string;
+  key: string;                   // JSON object key (pattern: /^[a-zA-Z0-9_.-]+$/)
+  name: string;
+  description: string;
+  opencodeJson: string;          // JSON snippet for OpenCode ("mcp" block)
+  githubJson: string;            // JSON snippet for GitHub Copilot / VS Code / Claude Code
+  tags: string[];
+}
+```
+
+### `CanvasStation` & `PipelineEdge`
+
+Graph nodes and directed edges rendered on the visual pipeline canvas.
+
+```ts
+export interface CanvasStation {
+  id: string;
+  definitionId: string;          // References MarkdownDefinition (kind: 'station')
+  label: string;                 // Instance display name on canvas
+  x: number;
+  y: number;
+  width?: number;                // Optional custom width (resized on canvas)
+  agentIds: string[];            // Station-scoped AI Agents
+  skillIds: string[];            // Station-scoped Skills
+  binaryFileIds?: string[];      // Station-scoped Binary/Reference files
+  customNotes: string;           // Station-specific runtime override notes
+  optional?: boolean;            // Skippable if not applicable; failure is never treated as skip
+}
+
+export interface PipelineEdge {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  condition?: string;            // Free-text condition summary
+  conditionType?: EdgeConditionType; // 'default' | 'on-pass' | 'on-fail' | 'retry'
+  maxRetries?: number;           // Bounded retry count for 'retry' / 'on-fail' loops
+  requiresApproval?: boolean;    // Human-in-the-loop approval gate before target station
+  approvalPrompt?: string;       // Optional prompt shown at the approval gate
+}
+```
+
+### `WorkflowConfig`, `WorkflowVariable` & `WorkflowNetworkPolicy`
+
+```ts
+export interface WorkflowVariable {
+  id: string;
+  key: string;                   // Referenced in Markdown via {{key}}
+  defaultValue: string;
+  description: string;
+}
+
+export interface NetworkDestination {
+  id: string;
+  protocol: 'http' | 'https' | 'tcp';
+  host: string;
+  port?: number;
+  path: string;                  // Required for http/https (e.g. '/v1/**')
+  operations: string[];          // e.g. ['GET', 'POST']
+  note: string;
+}
+
+export interface WorkflowNetworkPolicy {
+  enabled: boolean;              // true = deny-by-default air-gap posture
+  destinations: NetworkDestination[]; // Max 50 entries
+}
+
+export interface WorkflowConfig {
+  title: string;
+  slug: string;
+  description: string;
+  executionNotes: string;
+  targetHarness: WorkflowHarness;
+  globalAgentIds: string[];
+  globalSkillIds: string[];
+  globalBinaryFileIds?: string[];
+  mcpServerIds: string[];
+  workflowTemplateId: string | null;    // Legacy single-policy field (kept for compatibility)
+  workflowPolicyIds?: string[];         // Preferred multi-policy list (includes mandatory policies)
+  inlineDefinitions: boolean;           // Inline station/agent/skill bodies into WORKFLOW.md
+  variables: WorkflowVariable[];
+  networkPolicy?: WorkflowNetworkPolicy;
+}
+```
+
+### `PipelineState`, `SavedWorkflowRecord` & `Workspace`
+
+```ts
+export interface PipelineState {
+  workflow: WorkflowConfig;
+  stations: CanvasStation[];
+  edges: PipelineEdge[];
+  definitions: MarkdownDefinition[];
+  mcpServers: McpServerConfig[];
+  binaryFiles?: BinaryFileAsset[];
+}
+
+export interface SavedWorkflowRecord {
+  id: string;
+  updatedAt: string;
+  state: PipelineState;
+}
+
+export interface Workspace {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  workflowIds: string[];         // Member workflows (may be empty for resource-only workspaces)
+  extraMcpServerIds?: string[];  // Global workspace MCP servers
+  extraSkillIds?: string[];      // Global workspace Skills
+  extraAgentIds?: string[];      // Global workspace AI Agents
+  fileIds?: string[];            // Global workspace Binary/Reference files
+  preferredHarness: CollectionHarnessPreference;
+  updatedAt: string;
+}
+
+// Backwards-compatible alias used across older modules and API routes
+export type WorkflowCollection = Workspace;
+```
+
+### Export Types
+
+```ts
+export interface ExportFileEntry {
+  path: string;                  // Relative path inside exported ZIP / repo
+  content: string;               // UTF-8 text content (empty for binary entries)
+  description: string;
+  binaryFileId?: string;         // Present for binary files downloaded/embedded from DB
+  downloadUrl?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+}
+```
+
+---
+
+## Validation Limits & Canonical Hashing
+
+Wire payloads passed through `src/utils/firestoreSerializer.ts` (note: filename is legacy from the retired Firestore era; it now acts as a pure validator/serializer for PostgreSQL and backup JSON) enforce strict volumetric limits:
+
+| Limit Constant | Value | Applies To |
+| --- | --- | --- |
+| `idPattern` | `/^[a-zA-Z0-9_-]+$/` | Resource IDs (`maxIdLength`: `128`) |
+| `mcpKeyPattern` | `/^[a-zA-Z0-9_.-]+$/` | MCP server JSON keys |
+| `maxNameLength` / `maxFilenameLength` | `200` chars | Names, titles, filenames |
+| `maxDescriptionLength` | `2,000` chars | Resource descriptions |
+| `maxExecutionNotesLength` | `20,000` chars | Workflow execution notes |
+| `maxContentLength` | `100,000` chars | Markdown definition body |
+| `maxMcpJsonLength` | `50,000` chars | `opencodeJson` / `githubJson` |
+| `maxTags` / `maxTagLength` | `30` / `200` chars | Tag lists |
+| `maxInputsOutputs` | `50` | Station artifact inputs & outputs |
+| `maxAssignedIds` | `100` | Assigned agents, skills, files, MCPs, policies |
+| `maxVariables` | `100` | Workflow variables |
+| `maxStations` / `maxEdges` | `200` / `400` | Pipeline graph size |
+| `MAX_NETWORK_DESTINATIONS` | `50` | Network allowlist destinations |
+| `MAX_BINARY_FILE_BYTES` | `10,485,760` (10 MB) | Uploaded binary files |
+
+Every mutable catalog entity (`definitions`, `mcp_servers`, `workflows`, `workflow_collections`) stores a deterministic SHA-256 `content_hash` computed over its canonicalized JSON payload in `src/db/catalog.ts`. This hash drives sync change detection, ETag generation, and no-op update suppression.
+
+---
+
+## PostgreSQL Database Schema (`src/db/schema.ts`)
+
+All shared data is stored in PostgreSQL (Cloud SQL) using Drizzle ORM. All resource tables reference `users.uid` with `ON DELETE CASCADE`.
+
+### Entity Relationship Overview
+
+```text
+users (uid PK-unique)
+  ├──< definitions          (id PK, kind, content, inputs, outputs, mandatory, content_hash)
+  ├──< mcp_servers          (id PK, key, opencode_json, github_json, content_hash)
+  ├──< binary_files         (id PK, filename, mime_type, size_bytes, content bytea)
+  ├──< workflows            (id PK, slug, target_harness, stations jsonb, edges jsonb, content_hash)
+  ├──< workflow_collections (id PK, slug, workflow_ids, extra_mcp/skill/agent_ids, file_ids, content_hash)
+  ├──< skill_catalogs       (id PK, url)
+  └──< api_keys             (id PK, key_prefix, key_hash unique, scopes jsonb, expires_at, revoked_at)
+
+sync_events (revision serial PK — monotonic change log across all shared resource types)
+```
+
+### Table Reference
+
+#### 1. `users`
+Tracks verified Google accounts auto-provisioned upon first authenticated write.
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `id` | `serial` | `PRIMARY KEY` | Internal surrogate key |
+| `uid` | `text` | `NOT NULL UNIQUE` | Firebase Auth UID (foreign-key target for all owned tables) |
+| `email` | `text` | `NOT NULL` | Verified email address (never returned in public catalog responses) |
+| `created_at` | `timestamp` | `DEFAULT now() NOT NULL` | First-seen timestamp |
+
+#### 2. `definitions`
+Stores Stations, AI Agents, Skills, and Workflow Policies.
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `id` | `text` | `PRIMARY KEY` | Sanitized ID |
+| `owner_id` | `text` | `NOT NULL FK -> users.uid` | Contributor UID |
+| `kind` | `text` | `NOT NULL` | `'station' \| 'agent' \| 'skill' \| 'workflow'` |
+| `name` | `text` | `NOT NULL` | Display name |
+| `filename` | `text` | `NOT NULL` | Target Markdown filename |
+| `description` | `text` | `DEFAULT '' NOT NULL` | Short summary |
+| `content` | `text` | `DEFAULT '' NOT NULL` | Full Markdown document |
+| `tags` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` |
+| `inputs` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` (station inputs) |
+| `outputs` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` (station outputs) |
+| `mandatory` | `boolean` | `DEFAULT false NOT NULL` | Auto-attached when `kind = 'workflow'` |
+| `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
+| `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Audit timestamps |
+
+#### 3. `mcp_servers`
+Stores dual-format MCP server configurations.
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `id` | `text` | `PRIMARY KEY` | Sanitized ID |
+| `owner_id` | `text` | `NOT NULL FK -> users.uid` | Contributor UID |
+| `key` | `text` | `NOT NULL` | JSON config key |
+| `name` | `text` | `NOT NULL` | Display name |
+| `description` | `text` | `DEFAULT '' NOT NULL` | Summary |
+| `opencode_json` | `text` | `DEFAULT '' NOT NULL` | OpenCode MCP JSON snippet |
+| `github_json` | `text` | `DEFAULT '' NOT NULL` | GitHub/VS Code/Claude MCP JSON snippet |
+| `tags` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` |
+| `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
+| `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Audit timestamps |
+
+#### 4. `binary_files`
+Stores uploaded binary/reference files directly in PostgreSQL (`bytea`).
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `id` | `text` | `PRIMARY KEY` | Generated ID |
+| `owner_id` | `text` | `NOT NULL FK -> users.uid` | Uploader UID |
+| `name` | `text` | `NOT NULL` | Display name |
+| `filename` | `text` | `NOT NULL` | Sanitized filename |
+| `description` | `text` | `DEFAULT '' NOT NULL` | Summary |
+| `mime_type` | `text` | `DEFAULT 'application/octet-stream' NOT NULL` | MIME type |
+| `size_bytes` | `integer` | `NOT NULL` | Payload size in bytes (max 10 MB) |
+| `tags` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` |
+| `content` | `bytea` | `NOT NULL` | Raw file bytes |
+| `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Audit timestamps |
+
+#### 5. `workflows`
+Stores published visual pipelines.
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `id` | `text` | `PRIMARY KEY` | Workflow record ID |
+| `owner_id` | `text` | `NOT NULL FK -> users.uid` | Contributor UID |
+| `title` / `slug` | `text` | `NOT NULL` | Display title and URL/export slug |
+| `description` / `execution_notes` | `text` | `DEFAULT '' NOT NULL` | Narrative metadata |
+| `target_harness` | `text` | `DEFAULT 'opencode' NOT NULL` | `'opencode' \| 'github-claude'` |
+| `global_agent_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` |
+| `global_skill_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` |
+| `global_binary_file_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` |
+| `mcp_server_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` |
+| `workflow_template_id` | `text` | `DEFAULT '' NOT NULL` | Legacy single policy ID |
+| `workflow_policy_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | Multi-policy IDs |
+| `inline_definitions` | `boolean` | `DEFAULT false NOT NULL` | Inline flag |
+| `variables` | `jsonb` | `DEFAULT '[]' NOT NULL` | `WorkflowVariable[]` |
+| `network_policy_json` | `text` | nullable | Optional serialized `WorkflowNetworkPolicy` |
+| `stations` | `jsonb` | `DEFAULT '[]' NOT NULL` | `CanvasStation[]` |
+| `edges` | `jsonb` | `DEFAULT '[]' NOT NULL` | `PipelineEdge[]` |
+| `client_updated_at` | `text` | `NOT NULL` | Client-supplied ISO timestamp |
+| `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
+| `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Server audit timestamps |
+
+#### 6. `workflow_collections` (Workspaces)
+Stores Workspaces (retained under the SQL table name `workflow_collections` for compatibility).
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `id` | `text` | `PRIMARY KEY` | Workspace ID |
+| `owner_id` | `text` | `NOT NULL FK -> users.uid` | Creator UID |
+| `name` / `slug` | `text` | `NOT NULL` | Workspace name and shareable slug (`?collection=<slug>`) |
+| `description` | `text` | `DEFAULT '' NOT NULL` | Summary |
+| `workflow_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | Member workflow IDs |
+| `extra_mcp_server_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | Global workspace MCP server IDs |
+| `extra_skill_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | Global workspace skill IDs |
+| `extra_agent_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | Global workspace AI agent IDs |
+| `file_ids` | `jsonb` | `DEFAULT '[]' NOT NULL` | Global workspace binary file IDs |
+| `preferred_harness` | `text` | `DEFAULT 'auto' NOT NULL` | `'auto'` or `ExportHarnessPreset` |
+| `client_updated_at` | `text` | `NOT NULL` | Client ISO timestamp |
+| `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
+| `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Server audit timestamps |
+
+#### 7. `skill_catalogs`
+Stores registered external HTTP skill catalog URLs (`https://` or local dev `http://localhost`).
+
+| Column | Type | Constraints / Default |
+| --- | --- | --- |
+| `id` | `text` | `PRIMARY KEY` |
+| `owner_id` | `text` | `NOT NULL FK -> users.uid` |
+| `url` | `text` | `NOT NULL` |
+| `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` |
+
+#### 8. `api_keys`
+Stores personal scoped API keys for external synchronizers and automation. Plaintext secrets are **never** stored.
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `id` | `text` | `PRIMARY KEY` | Key identifier |
+| `owner_id` | `text` | `NOT NULL FK -> users.uid` | Issuing user UID |
+| `name` | `text` | `NOT NULL` | Friendly label |
+| `key_prefix` | `text` | `NOT NULL` | Display prefix (e.g. `ps_live_ab12cd34`) |
+| `key_hash` | `text` | `NOT NULL UNIQUE` | SHA-256 hex digest of raw secret |
+| `scopes` | `jsonb` | `DEFAULT '["read:catalog"]' NOT NULL` | Array of `'read:catalog'`, `'write:catalog'` |
+| `expires_at` | `timestamp` | nullable | Optional expiration timestamp |
+| `last_used_at` | `timestamp` | nullable | Updated asynchronously on authenticated requests |
+| `revoked_at` | `timestamp` | nullable | Soft-revocation timestamp |
+| `created_at` | `timestamp` | `DEFAULT now() NOT NULL` | Creation timestamp |
+
+#### 9. `sync_events`
+Append-only monotonic revision ledger enabling efficient incremental polling by external synchronizers.
+
+| Column | Type | Constraints / Default | Notes |
+| --- | --- | --- | --- |
+| `revision` | `serial` | `PRIMARY KEY` | Monotonically increasing integer cursor |
+| `resource_type` | `text` | `NOT NULL` | `'definition' \| 'mcp_server' \| 'workflow' \| 'collection' \| 'binary_file' \| 'skill_catalog'` |
+| `resource_id` | `text` | `NOT NULL` | Affected resource ID |
+| `action` | `text` | `NOT NULL` | `'upsert' \| 'delete'` |
+| `content_hash` | `text` | nullable | New hash on `upsert`, `null` on `delete` |
+| `actor_id` | `text` | `NOT NULL` | UID of user or API key owner |
+| `occurred_at` | `timestamp` | `DEFAULT now() NOT NULL` | Event timestamp |
+
+---
+
+## SQL Migration History
+
+Schema changes are additive and tracked via Drizzle migrations:
+
+| File | Description |
+| --- | --- |
+| `drizzle/0000_workspace_schema.sql` | Initial baseline creating all 9 tables and foreign keys to `users(uid)`. |
+| `drizzle/0001_workspace_agents.sql` | Adds `extra_agent_ids jsonb NOT NULL DEFAULT '[]'` to `workflow_collections`. |
+| `src/db/migrations/workspace-files.sql` | Idempotent additive migration ensuring `file_ids jsonb NOT NULL DEFAULT '[]'` exists on `workflow_collections`. |
+
+---
+
+## Browser-Local Persistence (`localStorage`)
+
+Browser storage intentionally holds **only** the user's active unsaved working draft and local UI preferences—never the shared multi-user catalog.
+
+| `localStorage` Key | Managed By | Contents |
+| --- | --- | --- |
+| `pipespec_current_workflow_v3` | `useWorkspacePersistence.ts` | Active local draft (`{ id, updatedAt, workflow, stations, edges }`), saved with a 250 ms debounce and flushed on `beforeunload`. |
+| `pipespec_theme` | `useWorkspacePersistence.ts` | `'light'` or `'dark'`. |
+| `pipespec_export_harness` | `useWorkspacePersistence.ts` | Last selected `ExportHarnessPreset` (defaults to `'opencode'`). |
+| `pipespec_panel_layout_v1` | `useWorkspacePersistence.ts` | `{ left: boolean, right: boolean }` sidebar visibility flags. |
+| `pipespec_shared_network_policy_v1` | `networkPolicy.ts` | Browser-local advisory air-gapped `WorkflowNetworkPolicy` (defaults to `{ enabled: true, destinations: [] }`). Synchronized across tabs via `window` `storage` events. |
+| `pipespec_editor_tour_v1` | `EditorTour.tsx` | Completion/dismissal marker for the 10-step Interactive Editor Tour. |
+| `pipespec_workspace_v2` / `pipespec_pipeline_state_v1` | `workspaceMigrations.ts` | Legacy keys automatically migrated on startup into `pipespec_current_workflow_v3` and removed after save. |
+
+---
+
+## Navigation
+
+- Previous: [Project Structure & Architecture](./project-structure.md)
+- Next: [REST API, Authentication & Synchronizer Protocol](./api-reference.md)
+- [Documentation Plan](./PLAN.md)

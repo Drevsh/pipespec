@@ -1,4 +1,4 @@
-import type { NetworkDestination, PipelineState, WorkflowNetworkPolicy } from '../types/pipeline';
+import type { NetworkDestination, PipelineState, WorkflowNetworkPolicy } from '../types/pipeline.ts';
 
 export const MAX_NETWORK_DESTINATIONS = 50;
 export const HTTP_OPERATIONS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;

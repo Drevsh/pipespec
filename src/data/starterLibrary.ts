@@ -1,5 +1,5 @@
-import type { MarkdownDefinition, PipelineState, WorkflowHarness } from '../types/pipeline';
-import { STARTER_MCP_SERVERS } from '../utils/mcpConfig';
+import type { MarkdownDefinition, PipelineState, WorkflowHarness } from '../types/pipeline.ts';
+import { STARTER_MCP_SERVERS } from '../utils/mcpConfig.ts';
 
 function cloneStarterMcpServers() {
   return STARTER_MCP_SERVERS.map((s) => ({
