@@ -8,7 +8,13 @@ export function getWorkflowPolicyIds(
   const assigned = Array.isArray(workflow.workflowPolicyIds)
     ? workflow.workflowPolicyIds
     : workflow.workflowTemplateId ? [workflow.workflowTemplateId] : [];
+  const strictHandoffDefinition = definitions.find(
+    (def) =>
+      def.kind === 'workflow'
+      && (def.id === 'workflow-strict-handoff' || def.filename === 'strict-artifact-handoff.md'),
+  );
   return [...new Set([
+    ...(strictHandoffDefinition ? [strictHandoffDefinition.id] : []),
     ...assigned.filter((id): id is string => typeof id === 'string'),
     ...definitions.filter((def) => def.kind === 'workflow' && def.mandatory === true).map((def) => def.id),
   ])];
@@ -22,6 +28,7 @@ export function applyMandatoryWorkflowPolicies(state: PipelineState): PipelineSt
       ...state.workflow,
       workflowTemplateId: workflowPolicyIds[0] ?? null,
       workflowPolicyIds,
+      inlineDefinitions: false,
     },
   };
 }

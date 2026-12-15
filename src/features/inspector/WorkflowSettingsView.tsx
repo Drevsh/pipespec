@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AlertTriangle, Braces, Eye, Info, Paperclip, Pencil, Plus, Server, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Braces, Eye, Info, Paperclip, Plus, Server, Trash2, X } from 'lucide-react';
 import type {
   BinaryFileAsset,
   MarkdownDefinition,
@@ -21,7 +21,6 @@ import {
   resolveSkillLinkedFilesForSkillIds,
 } from '../../utils/skillAttachments';
 import { sanitizeVariableKey } from '../../utils/workflowVariables';
-import { getWorkflowPolicyIds } from '../../utils/workflowPolicies';
 
 interface WorkflowSettingsViewProps {
   workflow: WorkflowConfig;
@@ -29,12 +28,10 @@ interface WorkflowSettingsViewProps {
   harnessLabel: string;
   defMap: Map<string, MarkdownDefinition>;
   binaryFileMap?: Map<string, BinaryFileAsset>;
-  allWorkflows: MarkdownDefinition[];
   mcpServers: McpServerConfig[];
   onUpdateWorkflow: (patch: Partial<WorkflowConfig>) => void;
   onRemoveGlobal: (defId: string, kind: 'agent' | 'skill') => void;
   onToggleWorkflowBinaryFile?: (fileId: string) => void;
-  onUploadBinaryFile?: () => void;
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onChangeWorkflowHarness: (nextHarness: WorkflowHarness) => void;
   onEditDefinition?: (
@@ -42,8 +39,6 @@ interface WorkflowSettingsViewProps {
     options?: { initialMarkdownView?: 'source' | 'preview'; previewOnly?: boolean },
   ) => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
-  onCreateMcpServer?: () => void;
-  onEditMcpServer?: (server: McpServerConfig) => void;
 }
 
 export function WorkflowSettingsView({
@@ -52,18 +47,14 @@ export function WorkflowSettingsView({
   harnessLabel,
   defMap,
   binaryFileMap = new Map<string, BinaryFileAsset>(),
-  allWorkflows,
   mcpServers,
   onUpdateWorkflow,
   onRemoveGlobal,
   onToggleWorkflowBinaryFile,
-  onUploadBinaryFile,
   onEditBinaryFile,
   onChangeWorkflowHarness,
   onEditDefinition,
   onToggleWorkflowMcp,
-  onCreateMcpServer,
-  onEditMcpServer,
 }: WorkflowSettingsViewProps) {
   const [newVarKey, setNewVarKey] = useState('');
   const [newVarDefault, setNewVarDefault] = useState('');
@@ -255,39 +246,6 @@ export function WorkflowSettingsView({
           )}
         </div>
 
-        {allWorkflows.length > 0 && (
-          <fieldset className="space-y-2">
-            <legend className="text-xs font-medium text-slate-700 dark:text-slate-300">Workflow policies (.md)</legend>
-            {allWorkflows.map((policy) => {
-              const ids = getWorkflowPolicyIds(workflow, allWorkflows);
-              return (
-                <label key={policy.id} className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
-                  <input type="checkbox" checked={ids.includes(policy.id)} disabled={policy.mandatory}
-                    onChange={(event) => {
-                      const workflowPolicyIds = event.target.checked ? [...ids, policy.id] : ids.filter((id) => id !== policy.id);
-                      onUpdateWorkflow({ workflowPolicyIds, workflowTemplateId: workflowPolicyIds[0] ?? null });
-                    }} />
-                  {policy.name} ({policy.filename}){policy.mandatory ? ' — mandatory' : ''}
-                </label>
-              );
-            })}
-          </fieldset>
-        )}
-
-        <label className="flex items-start gap-2.5 pt-1 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={workflow.inlineDefinitions}
-            onChange={(e) =>
-              onUpdateWorkflow({ inlineDefinitions: e.target.checked })
-            }
-            className="mt-0.5 rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-          />
-          <span className="text-xs text-slate-700 dark:text-slate-300 leading-snug">
-            Inline full station, agent, and skill markdown inside{' '}
-            <code className="font-mono text-[11px]">WORKFLOW.md</code>
-          </span>
-        </label>
       </div>
 
       {/* Workflow Variables */}
@@ -575,16 +533,6 @@ export function WorkflowSettingsView({
             <Paperclip className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
             Workflow-Wide Attached Files
           </h4>
-          {onUploadBinaryFile && (
-            <button
-              type="button"
-              onClick={onUploadBinaryFile}
-              className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
-            >
-              <Plus className="w-3 h-3" aria-hidden="true" />
-              Upload
-            </button>
-          )}
         </div>
         {totalGlobalFileCount === 0 ? (
           <p className="text-xs text-slate-400 dark:text-slate-500">
@@ -722,21 +670,10 @@ export function WorkflowSettingsView({
               <Info className="w-3.5 h-3.5" aria-hidden="true" />
             </span>
           </h4>
-          {onCreateMcpServer && (
-            <button
-              type="button"
-              data-testid="inspector-add-mcp-button"
-              onClick={onCreateMcpServer}
-              className="inline-flex items-center gap-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
-            >
-              <Plus className="w-3 h-3" aria-hidden="true" />
-              Add Server
-            </button>
-          )}
         </div>
         {mcpServers.length === 0 ? (
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            No MCP servers configured yet. Click + Add Server to configure one.
+            No MCP servers configured yet.
           </p>
         ) : (
           <div className="space-y-1.5">
@@ -808,16 +745,6 @@ export function WorkflowSettingsView({
                         </span>
                       </span>
                     </label>
-                    {onEditMcpServer && (
-                      <button
-                        type="button"
-                        onClick={() => onEditMcpServer(server)}
-                        aria-label={`Edit MCP server ${server.name}`}
-                        className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded shrink-0"
-                      >
-                        <Pencil className="w-3 h-3" aria-hidden="true" />
-                      </button>
-                    )}
                   </div>
 
                   {!compat.supported && (
@@ -827,15 +754,6 @@ export function WorkflowSettingsView({
                           ? `Missing ${harnessLabel} config — skipped on export`
                           : `No ${harnessLabel} JSON config`}
                       </span>
-                      {onEditMcpServer && (
-                        <button
-                          type="button"
-                          onClick={() => onEditMcpServer(server)}
-                          className="font-medium text-blue-700 dark:text-blue-400 hover:underline shrink-0"
-                        >
-                          Configure
-                        </button>
-                      )}
                     </div>
                   )}
                 </div>

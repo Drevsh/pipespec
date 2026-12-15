@@ -200,11 +200,6 @@ export function InspectorPanel({
   const targetHarness: WorkflowHarness = workflow.targetHarness || 'opencode';
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
-  const allWorkflows = useMemo(
-    () => definitions.filter((d) => d.kind === 'workflow'),
-    [definitions],
-  );
-
   return (
     <aside
       aria-label="Pipeline Inspector and Generated Markdown"
@@ -309,18 +304,14 @@ export function InspectorPanel({
           harnessLabel={harnessLabel}
           defMap={defMap}
           binaryFileMap={binaryFileMap}
-          allWorkflows={allWorkflows}
           mcpServers={mcpServers}
           onUpdateWorkflow={onUpdateWorkflow}
           onRemoveGlobal={onRemoveGlobal}
           onToggleWorkflowBinaryFile={onToggleWorkflowBinaryFile}
-          onUploadBinaryFile={onUploadBinaryFile}
           onEditBinaryFile={onEditBinaryFile}
           onChangeWorkflowHarness={onChangeWorkflowHarness}
           onEditDefinition={onEditDefinition}
           onToggleWorkflowMcp={onToggleWorkflowMcp}
-          onCreateMcpServer={onCreateMcpServer}
-          onEditMcpServer={onEditMcpServer}
         />
       ) : showBulk && onBulkStations ? (
         <BulkStationInspector
