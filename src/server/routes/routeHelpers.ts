@@ -59,9 +59,8 @@ export async function sendCompiledBundle(params: {
     for (const entry of manifest.entries) {
       if (entry.isBinary && entry.binaryFileId) {
         const binaryRecord = await getBinaryFileContentById(entry.binaryFileId);
-        if (binaryRecord) {
-          zip.file(entry.path, binaryRecord.content);
-        }
+        if (!binaryRecord) throw new CatalogNotFoundError(`Bundle file "${entry.path}" is missing. Fetch the catalog again.`);
+        zip.file(entry.path, binaryRecord.content);
       } else {
         zip.file(entry.path, entry.content);
       }

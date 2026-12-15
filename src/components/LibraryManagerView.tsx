@@ -320,7 +320,7 @@ export function LibraryManagerView({
               title={
                 canContribute
                   ? 'Add a new MCP server configuration'
-                  : 'Sign in with Google to add new MCP servers'
+                  : 'Sign in as admin to add new MCP servers'
               }
               className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md transition-colors whitespace-nowrap ${
                 canContribute
@@ -385,7 +385,7 @@ export function LibraryManagerView({
                   type="button"
                   data-testid="library-signin-to-add-btn"
                   onClick={onRequestSignIn || (() => onCreateNew('station'))}
-                  title="Sign in with Google to upload or create shared library definitions"
+                  title="Sign in as admin to upload or create shared library definitions"
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
                 >
                   <Lock className="w-3.5 h-3.5" aria-hidden="true" />

@@ -488,7 +488,7 @@ export function GlobalScopeBar({
                     <button
                       type="button"
                       onClick={onRequestSignIn}
-                      title="Sign in with Google to save this workflow to the shared database"
+                      title="Sign in as admin to save this workflow to the shared database"
                       className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:underline underline-offset-2 whitespace-nowrap transition-colors"
                     >
                       · Sign in to publish

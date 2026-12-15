@@ -1,7 +1,8 @@
 import { desc, eq } from 'drizzle-orm';
 import { db } from '../index.ts';
-import { definitions } from '../schema.ts';
-import { computeContentHash } from '../../server/catalogApiHelpers.ts';
+import { binaryFiles, definitions } from '../schema.ts';
+import { computeBinaryFileContentHash, computeContentHash, type ImportedCatalogFile } from '../../server/catalogApiHelpers.ts';
+import { formatBinaryFileApiRecord } from '../../server/binaryFileApiHelpers.ts';
 import type { SerializedDefinitionData } from '../../utils/catalogSerializer.ts';
 import { CatalogForbiddenError, CatalogNotFoundError } from './shared.ts';
 import { recordSyncEvent } from './syncEvents.ts';
@@ -139,11 +140,12 @@ export async function upsertDefinition(
 export async function batchUpsertDefinitions(
   items: SerializedDefinitionData[],
   actorId: string,
-  options?: { skipForeignOrNonSkill?: boolean },
+  options?: { skipForeignOrNonSkill?: boolean; files?: ImportedCatalogFile[] },
 ) {
   return await db.transaction(async (tx) => {
     const saved: ReturnType<typeof mapDefinitionRow>[] = [];
     const skipped: string[] = [];
+    const files: ReturnType<typeof formatBinaryFileApiRecord>[] = [];
     let latestRevision = 0;
 
     for (const data of items) {
@@ -170,6 +172,27 @@ export async function batchUpsertDefinitions(
 
       const attachedFiles =
         data.kind === 'skill' && Array.isArray(data.attachedFiles) ? data.attachedFiles : [];
+
+      for (const file of options?.files?.filter((item) => item.skillId === data.id) ?? []) {
+        const [existingFile] = await tx.select({ ownerId: binaryFiles.ownerId }).from(binaryFiles)
+          .where(eq(binaryFiles.id, file.id)).limit(1);
+        if (existingFile && existingFile.ownerId !== actorId) {
+          throw new CatalogForbiddenError('Only the original author can replace a skill supporting file.');
+        }
+        const values = {
+          ownerId: actorId, name: file.path, filename: file.filename,
+          description: `Supporting file for ${data.name}`, mimeType: file.mimeType,
+          sizeBytes: file.content.byteLength, content: file.content, tags: ['skill-supporting-file'],
+          updatedAt: new Date(),
+        };
+        const [row] = await tx.insert(binaryFiles).values({ id: file.id, ...values })
+          .onConflictDoUpdate({ target: binaryFiles.id, set: values }).returning();
+        files.push(formatBinaryFileApiRecord(row));
+        latestRevision = await recordSyncEvent(tx, {
+          resourceType: 'binary_file', resourceId: row.id, action: 'upsert',
+          contentHash: computeBinaryFileContentHash(row), actorId,
+        });
+      }
 
       const contentHash = computeContentHash({
         kind: data.kind,
@@ -240,7 +263,7 @@ export async function batchUpsertDefinitions(
       saved.push(mapDefinitionRow(row));
     }
 
-    return { saved, skipped, revision: latestRevision };
+    return { saved, skipped, files, revision: latestRevision };
   });
 }
 

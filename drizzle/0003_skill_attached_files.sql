@@ -1,0 +1,1 @@
+ALTER TABLE "definitions" ADD COLUMN "attached_files" jsonb DEFAULT '[]'::jsonb NOT NULL;

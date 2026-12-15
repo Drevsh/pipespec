@@ -13,11 +13,11 @@ The authoritative security invariants live in `/security_spec.md`. Key boundarie
 - User PII (`users.email`, display names, avatar URLs) is **never** returned in public catalog, manifest, or bundle responses—only opaque contributor UIDs (`ownerId`) are exposed for UI edit/delete permission checks.
 
 ### Identity & Access Control
-- **Firebase Authentication Only**: Firebase is used strictly for Google OAuth sign-in on the client (`src/firebase.ts`) and server-side ID token verification (`firebase-admin` `adminAuth.verifyIdToken()` in `src/middleware/auth.ts`).
-- **Verified Email Requirement**: Writes via Firebase ID tokens require `decodedToken.email_verified === true`.
+- **Admin-Only Login**: A single local `admin` account uses a salted scrypt password hash. No Google login, auto-provisioning, or registration is available.
+- **Expiring Sessions**: Random Bearer sessions expire after 12 hours and are stored as SHA-256 hashes. An HttpOnly, SameSite=Strict cookie (Secure in production) restores the browser session; logout revokes it server-side. Five failed login attempts block further attempts for one minute per server process. Use perimeter rate limiting for multiple instances.
 - **Owner-Only Mutations**: Updates (`PUT` / `PATCH`) and deletes (`DELETE`) on `definitions`, `mcp_servers`, `workflows`, `workflow_collections`, and `binary_files` verify `existing.ownerId === req.authPrincipal.uid` server-side.
 - **Scoped Personal API Keys**:
-  - Minted exclusively via verified Firebase sessions (`firebaseOnly: true` on `/api/v1/api-keys`).
+  - Minted exclusively via admin sessions (`sessionOnly: true` on `/api/v1/api-keys`).
   - Raw secrets (`ps_live_*`) are returned once on creation and stored only as **SHA-256 hashes** verified via `crypto.timingSafeEqual`.
   - Maximum **25 active keys per user**, with optional expiration (`expiresInDays`) and instant soft-revocation (`revoked_at`).
   - `read:catalog` keys cannot call any write route (`403 Forbidden`).
@@ -56,7 +56,7 @@ Defined in `.env.example` (do not commit secrets):
 | `PORT` / `DEFAULT_APP_PORT` | Prod / Dev | HTTP listen port (defaults to `3000`) |
 | `NODE_ENV` | Prod | Set to `'production'` to serve static `dist/` and disable `/api/demo-skill-catalog` |
 | `APP_URL` | Optional | Public URL of the deployed service |
-| `FIREBASE_PROJECT_ID` | Optional | Override Firebase project ID for `firebase-admin` (falls back to `firebase-applet-config.json`) |
+| `ADMIN_PASSWORD` | Admin migration only | Sets the sole admin account's password; not needed by the running server after provisioning |
 | `DISABLE_HMR` | AI Studio Dev | When `'true'`, disables Vite HMR and file watching |
 
 ---
@@ -71,6 +71,7 @@ From `package.json`:
 | `npm run build` | Builds the production React SPA into `dist/` via `vite build` (also copies `src/assets` if present). |
 | `npm start` | Starts the production server directly with native Node.js (`node server.ts`), serving APIs and static `dist/`. |
 | `npm run lint` | Runs strict TypeScript type-checking across the entire repo (`tsc --noEmit`). |
+| `npm run db:migrate-admin` | Transactionally transfers existing data to admin and provisions its password from `ADMIN_PASSWORD`. |
 | `npm run clean` | Removes `dist/`. |
 
 ---
@@ -115,6 +116,31 @@ npx drizzle-kit push --config=src/db/drizzle.config.ts
 
 Always prefer **additive** migrations (`ADD COLUMN ... DEFAULT ... NOT NULL`) so zero-downtime Cloud Run rollouts remain compatible with running revisions.
 
+### Admin-Only Data Migration
+
+Before deploying this authentication change, stop older application revisions and back up PostgreSQL. Configure the SQL variables above and supply `ADMIN_PASSWORD` through your local environment or secret manager, then run:
+
+```bash
+npm run db:migrate-admin
+```
+
+The command applies `drizzle/0002_admin_account.sql` once, transfers all catalog resources and API keys to `admin`, rewrites sync actors, emits ownership-change sync events, and deletes other user accounts only after transferring their data. It compares row counts and fingerprints of every resource's non-ownership fields before committing; verification failures roll back the transaction. Only `uid = 'admin'` is permitted afterward. It also grants the configured runtime database role access to the new session table.
+
+Use this command rather than `drizzle-kit push` for this change: schema push alone does not migrate ownership or provision the account. Rerunning the command resets the password and invalidates all interactive sessions without changing catalog data. Existing API keys remain valid with their previous scope/expiry/revocation state, so revoke them explicitly if their former holders must lose access. Never expose a temporary weak password publicly; use HTTPS in production.
+
+The migration integration test uses a separate temporary schema in the configured PostgreSQL database and removes it afterward:
+
+```powershell
+$env:PIPESPEC_TEST_DATABASE='1'
+npx tsx --test src\db\migrateAdmin.test.ts src\server\authRoutes.test.ts
+```
+
+### Skill Attachment Migration
+
+Before running the updated server, apply `drizzle/0003_skill_attached_files.sql` using the SQL administrator connection if `definitions.attached_files` does not already exist. This additive migration initializes existing definitions with empty attachment lists and preserves all content. Do not rerun admin provisioning just to add this column.
+
+The opt-in PostgreSQL test `src/server/catalogSkillImport.test.ts` uses an isolated temporary schema to verify catalog imports, byte-preserving ZIP exports, reimports, and transactional rollback. Run it with `PIPESPEC_TEST_DATABASE=1` alongside the admin tests above.
+
 ### Cloud Run Production Startup Requirements
 
 Cloud Run builds with `npm run build` and starts containers with `npm start` (`node server.ts`), expecting the process to bind `0.0.0.0:$PORT` (default `3000`).
@@ -132,7 +158,7 @@ Because all application data now lives in a single **PostgreSQL** database behin
 
 - **Database**: Point `SQL_HOST`, `SQL_DB_NAME`, `SQL_USER`, and `SQL_PASSWORD` at any standard self-hosted PostgreSQL 15+ instance and run the SQL migrations in `drizzle/`.
 - **Automation / Synchronizers**: Work out-of-the-box on-premise using `ps_live_*` API keys (verified purely against PostgreSQL `api_keys` with zero external cloud calls).
-- **Interactive Login**: Currently uses Firebase Auth Google sign-in. For fully air-gapped on-premise environments without Google Identity, swap `src/middleware/auth.ts` (the Firebase `adminAuth.verifyIdToken` branch) and `src/state/AuthContext.tsx` to validate your internal OIDC / Keycloak / Authentik JWT provider while keeping all PostgreSQL repositories, API key auth, and `/api/v1/*` routes unchanged.
+- **Interactive Login**: Uses the local admin account and PostgreSQL sessions; no Google Identity or Firebase connection is needed.
 
 ---
 

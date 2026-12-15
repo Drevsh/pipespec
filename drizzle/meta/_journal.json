@@ -15,6 +15,20 @@
       "when": 1796821460549,
       "tag": "0001_workspace_agents",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797320852842,
+      "tag": "0002_admin_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797323900262,
+      "tag": "0003_skill_attached_files",
+      "breakpoints": true
     }
   ]
 }

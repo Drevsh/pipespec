@@ -32,7 +32,7 @@ export function AppModals({
 }: {
   onBeforeNavigate: (onProceed?: () => void) => boolean;
 }) {
-  const { signInWithGoogle } = useAuth();
+  const { requestSignIn } = useAuth();
   const {
     workspace,
     state,
@@ -181,7 +181,7 @@ export function AppModals({
               ? 'Read-only — sign in to edit your own uploaded files.'
               : 'Read-only — only the contributor who uploaded this file can edit it.'
           }
-          onRequestSignIn={() => void signInWithGoogle()}
+          onRequestSignIn={() => void requestSignIn()}
           onUpload={handleUploadBinaryFile}
           onUpdate={handleUpdateBinaryFile}
           onDelete={fileCanDelete ? handleDeleteBinaryFile : undefined}

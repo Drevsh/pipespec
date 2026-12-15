@@ -20,7 +20,7 @@ test('demo catalog serves two skills that the catalog importer can read', async 
     assert.equal(index.headers.get('access-control-allow-origin'), '*');
     const result = await fetchSkillCatalog(url);
     assert.deepEqual(result.definitions.map((skill) => skill.name), ['code-review', 'test-planning']);
-    assert.deepEqual(result.omittedFiles, []);
+    assert.deepEqual(result.files, []);
     assert.ok(result.definitions.every((skill) => skill.description && skill.content.includes('# ')));
     const missing = await fetch(`${url}unknown/SKILL.md`);
     assert.equal(missing.status, 404);

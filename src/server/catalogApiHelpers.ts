@@ -22,6 +22,64 @@ import { parseNetworkPolicy } from '../utils/networkPolicy.ts';
 import { slugify } from '../utils/markdownParser.ts';
 import { sanitizeSkillAttachedFiles } from '../utils/skillAttachments.ts';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore.ts';
+import { MAX_CATALOG_FILES, MAX_CATALOG_IMPORT_BYTES } from '../features/skillCatalog/skillFiles.ts';
+import { MAX_BINARY_FILE_BYTES, sanitizeBinaryFilename } from '../utils/binaryFiles.ts';
+import { sanitizeMimeType } from './binaryFileApiHelpers.ts';
+
+export interface ImportedCatalogFile {
+  id: string;
+  skillId: string;
+  path: string;
+  filename: string;
+  mimeType: string;
+  content: Buffer;
+}
+
+export function normalizeCatalogFileUploads(
+  value: unknown,
+  definitions: SerializedDefinitionData[],
+): ImportedCatalogFile[] {
+  const uploads = value === undefined ? [] : value;
+  if (!Array.isArray(uploads) || uploads.length > MAX_CATALOG_FILES) {
+    throw new Error('Invalid catalog supporting files list.');
+  }
+  const expected = new Map(definitions.flatMap((definition) =>
+    (definition.attachedFiles ?? []).map((file) => [
+      file.binaryFileId, { skillId: definition.id, path: file.relativePath },
+    ] as const)));
+  const seen = new Set<string>();
+  let totalBytes = definitions.reduce((total, definition) => total + Buffer.byteLength(definition.content), 0);
+  const files = uploads.map((item: unknown) => {
+    if (!item || typeof item !== 'object' ||
+      !('id' in item) || typeof item.id !== 'string' || seen.has(item.id) ||
+      !('skillId' in item) || !('path' in item) ||
+      !('contentBase64' in item) || typeof item.contentBase64 !== 'string' ||
+      item.contentBase64.length > Math.ceil(MAX_BINARY_FILE_BYTES / 3) * 4 ||
+      !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(item.contentBase64)) {
+      throw new Error('Invalid catalog supporting file content or ID.');
+    }
+    const reference = expected.get(item.id);
+    if (!reference?.path || reference.skillId !== item.skillId || reference.path !== item.path) {
+      throw new Error('Invalid catalog supporting file assignment.');
+    }
+    const content = Buffer.from(item.contentBase64, 'base64');
+    totalBytes += content.byteLength;
+    if (content.byteLength > MAX_BINARY_FILE_BYTES || totalBytes > MAX_CATALOG_IMPORT_BYTES) {
+      throw new Error('Invalid catalog import size: maximum 10 MB per file and 20 MB total.');
+    }
+    seen.add(item.id);
+    return {
+      id: item.id, skillId: reference.skillId, path: reference.path,
+      filename: sanitizeBinaryFilename(reference.path),
+      mimeType: sanitizeMimeType('mimeType' in item ? item.mimeType : undefined),
+      content,
+    };
+  });
+  if (seen.size !== expected.size || totalBytes > MAX_CATALOG_IMPORT_BYTES) {
+    throw new Error('Invalid catalog import: supporting files are missing or exceed the total size limit.');
+  }
+  return files;
+}
 
 export const SYNC_RESOURCE_TYPES = [
   'definition',

@@ -74,7 +74,7 @@ export function EditorWorkspace() {
     }
   }, [inspectorWidths]);
 
-  const { signInWithGoogle } = useAuth();
+  const { requestSignIn } = useAuth();
   const {
     theme,
     workspace,
@@ -169,7 +169,7 @@ export function EditorWorkspace() {
 
   const handleGuardedCreateNew = (inferredKind: DefinitionKind) => {
     if (!canContribute) {
-      showNotice('Sign in with Google to add new stations, agents, skills, or policies.');
+      showNotice('Sign in as admin to add new stations, agents, skills, or policies.');
       return;
     }
     openModal({ type: 'definition', definition: null, defaultKind: inferredKind });
@@ -177,7 +177,7 @@ export function EditorWorkspace() {
 
   const handleGuardedCreateMcpServer = () => {
     if (!canContribute) {
-      showNotice('Sign in with Google to add a new MCP server configuration.');
+      showNotice('Sign in as admin to add a new MCP server configuration.');
       return;
     }
     openModal({ type: 'mcp', server: null });
@@ -333,7 +333,7 @@ export function EditorWorkspace() {
           hasUnpublishedChanges={hasUnpublishedChanges}
           canEditActiveWorkflow={canEditActiveWorkflow}
           onPublishActiveWorkflow={() => handlePublishWorkflow(workspace.activeWorkflowId)}
-          onRequestSignIn={() => void signInWithGoogle()}
+          onRequestSignIn={requestSignIn}
           workflowCollections={workflowCollections}
           canEditCollection={canEditCollection}
           onAssignWorkflowToCollection={handleAssignWorkflowsToCollection}

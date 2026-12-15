@@ -246,7 +246,7 @@ export function AddToCollectionPopover({
                       title={
                         canContribute
                           ? 'Only the creator can edit this collection'
-                          : 'Sign in with Google to manage workspaces'
+                          : 'Sign in as admin to manage workspaces'
                       }
                       className="px-2 py-1.5 rounded text-xs flex items-center justify-between gap-2 text-slate-500 dark:text-slate-400"
                     >

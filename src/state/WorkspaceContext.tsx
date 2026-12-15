@@ -10,6 +10,7 @@ import {
   type Dispatch,
   type ReactNode,
 } from 'react';
+import type { CatalogFileUpload } from '../features/skillCatalog/skillFiles';
 import type { BinaryFileUploadSubmit } from '../components/BinaryFileModal';
 import type { ImportCommitMode } from '../components/ImportModal';
 import type { CreateWorkflowInput } from '../components/NewWorkflowModal';
@@ -154,7 +155,8 @@ export interface WorkspaceContextValue
   handleUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => Promise<void>;
   handleImportCatalogSkills: (
     definitions: MarkdownDefinition[],
-  ) => Promise<{ saved: number; skipped: string[] } | null>;
+    files: CatalogFileUpload[],
+  ) => Promise<{ saved: number; skipped: string[]; files: number } | null>;
   handleCommitStationUploads: (definitions: MarkdownDefinition[]) => void;
   handleSaveDefinition: (def: MarkdownDefinition, isNew: boolean) => void;
   handleDeleteDefinition: (defId: string) => void;

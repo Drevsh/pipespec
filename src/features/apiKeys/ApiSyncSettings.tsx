@@ -100,7 +100,7 @@ export function ApiSyncSettings({ canContribute, onRequestSignIn }: ApiSyncSetti
     setKeysLoading(true);
     setKeysError(null);
     try {
-      const idToken = await user.getIdToken();
+      const idToken = await user.getAccessToken();
       const loaded = await listApiKeysFromApi(idToken);
       setKeys(loaded);
     } catch (caught) {
@@ -133,7 +133,7 @@ export function ApiSyncSettings({ canContribute, onRequestSignIn }: ApiSyncSetti
   const handleCreateKey = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!user || !canContribute) {
-      setKeysError('Sign in with a verified Google account to create an API key.');
+      setKeysError('Sign in as admin to create an API key.');
       return;
     }
     const trimmedName = newKeyName.trim();
@@ -146,7 +146,7 @@ export function ApiSyncSettings({ canContribute, onRequestSignIn }: ApiSyncSetti
     setKeysError(null);
     setNewlyCreatedSecret(null);
     try {
-      const idToken = await user.getIdToken();
+      const idToken = await user.getAccessToken();
       const scopes: ApiKeyScope[] =
         newKeyPermission === 'write'
           ? ['read:catalog', 'write:catalog']
@@ -173,7 +173,7 @@ export function ApiSyncSettings({ canContribute, onRequestSignIn }: ApiSyncSetti
     setRevokingId(key.id);
     setKeysError(null);
     try {
-      const idToken = await user.getIdToken();
+      const idToken = await user.getAccessToken();
       const updated = await revokeApiKeyInApi(key.id, idToken);
       setKeys((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
     } catch (caught) {
@@ -251,14 +251,14 @@ export function ApiSyncSettings({ canContribute, onRequestSignIn }: ApiSyncSetti
         {!canContribute ? (
           <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800">
             <p className="text-xs text-slate-600 dark:text-slate-400">
-              Sign in with a verified Google account to create and manage personal API keys. Read-only catalog and sync endpoints remain publicly accessible below.
+              Sign in as admin to create and manage API keys. Read-only catalog and sync endpoints remain publicly accessible below.
             </p>
             <button
               type="button"
               onClick={onRequestSignIn}
               className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md"
             >
-              Sign in with Google
+              Sign in as admin
             </button>
           </div>
         ) : (

@@ -238,7 +238,8 @@ All shared data is stored in PostgreSQL (Cloud SQL) using Drizzle ORM. All resou
 ### Entity Relationship Overview
 
 ```text
-users (uid PK-unique)
+users (uid PK-unique, admin only)
+  ├──< auth_sessions        (token_hash PK, expires_at)
   ├──< definitions          (id PK, kind, content, inputs, outputs, mandatory, attached_files, content_hash)
   ├──< mcp_servers          (id PK, key, opencode_json, github_json, content_hash)
   ├──< binary_files         (id PK, filename, mime_type, size_bytes, content bytea)
@@ -253,14 +254,17 @@ sync_events (revision serial PK — monotonic change log across all shared resou
 ### Table Reference
 
 #### 1. `users`
-Tracks verified Google accounts auto-provisioned upon first authenticated write.
+Contains the sole local `admin` account, provisioned by `npm run db:migrate-admin`. A check constraint rejects other UIDs; registration is unavailable.
 
 | Column | Type | Constraints / Default | Notes |
 | --- | --- | --- | --- |
 | `id` | `serial` | `PRIMARY KEY` | Internal surrogate key |
-| `uid` | `text` | `NOT NULL UNIQUE` | Firebase Auth UID (foreign-key target for all owned tables) |
-| `email` | `text` | `NOT NULL` | Verified email address (never returned in public catalog responses) |
+| `uid` | `text` | `NOT NULL UNIQUE`, admin-only check | Fixed `admin` UID (foreign-key target for all owned tables) |
+| `email` | `text` | `NOT NULL` | Empty for the local admin; never returned in public catalog responses |
+| `password_hash` | `text` | Nullable until provisioning | Salted scrypt hash; login is unavailable until configured |
 | `created_at` | `timestamp` | `DEFAULT now() NOT NULL` | First-seen timestamp |
+
+`auth_sessions` stores `token_hash` (SHA-256 primary key), `owner_id` (foreign key to `users.uid`, cascading delete), and `expires_at` (required timestamp). Raw session tokens and passwords are never stored. Sessions expire after 12 hours; expired rows are cleaned up on login.
 
 #### 2. `definitions`
 Stores Stations, AI Agents, Skills, and Workflow Policies.
@@ -407,6 +411,8 @@ Schema changes are additive and tracked via Drizzle migrations:
 | --- | --- |
 | `drizzle/0000_workspace_schema.sql` | Initial baseline creating all 9 tables and foreign keys to `users(uid)`. |
 | `drizzle/0001_workspace_agents.sql` | Adds `extra_agent_ids jsonb NOT NULL DEFAULT '[]'` to `workflow_collections`. |
+| `drizzle/0002_admin_account.sql` | Adds password hashes and admin sessions. Apply through `npm run db:migrate-admin` to transfer ownership and provision the sole admin account safely. |
+| `drizzle/0003_skill_attached_files.sql` | Adds `definitions.attached_files jsonb NOT NULL DEFAULT '[]'` for supporting-file associations, including catalog imports. |
 | `src/db/migrations/workspace-files.sql` | Idempotent additive migration ensuring `file_ids jsonb NOT NULL DEFAULT '[]'` exists on `workflow_collections`. |
 
 ---

@@ -103,7 +103,7 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
   const handlePublishWorkflow = useCallback(
     async (workflowId?: string) => {
       if (!canContribute) {
-        showNotice('Sign in with Google to save or publish workflows to the shared database.');
+        showNotice('Sign in as admin to save or publish workflows to the shared database.');
         return;
       }
 
@@ -158,7 +158,7 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
   const handleSaveWorkflowCollection = useCallback(
     async (input: WorkflowCollectionInput): Promise<string | null> => {
       if (!canContribute) {
-        showNotice('Sign in with Google to save workspaces.');
+        showNotice('Sign in as admin to save workspaces.');
         return null;
       }
 
@@ -245,7 +245,7 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
       mode: 'toggle' | 'add',
     ): Promise<boolean> => {
       if (!canContribute) {
-        showNotice('Sign in with Google to update workspaces.');
+        showNotice('Sign in as admin to update workspaces.');
         return false;
       }
       const targetCollection = workflowCollections.find((c) => c.id === collectionId);
@@ -313,7 +313,7 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
       if (!canDeleteCollection(collectionId)) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to delete workspaces.'
+            ? 'Sign in as admin to delete workspaces.'
             : 'Only workspaces you created can be deleted.',
         );
         return;
@@ -643,7 +643,7 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
       if (!canDeleteWorkflow(workflowId)) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to delete shared workflows.'
+            ? 'Sign in as admin to delete shared workflows.'
             : 'Only workflows you published can be deleted from the shared database.',
         );
         return;
@@ -834,7 +834,7 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
       if (mode === 'merge-library') {
         if (!canContribute) {
           showNotice(
-            'Sign in with Google to upload imported definitions or MCP servers to the shared library.',
+            'Sign in as admin to upload imported definitions or MCP servers to the shared library.',
           );
           return;
         }

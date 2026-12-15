@@ -100,7 +100,7 @@ function AppShell() {
     handleDeleteWorkflowCollection,
     handleReloadCatalog,
   } = useWorkspace();
-  const { user, signInWithGoogle } = useAuth();
+  const { user, requestSignIn } = useAuth();
   const [settingsTab, setSettingsTab] = useState<'security' | 'skills' | 'api'>('security');
   const [tourOpen, setTourOpen] = useState(false);
   const [hasSeenTour, setHasSeenTour] = useState(readTourSeen);
@@ -227,7 +227,7 @@ function AppShell() {
               ) : (
                 <ApiSyncSettings
                   canContribute={canContribute}
-                  onRequestSignIn={() => void signInWithGoogle()}
+                  onRequestSignIn={() => void requestSignIn()}
                 />
               )}
             </Suspense>
@@ -268,13 +268,13 @@ function AppShell() {
             canDeleteMcpServer={canDeleteMcpServer}
             canEditBinaryFile={canEditBinaryFile}
             canDeleteBinaryFile={canDeleteBinaryFile}
-            onRequestSignIn={() => void signInWithGoogle()}
+            onRequestSignIn={() => void requestSignIn()}
             skillUploadError={skillUploadError}
             onDismissSkillUploadError={clearSkillUploadError}
             onUploadFiles={handleUploadFiles}
             onCreateNew={(inferredKind) => {
               if (!canContribute) {
-                showNotice('Sign in with Google to add new stations, agents, skills, or policies.');
+                showNotice('Sign in as admin to add new stations, agents, skills, or policies.');
                 return;
               }
               openModal({ type: 'definition', definition: null, defaultKind: inferredKind });
@@ -285,7 +285,7 @@ function AppShell() {
             onDeleteDefinition={handleDeleteDefinition}
             onCreateMcpServer={() => {
               if (!canContribute) {
-                showNotice('Sign in with Google to add a new MCP server configuration.');
+                showNotice('Sign in as admin to add a new MCP server configuration.');
                 return;
               }
               openModal({ type: 'mcp', server: null });
@@ -333,7 +333,7 @@ function AppShell() {
             onSaveWorkflowCollection={handleSaveWorkflowCollection}
             onAssignWorkflowsToCollection={handleAssignWorkflowsToCollection}
             onDeleteWorkflowCollection={handleDeleteWorkflowCollection}
-            onRequestSignIn={() => void signInWithGoogle()}
+            onRequestSignIn={() => void requestSignIn()}
             onSwitchWorkflow={(workflowId) => {
               handleSwitchWorkflow(workflowId);
               dispatchUi({ type: 'SET_VIEW', view: 'editor' });

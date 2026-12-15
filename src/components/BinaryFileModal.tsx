@@ -167,7 +167,7 @@ export function BinaryFileModal({
     }
 
     if (!canContribute) {
-      setValidationError('Sign in with Google to upload files to the shared library.');
+      setValidationError('Sign in as admin to upload files to the shared library.');
       return;
     }
     if (!selectedFile) {
@@ -269,7 +269,7 @@ export function BinaryFileModal({
 
           {!isEditing && !canContribute && (
             <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200">
-              <span>Sign in with a verified Google account to upload files (max {MAX_BINARY_FILE_LABEL}).</span>
+              <span>Sign in as admin to upload files (max {MAX_BINARY_FILE_LABEL}).</span>
               {onRequestSignIn && (
                 <button
                   type="button"

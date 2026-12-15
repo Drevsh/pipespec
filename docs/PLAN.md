@@ -8,7 +8,7 @@ This living plan tracks the creation of comprehensive technical documentation an
 
 - [x] **1. Project Structure & Architecture** (`/docs/project-structure.md`)
   - Complete repository tree (root config, Drizzle migrations, Express server, React SPA layers)
-  - End-to-end system architecture (Browser SPA, Express API, PostgreSQL / Cloud SQL, Firebase Auth, external synchronizers)
+  - End-to-end system architecture (Browser SPA, Express API, PostgreSQL / Cloud SQL, admin sessions, external synchronizers)
   - Frontend state management (`AuthContext`, `WorkspaceContext`, `uiReducer`, `historyReducer`, persistence & cloud sync hooks)
   - Server entry point, middleware pipeline, and native Node.js TypeScript module boundary (`.ts` extension invariant)
 
@@ -20,7 +20,7 @@ This living plan tracks the creation of comprehensive technical documentation an
   - Browser-local persistence (`localStorage` keys, schema migrations v0 → v2, draft vs. published state)
 
 - [x] **3. REST API, Authentication & Synchronizer Protocol** (`/docs/api-reference.md`)
-  - Authentication & authorization model (Firebase ID token verification with `email_verified`, scoped `ps_live_*` SHA-256 API keys, public read vs. owner/creator write semantics)
+  - Authentication & authorization model (expiring admin sessions, scoped `ps_live_*` SHA-256 API keys, public read vs. owner/creator write semantics)
   - Full `/api/v1/*` reference: Catalog, Sync Manifest (`ETag`/`304`), Incremental Changes, Definitions (CRUD, batch upload, catalog skill import), MCP Servers, Workflows & compiled bundles, Workspaces / Collections & multi-workflow bundles, Skill Catalogs, Binary Files (multipart upload & sandboxed downloads), and API Key management
   - Dev-only `/api/demo-skill-catalog` mock server
   - Recommended external synchronizer service polling, ETag caching, and incremental delta-sync pattern
@@ -51,7 +51,7 @@ This living plan tracks the creation of comprehensive technical documentation an
 ## Part III — Security, Operations & Index
 
 - [x] **6. Security Model, Operations & Development Guide** (`/docs/security-and-operations.md`)
-  - Security architecture (zero-PII public catalog, Firebase Auth-only identity, hashed scoped API keys, ownership checks, sandboxed binary downloads, advisory vs. enforced boundaries, retired Firestore history)
+  - Security architecture (zero-PII public catalog, local admin identity, hashed scoped API keys, ownership checks, sandboxed binary downloads, advisory vs. enforced boundaries, retired Firestore history)
   - Local development workflow, environment variables (`.env.example`), automated testing (`tsx --test`), linting, and production builds
   - Database migrations, Cloud Run + Cloud SQL deployment (including native Node.js TypeScript constraints), and on-premise self-hosting notes
 

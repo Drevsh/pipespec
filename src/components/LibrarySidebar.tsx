@@ -617,10 +617,10 @@ export function LibrarySidebar({
                           section.kind === 'skill'
                             ? canContribute
                               ? 'Upload Skill (.md, .zip, or .md + files)'
-                              : 'Sign in with Google to upload Skill (.md, .zip, or .md + files)'
+                              : 'Sign in as admin to upload Skill (.md, .zip, or .md + files)'
                             : canContribute
                               ? `Upload ${section.singular} .md`
-                              : `Sign in with Google to upload ${section.singular} .md`
+                              : `Sign in as admin to upload ${section.singular} .md`
                         }
                         className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                           canContribute
@@ -637,7 +637,7 @@ export function LibrarySidebar({
                         title={
                           canContribute
                             ? `New ${section.singular}`
-                            : `Sign in with Google to add a new ${section.singular}`
+                            : `Sign in as admin to add a new ${section.singular}`
                         }
                         className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                           canContribute

@@ -2,7 +2,9 @@
 
 ## Authentication and storage
 
-Firebase is used only for Google sign-in and server-side ID-token verification. All shared catalog data, workspaces, skill catalogs, workflows, MCP configurations, and file contents are stored in PostgreSQL through the REST API. There is no Firestore storage fallback.
+Interactive authentication uses a single local `admin` account. Google/Firebase sign-in and registration are not available. Passwords are stored as salted scrypt hashes; random, 12-hour session tokens are stored only as SHA-256 hashes in PostgreSQL. The browser restores its session using an HttpOnly, SameSite=Strict cookie (Secure in production) and holds its Bearer token in memory. Logout revokes the server-side session. All shared catalog data, workspaces, skill catalogs, workflows, MCP configurations, and file contents are stored in PostgreSQL through the REST API. There is no Firestore storage fallback.
+
+Run `npm run db:migrate-admin` with `ADMIN_PASSWORD` and the SQL migration credentials configured before deploying this version. The transactional migration transfers all resource and API-key ownership and sync actors to `admin`, removes other accounts, and enforces an admin-only database constraint. It verifies resource counts and non-ownership content before committing. Existing API keys retain their scopes, expiration and revocation state; revoke them explicitly if prior holders must lose access. A temporary weak password must not be used on a publicly exposed service.
 
 The `catalogSerializer` module is a pure shared wire-format serializer used by the PostgreSQL API; it does not connect to Firestore.
 
@@ -46,7 +48,7 @@ When enabled, exports, including workspace backups, contain the shared policy an
 
 ## HTTP skill catalogs
 
-Settings lists public catalog URLs stored in PostgreSQL. Verified contributors can add URLs and remove their own; only the original contributor can update an imported skill. Import is manual and uses direct browser requests without credentials, so catalogs must allow CORS and redirects are not supported. URLs must not contain credentials, query parameters, or fragments; never publish secrets in a URL. An import downloads only the skill entry Markdown, reports omitted supporting files, and does not import scripts or references. Review imported instructions before using them. Security network policy is advisory for workflow execution and does not govern the editor's catalog requests.
+Settings lists public catalog URLs stored in PostgreSQL. The admin can add and remove URLs and import skills. Import is manual and uses direct browser requests without credentials, so catalogs must allow CORS and redirects are not supported. URLs must not contain credentials, query parameters, or fragments; never publish secrets in a URL. An import downloads the entry Markdown and every listed supporting file, storing the bytes and skill attachments in one transaction. Supporting files are not executed by PipeSpec; review instructions, scripts, and references before using them. Portable relative paths are required; traversal, hidden segments, duplicate paths, and collisions with `SKILL.md` are rejected. Limits are 200 skills, 50 supporting files per skill, 200 supporting files overall, 10 MB per supporting file, and 20 MB total. Missing files abort the import. Reimports update stable file IDs; removed attachments do not delete Library files. Security network policy is advisory for workflow execution and does not govern the editor's catalog requests.
 
 Catalog URLs and imported skills are saved through authenticated PostgreSQL API routes.
 
@@ -54,7 +56,7 @@ For local testing, `npm run dev` serves a public, CORS-enabled demo catalog at `
 
 ## PostgreSQL API access model
 
-Catalog reads are public. Interactive writes require a Firebase ID token with a verified email; API-key writes require an active key with `write:catalog` scope. The server derives ownership from the authenticated principal, checks ownership for updates and deletes, validates input, and assigns database timestamps. API keys cannot manage other API keys: key management requires an authenticated Firebase user. File contents are served through the PostgreSQL-backed file API, with the existing size and metadata validation.
+Catalog reads are public. Interactive writes require an active admin session; API-key writes require an active admin-owned key with `write:catalog` scope. The server derives ownership from the authenticated principal, checks ownership for updates and deletes, validates input, and assigns database timestamps. API keys cannot manage other API keys: key management requires an authenticated admin session. File contents are served through the PostgreSQL-backed file API, with the existing size and metadata validation.
 
 ## Historical Firestore specification
 

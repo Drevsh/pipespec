@@ -1,5 +1,10 @@
 import type { MarkdownDefinition } from '../../types/pipeline.ts';
 import { parseMarkdownDefinition } from '../../utils/markdownParser.ts';
+import { MAX_BINARY_FILE_BYTES } from '../../utils/binaryFiles.ts';
+import { MAX_SKILL_ATTACHED_FILES, sanitizeSkillRelativePath } from '../../utils/skillAttachments.ts';
+import {
+  isSafeSkillFilePath, MAX_CATALOG_FILES, MAX_CATALOG_IMPORT_BYTES, type CatalogFileUpload,
+} from './skillFiles.ts';
 
 const MAX_INDEX_BYTES = 500_000;
 const MAX_SKILL_BYTES = 100_000;
@@ -25,7 +30,7 @@ export async function catalogId(value: string): Promise<string> {
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function fetchText(url: URL, maxBytes: number): Promise<string> {
+async function fetchBytes(url: URL, maxBytes: number) {
   let response: Response;
   try {
     response = await fetch(url, { credentials: 'omit', redirect: 'error' });
@@ -59,17 +64,25 @@ async function fetchText(url: URL, maxBytes: number): Promise<string> {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
+  return { bytes, mimeType: response.headers.get('content-type')?.split(';')[0] || 'application/octet-stream' };
+}
+
+async function fetchText(url: URL, maxBytes: number): Promise<string> {
+  const { bytes } = await fetchBytes(url, maxBytes);
   return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
 }
 
-function isSafeFilePath(path: string): boolean {
-  return path.length > 0 && path.length <= 512 &&
-    path.split('/').every((part) => part.length > 0 && part !== '.' && part !== '..' && !/[\\\u0000-\u001f\u007f]/.test(part));
+function toBase64(bytes: Uint8Array): string {
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 8192) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+  }
+  return btoa(binary);
 }
 
 export interface SkillCatalogImport {
   definitions: MarkdownDefinition[];
-  omittedFiles: string[];
+  files: CatalogFileUpload[];
 }
 
 export function partitionCatalogSkills(
@@ -108,21 +121,36 @@ export async function fetchSkillCatalog(rawUrl: string): Promise<SkillCatalogImp
   }
 
   const definitions: MarkdownDefinition[] = [];
-  const omittedFiles: string[] = [];
+  const files: CatalogFileUpload[] = [];
+  let totalBytes = 0;
   const names = new Set<string>();
   for (const item of index.skills) {
     if (typeof item !== 'object' || item === null || !('name' in item) || typeof item.name !== 'string' ||
-      item.name.length > 128 || item.name.includes('/') || !isSafeFilePath(item.name) ||
+      item.name.length > 128 || item.name.includes('/') || !isSafeSkillFilePath(item.name) ||
       !('files' in item) || !Array.isArray(item.files) || item.files.length > 200 ||
-      !item.files.every((path: unknown) => typeof path === 'string' && isSafeFilePath(path))) {
+      !item.files.every((path: unknown) => typeof path === 'string' && isSafeSkillFilePath(path))) {
       throw new Error('Catalog contains an invalid skill name or file path.');
     }
     if (names.has(item.name)) throw new Error(`Catalog contains duplicate skill "${item.name}".`);
     names.add(item.name);
     const entryFile = item.files.includes('SKILL.md') ? 'SKILL.md' : `${item.name}.md`;
     if (!item.files.includes(entryFile)) throw new Error(`Skill "${item.name}" has no SKILL.md or ${item.name}.md.`);
+    const listedPaths = new Set(item.files.map((path: string) => path.toLowerCase()));
+    if (listedPaths.size !== item.files.length) throw new Error(`Skill "${item.name}" contains duplicate file paths.`);
+    const supportingPaths: string[] = item.files.filter((path: string) => path !== entryFile);
+    if (supportingPaths.some((path) => path.toLowerCase() === 'skill.md')) {
+      throw new Error(`Skill "${item.name}" has a supporting file that conflicts with SKILL.md.`);
+    }
+    if (supportingPaths.length > MAX_SKILL_ATTACHED_FILES ||
+      supportingPaths.some((path) => sanitizeSkillRelativePath(path) !== path)) {
+      throw new Error(`Invalid supporting files for "${item.name}": use portable relative paths and at most ${MAX_SKILL_ATTACHED_FILES} files.`);
+    }
+    if (files.length + supportingPaths.length > MAX_CATALOG_FILES) {
+      throw new Error(`Catalog imports are limited to ${MAX_CATALOG_FILES} supporting files.`);
+    }
     const skillUrl = new URL(`${encodeURIComponent(item.name)}/${encodeURIComponent(entryFile)}`, base);
     const text = await fetchText(skillUrl, MAX_SKILL_BYTES);
+    totalBytes += new TextEncoder().encode(text).byteLength;
     if (!text.trim()) throw new Error(`Skill "${item.name}" is empty.`);
     const id = `catalog-skill-${await catalogId(`${base.href}\n${item.name}`)}`;
     const definition = parseMarkdownDefinition(`${item.name}.md`, text, 'skill', id, 'skill');
@@ -133,10 +161,16 @@ export async function fetchSkillCatalog(rawUrl: string): Promise<SkillCatalogImp
       [...(definition.inputs ?? []), ...(definition.outputs ?? [])].some((value) => value.length > 200)) {
       throw new Error(`Skill "${item.name}" exceeds a database metadata limit.`);
     }
-    definitions.push(definition);
-    for (const path of item.files) {
-      if (path !== entryFile) omittedFiles.push(`${item.name}/${path}`);
+    for (const path of supportingPaths) {
+      const fileUrl = new URL(`${encodeURIComponent(item.name)}/${path.split('/').map(encodeURIComponent).join('/')}`, base);
+      const { bytes, mimeType } = await fetchBytes(fileUrl, Math.min(MAX_BINARY_FILE_BYTES, MAX_CATALOG_IMPORT_BYTES - totalBytes));
+      totalBytes += bytes.byteLength;
+      const fileId = `catalog-file-${await catalogId(`${id}\n${path}`)}`;
+      files.push({ id: fileId, skillId: id, path, mimeType, contentBase64: toBase64(bytes) });
+      (definition.attachedFiles ??= []).push({ binaryFileId: fileId, relativePath: path });
     }
+    if (totalBytes > MAX_CATALOG_IMPORT_BYTES) throw new Error('Catalog import exceeds the 20 MB total size limit.');
+    definitions.push(definition);
   }
-  return { definitions, omittedFiles };
+  return { definitions, files };
 }

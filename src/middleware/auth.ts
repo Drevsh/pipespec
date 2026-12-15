@@ -1,8 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { DecodedIdToken } from 'firebase-admin/auth';
 import { findApiKeyByHash, touchApiKeyLastUsed } from '../db/apiKeys.ts';
-import { getOrCreateUser } from '../db/users.ts';
-import { adminAuth } from '../lib/firebase-admin.ts';
+import { isSessionActive } from '../db/authSessions.ts';
+import { ADMIN_UID } from '../server/adminAuthHelpers.ts';
 import {
   type ApiKeyScope,
   hasRequiredScope,
@@ -15,34 +14,34 @@ import {
 export interface AuthPrincipal {
   uid: string;
   email?: string;
-  authType: 'firebase' | 'api-key';
+  authType: 'session' | 'api-key';
   apiKeyId?: string;
   scopes: ApiKeyScope[];
 }
 
 export interface AuthRequest extends Request {
-  user?: DecodedIdToken;
+  user?: { uid: string; email?: string };
   authPrincipal?: AuthPrincipal;
 }
 
 export interface RequirePrincipalOptions {
   scope?: ApiKeyScope;
-  firebaseOnly?: boolean;
+  sessionOnly?: boolean;
 }
 
 async function resolveBearerToken(
   token: string,
   options: RequirePrincipalOptions,
 ): Promise<
-  | { ok: true; principal: AuthPrincipal; decodedToken?: DecodedIdToken }
+  | { ok: true; principal: AuthPrincipal }
   | { ok: false; status: number; error: string }
 > {
   if (isApiKeyToken(token)) {
-    if (options.firebaseOnly) {
+    if (options.sessionOnly) {
       return {
         ok: false,
         status: 403,
-        error: 'API keys cannot manage API keys. Sign in with Google to manage keys.',
+        error: 'API keys cannot manage API keys. Sign in as admin to manage keys.',
       };
     }
 
@@ -59,7 +58,7 @@ async function resolveBearerToken(
       };
     }
 
-    if (!record || !verifyApiKeyHash(token, record.keyHash)) {
+    if (!record || record.ownerId !== ADMIN_UID || !verifyApiKeyHash(token, record.keyHash)) {
       return {
         ok: false,
         status: 401,
@@ -96,44 +95,31 @@ async function resolveBearerToken(
     };
   }
 
-  let decodedToken: DecodedIdToken;
+  let active: boolean;
   try {
-    decodedToken = await adminAuth.verifyIdToken(token);
+    active = await isSessionActive(token);
   } catch (error) {
-    console.error('Error verifying Firebase ID token:', error);
-    return {
-      ok: false,
-      status: 401,
-      error: 'Unauthorized: Invalid or expired sign-in token.',
-    };
-  }
-
-  if (decodedToken.email_verified !== true) {
-    return {
-      ok: false,
-      status: 403,
-      error: 'A verified Google account email is required to modify shared catalog resources.',
-    };
-  }
-
-  try {
-    await getOrCreateUser(decodedToken.uid, decodedToken.email || '');
-  } catch (error) {
-    console.error('Failed to sync authenticated user to Cloud SQL:', error);
+    console.error('Session validation failed:', error);
     return {
       ok: false,
       status: 500,
-      error: 'Unable to prepare your account in the database right now.',
+      error: 'Unable to validate your session right now.',
+    };
+  }
+
+  if (!active) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Unauthorized: Invalid or expired sign-in session.',
     };
   }
 
   return {
     ok: true,
-    decodedToken,
     principal: {
-      uid: decodedToken.uid,
-      email: decodedToken.email || '',
-      authType: 'firebase',
+      uid: ADMIN_UID,
+      authType: 'session',
       scopes: ['read:catalog', 'write:catalog'],
     },
   };
@@ -153,8 +139,8 @@ export function requirePrincipal(options: RequirePrincipalOptions = {}) {
     const token = extractBearerToken(req);
     if (!token) {
       res.status(401).json({
-        error: options.firebaseOnly
-          ? 'Sign in with Google to manage API keys.'
+        error: options.sessionOnly
+          ? 'Sign in as admin to manage API keys.'
           : 'Authorization required. Provide a valid Bearer token or API key.',
       });
       return;
@@ -167,15 +153,7 @@ export function requirePrincipal(options: RequirePrincipalOptions = {}) {
     }
 
     req.authPrincipal = result.principal;
-    if (result.decodedToken) {
-      req.user = result.decodedToken;
-    } else {
-      // Compatibility shim for routes that inspect req.user?.uid
-      req.user = {
-        uid: result.principal.uid,
-        email: result.principal.email ?? '',
-      } as DecodedIdToken;
-    }
+    req.user = { uid: result.principal.uid, email: result.principal.email };
     next();
   };
 }
@@ -209,9 +187,7 @@ export const verifyOptionalReadAuth = async (
   }
 
   req.authPrincipal = result.principal;
-  if (result.decodedToken) {
-    req.user = result.decodedToken;
-  }
+  req.user = { uid: result.principal.uid, email: result.principal.email };
   next();
 };
 

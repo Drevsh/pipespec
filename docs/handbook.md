@@ -56,14 +56,14 @@ PipeSpec is organized around five primary views in the top navigation bar, plus 
 | **Tour (`?`)** | Re-open the 10-step Interactive Editor Tour at any time. |
 | **Theme Toggle (Sun / Moon)** | Switch between Light Mode and Dark Mode (persisted in your browser). |
 | **Import** | Load `.zip` bundles, native `.opencode/` / `.claude/` / `.github/` folders, `pipeline.json`, MCP configs, or Markdown files. |
-| **Sign in / Account Menu** | Sign in with a verified Google account to publish workflows, contribute library items, create Workspaces, and mint API keys. |
+| **Sign-In / Account Menu** | Sign in as `admin` with the provisioned password to publish workflows, contribute library items, create Workspaces, and mint API keys. No registration is available. |
 | **Export Bundle** | Preview the exact generated directory tree and download a compiled `.zip` bundle or standalone `WORKFLOW.md`. |
 
 ### Anonymous Browsing vs. Signed-In Contributing
 
 PipeSpec supports a zero-friction local workflow right out of the box, paired with a shared PostgreSQL catalog when signed in:
 
-| Action | Anonymous (No Sign-In) | Signed In (Verified Google Account) |
+| Action | Anonymous (No Sign-In) | Signed In (Admin) |
 | --- | --- | --- |
 | Browse shared Stations, Agents, Skills, Policies, MCP Servers, Workflows, and Workspaces | Yes | Yes |
 | Design, edit, import, and test pipelines on the visual canvas (saved automatically in browser `localStorage`) | Yes | Yes |
@@ -371,7 +371,7 @@ Click **Library** in the top navigation bar to open the full-page **Markdown Lib
 
 ### Authoring & Uploading Each Resource Type
 
-> **Permissions Reminder:** Anyone can view and preview every shared library item. Creating, uploading, editing, or deleting items requires signing in with Google; only the item's owner can edit or delete their uploaded items.
+> **Permissions Reminder:** Anyone can view and preview every shared library item. Creating, uploading, editing, or deleting shared items requires signing in as admin. Existing shared data belongs to admin after migration.
 
 1. **Stations (`.md`)**:
    - Click **`+ New`** to author a station with Markdown instructions, tags, and YAML frontmatter `inputs` / `outputs` artifact contracts.
@@ -579,9 +579,12 @@ Open **Settings → Skills catalog** to connect PipeSpec to external HTTP skill 
 ![Settings Skills catalog view for registering external HTTP skill catalog URLs](./images/settings-skills-catalog.png)
 
 1. Paste an HTTPS catalog base URL (or `http://localhost:3000/api/demo-skill-catalog/` in local development to try the built-in demo catalog) and click **`Add catalog`**.
-2. PipeSpec fetches the catalog index via its server-side SSRF-protected proxy and displays all discovered skills with their names, descriptions, and tags.
+2. PipeSpec fetches `index.json` and the listed files directly from your browser, without credentials. The catalog must allow CORS; redirects are not supported.
 3. Select the skills you want and import them into your shared Library in one click.
    - If a skill with the same ID already exists and belongs to another user, PipeSpec safely skips it and reports the skipped entries so nobody's work is overwritten.
+   - `SKILL.md` (or `<name>.md` when `SKILL.md` is absent) becomes the skill entry. Every other listed file is downloaded and attached to that skill, retaining its relative path in exports. For example, `git-release.md` exports as `SKILL.md` beside `references/release-policy.md`.
+   - Supporting files appear in the Library **Files** tab and the skill's **Attached Files** section. Reimporting updates the same skill and files; files removed from the catalog remain in the Library but are no longer attached to the imported skill.
+   - Imports allow up to 200 skills, 50 supporting files per skill, 200 supporting files overall, 10 MB per supporting file, and 20 MB total. Paths must be portable relative paths without traversal or hidden segments. A missing or invalid supporting file aborts the import rather than saving an incomplete skill.
 
 ### 10.3 API & Sync — Personal API Keys & External Synchronizers
 
@@ -603,7 +606,7 @@ Right at the top of the **Synchronizer quick-start** card, PipeSpec shows:
 
 #### Creating & Managing Personal API Keys (Signed In)
 
-1. Sign in with your Google account and open **Settings → API & Sync**.
+1. Sign in as admin and open **Settings → API & Sync**.
 2. In the **Personal API keys** card, enter a descriptive **Key Name** (e.g., `repo-sync-daemon`), choose scopes:
    - **`read:catalog`**: Read-only access to manifests, changes, workflows, collections, files, and compiled bundles (recommended for pull synchronizers).
    - **`write:catalog`**: Adds permission to create/update/delete your own catalog items via REST (for CI/CD publishers).
@@ -643,7 +646,7 @@ Every cycle in a PipeSpec graph must include at least one edge whose Transition 
 One of the station's declared `inputs` (from its Markdown frontmatter) does not match any `outputs` declared by upstream stations (or edge handoff labels) along incoming non-retry paths. Either connect an upstream station that produces that artifact, add a matching handoff label, or edit the station's source `.md` frontmatter if the input is no longer required.
 
 **Why can't I publish a workflow or upload a file?**
-Anonymous visitors can design, import, and export locally, while writing to the shared PostgreSQL catalog requires signing in with a verified Google account (top-right **`Sign in`** button). Also verify uploaded files are **10 MB or smaller**.
+Anonymous visitors can design, import, and export locally, while writing to the shared PostgreSQL catalog requires signing in as admin (top-right **`Sign-In`** button). Also verify uploaded files are **10 MB or smaller**.
 
 **How do I share a curated multi-workflow setup with teammates?**
 Create a **Workspace** containing your workflows and Workspace-wide Agents, Skills, MCP Servers, and Files, then share its `?collection=<slug>` URL—or mint a `read:catalog` API key under **Settings → API & Sync** so teammates' local synchronizer scripts can pull `/api/v1/collections/<slug>/bundle?format=zip` automatically.

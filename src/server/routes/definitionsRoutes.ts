@@ -1,4 +1,4 @@
-import type { Response, Router } from 'express';
+import express, { type Response, type Router } from 'express';
 import {
   batchUpsertDefinitions,
   deleteDefinitionById,
@@ -10,6 +10,7 @@ import { type AuthRequest, verifyOptionalReadAuth } from '../../middleware/auth.
 import {
   isValidCatalogResourceId,
   normalizeDefinitionWriteInput,
+  normalizeCatalogFileUploads,
   parseUpdatedAfter,
   VALID_DEFINITION_KINDS,
 } from '../catalogApiHelpers.ts';
@@ -127,7 +128,7 @@ export function registerDefinitionsRoutes(router: Router, { requireWrite, jsonBo
   router.post(
     '/definitions/import-catalog-skills',
     requireWrite,
-    jsonBody,
+    express.json({ limit: '30mb' }),
     async (req: AuthRequest, res: Response) => {
       const uid = req.authPrincipal?.uid;
       if (!uid) {
@@ -150,12 +151,15 @@ export function registerDefinitionsRoutes(router: Router, { requireWrite, jsonBo
             uid,
           ),
         );
+        const files = normalizeCatalogFileUploads(body.files, normalized);
         const result = await batchUpsertDefinitions(normalized, uid, {
           skipForeignOrNonSkill: true,
+          files,
         });
         res.status(200).json({
           saved: result.saved,
           skipped: result.skipped,
+          files: result.files,
           revision: result.revision,
         });
       } catch (error) {

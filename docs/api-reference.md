@@ -12,11 +12,11 @@ Unknown `/api/*` paths return HTTP `404` JSON (`{ "error": "API endpoint not fou
 
 PipeSpec accepts two Bearer token types in the `Authorization: Bearer <token>` header:
 
-1. **Firebase ID Token** (Browser SPA)
-   - Obtained via Firebase Google sign-in (`user.getIdToken()`).
-   - Verified server-side via `firebase-admin` `adminAuth.verifyIdToken()`.
-   - Requires `email_verified === true`.
-   - Grants `['read:catalog', 'write:catalog']` and auto-provisions the user's row in PostgreSQL `users`.
+1. **Admin Session Token** (Browser SPA)
+   - Obtained from `POST /api/auth/login` with JSON `{ "username": "admin", "password": "<configured password>" }`.
+   - Random opaque token, verified against its SHA-256 hash in PostgreSQL; expires after 12 hours.
+   - Grants `['read:catalog', 'write:catalog']` as the sole `admin` user. No registration or Google sign-in is available.
+   - An HttpOnly, SameSite=Strict cookie (Secure in production) allows `GET /api/auth/session` to restore `{ user, token }`. Login and restoration responses use `Cache-Control: no-store`; `POST /api/auth/logout` revokes the session and clears the cookie.
 2. **Scoped Personal API Key** (External Synchronizers & CI/CD)
    - Format: `ps_live_<32-char base64url>` (prefix `ps_live_`).
    - Verified via SHA-256 hash lookup + constant-time `crypto.timingSafeEqual`.
@@ -24,15 +24,15 @@ PipeSpec accepts two Bearer token types in the `Authorization: Bearer <token>` h
    - Supports two scopes:
      - `read:catalog` — read & sync endpoints (also validates active keys on public endpoints).
      - `write:catalog` — full read + write access (implicitly grants `read:catalog`).
-   - **Cannot manage API keys:** `/api/v1/api-keys` enforces `firebaseOnly: true` (`403` if called with an API key).
+   - **Cannot manage API keys:** `/api/v1/api-keys` enforces `sessionOnly: true` (`403` if called with an API key).
 
 ### Middleware Modes
 
 | Middleware | Behavior |
 | --- | --- |
 | `verifyOptionalReadAuth` | Allows anonymous public reads. If an `Authorization` header is supplied, it is strictly validated (revoked/expired/malformed credentials return `401`; missing `read:catalog` scope returns `403`). |
-| `requireAuth` / `requirePrincipal({ scope: 'write:catalog' })` | Requires a valid Firebase ID token or `write:catalog` API key. Returns `401` if missing/invalid, `403` if unverified email or insufficient scope. |
-| `requirePrincipal({ firebaseOnly: true })` | Requires a verified Firebase ID token. Rejects API keys with `403`. |
+| `requireAuth` / `requirePrincipal({ scope: 'write:catalog' })` | Requires a valid admin session or `write:catalog` API key. Returns `401` if missing/invalid, `403` if insufficient scope. |
+| `requirePrincipal({ sessionOnly: true })` | Requires an active admin session. Rejects API keys with `403`. |
 
 ### Ownership & Write Rules
 
@@ -81,9 +81,9 @@ PipeSpec accepts two Bearer token types in the `Authorization: Bearer <token>` h
 | **Binary Files** | `POST /api/v1/binary-files` | Write | Multipart upload (`file` field, max 10 MB) |
 | **Binary Files** | `PATCH /api/v1/binary-files/:id` | Write (owner) | Update `name`, `description`, `tags` |
 | **Binary Files** | `DELETE /api/v1/binary-files/:id` | Write (owner) | Delete binary file |
-| **API Keys** | `GET /api/v1/api-keys` | Firebase Only | List caller's personal API keys (metadata only) |
-| **API Keys** | `POST /api/v1/api-keys` | Firebase Only | Mint a new scoped API key (returns secret once) |
-| **API Keys** | `DELETE /api/v1/api-keys/:id` | Firebase Only | Revoke an API key |
+| **API Keys** | `GET /api/v1/api-keys` | Admin Session | List admin's API keys (metadata only) |
+| **API Keys** | `POST /api/v1/api-keys` | Admin Session | Mint a new scoped API key (returns secret once) |
+| **API Keys** | `DELETE /api/v1/api-keys/:id` | Admin Session | Revoke an API key |
 | **Dev Mock** | `GET /api/demo-skill-catalog/*` | Dev Only | Local CORS-enabled mock HTTP skill catalog (`NODE_ENV !== 'production'`) |
 
 ---
@@ -175,7 +175,7 @@ Returns an ordered page of `sync_events` occurring strictly after `sinceRevision
 - **`POST /api/v1/definitions`** — Body: `{ "definition": MarkdownDefinition }` (or fields at top level). Validates via `serializeDefinition` (including sanitized `attachedFiles` links on `kind: 'skill'` definitions) and upserts (rejects with `403` if an existing ID belongs to another user). Returns `201 Created` (or `200 OK`) with `{ "definition", "revision" }`.
 - **`PUT /api/v1/definitions/:id`** — Owner-only update (supports updating `attachedFiles` on skills). Returns `{ "definition", "revision" }`.
 - **`POST /api/v1/definitions/batch`** — Body: `{ "definitions": MarkdownDefinition[] }`. Upserts all definitions owned by the caller in a single batch.
-- **`POST /api/v1/definitions/import-catalog-skills`** — Body: `{ "definitions": MarkdownDefinition[] }`. Imports skills fetched from external HTTP skill catalogs, returning `{ "definitions": [...saved], "skipped": [...conflictingIds], "revision" }`.
+- **`POST /api/v1/definitions/import-catalog-skills`** — Body: `{ "definitions": MarkdownDefinition[], "files": CatalogFileUpload[] }`. Each upload has `{ "id", "skillId", "path", "mimeType", "contentBase64" }` and must match a skill's `attachedFiles` entry (`binaryFileId` and `relativePath`). Imports skills and supporting bytes atomically, returning `{ "saved": [...skills], "skipped": [...conflictingNames], "files": [...savedFileMetadata], "revision" }`. Conflicting non-skill or foreign-owned definitions are skipped without saving their files. Reimports replace bytes under stable IDs. Limits: 200 skills, 50 attachments per skill, 200 supporting files, 10 MB per file, 20 MB decoded content overall, and a 30 MB JSON request body. Missing or unmatched uploads return `400`; file contents are never fetched server-side.
 - **`DELETE /api/v1/definitions/:id`** — Owner-only delete. Returns `{ "deleted": true, "id", "revision" }`.
 
 ---
@@ -254,9 +254,9 @@ Both `/api/v1/binary-files` and the legacy alias `/api/binary-files` mount the s
 
 ---
 
-### Personal API Keys (`/api/v1/api-keys`) — Firebase Only
+### Personal API Keys (`/api/v1/api-keys`) - Admin Session Only
 
-All routes require a verified Google Firebase ID token (`API keys return 403`). Maximum **25 active keys per user**.
+All routes require an active admin session (`API keys return 403`). Maximum **25 active keys per user**.
 
 - **`GET /api/v1/api-keys`** — Lists the caller's API keys (metadata only: `id`, `name`, `keyPrefix`, `scopes`, `expiresAt`, `lastUsedAt`, `revokedAt`, `createdAt`).
 - **`POST /api/v1/api-keys`** — Body:

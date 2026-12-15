@@ -32,9 +32,9 @@ function formatApiKeyResponse(record: StoredApiKeyPublic) {
 
 export function createApiKeyRouter() {
   const router = express.Router();
-  const requireFirebaseUser = requirePrincipal({ firebaseOnly: true });
+  const requireAdminSession = requirePrincipal({ sessionOnly: true });
 
-  router.use(requireFirebaseUser);
+  router.use(requireAdminSession);
 
   router.get('/', async (req: AuthRequest, res: Response) => {
     const uid = req.authPrincipal?.uid;

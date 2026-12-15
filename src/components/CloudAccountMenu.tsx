@@ -36,7 +36,7 @@ export function CloudAccountMenu({
   onPublishCurrentWorkflow,
   onReloadCatalog,
 }: CloudAccountMenuProps) {
-  const { user, authReady, authBusy, authError, signInWithGoogle, signOutUser } = useAuth();
+  const { user, authReady, authBusy, authError, requestSignIn, signOutUser } = useAuth();
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -68,10 +68,10 @@ export function CloudAccountMenu({
         <button
           type="button"
           data-testid="topbar-signin-button"
-          aria-label="Sign in with Google"
+          aria-label="Sign-In"
           disabled={authBusy}
-          onClick={() => void signInWithGoogle()}
-          title="Sign in with Google to upload agents, skills, stations, MCP servers, and publish shared workflows"
+          onClick={requestSignIn}
+          title="Sign in to upload agents, skills, stations, MCP servers, and publish shared workflows"
           className="inline-flex items-center gap-1.5 px-2.5 md:px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap shrink-0 min-h-[36px] md:min-h-[34px] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
         >
           {authBusy ? (
@@ -79,7 +79,7 @@ export function CloudAccountMenu({
           ) : (
             <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
           )}
-          <span className="hidden sm:inline">Sign in</span>
+          <span className="hidden sm:inline">Sign-In</span>
         </button>
         {authError && (
           <div className="absolute right-0 mt-2 w-72 rounded-lg border border-red-200 dark:border-red-900 bg-white dark:bg-slate-900 p-3 shadow-lg z-50 text-xs text-red-700 dark:text-red-300">
@@ -146,6 +146,7 @@ export function CloudAccountMenu({
           </div>
 
           <div className="p-3 space-y-3">
+            {authError && <p role="alert" className="text-xs text-red-600">{authError}</p>}
             {cloudSyncStatus === 'ready' && (
               <div className="flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50 rounded-lg px-3 py-2">
                 <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

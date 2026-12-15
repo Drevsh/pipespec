@@ -6,6 +6,7 @@ import { createApiKeyRouter } from './src/server/apiKeyRoutes.ts';
 import { createBinaryFileRouter } from './src/server/binaryFileRoutes.ts';
 import { createCatalogV1Router } from './src/server/catalogV1Routes.ts';
 import { createDemoSkillCatalogRouter } from './src/server/demoSkillCatalog.ts';
+import { createAuthRouter } from './src/server/authRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,6 +22,7 @@ async function startServer() {
   const binaryFileRouter = createBinaryFileRouter();
 
   // API routes
+  app.use('/api/auth', createAuthRouter());
   app.use('/api/binary-files', binaryFileRouter);
   app.use('/api/v1/binary-files', binaryFileRouter);
   app.use('/api/v1/api-keys', createApiKeyRouter());

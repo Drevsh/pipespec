@@ -1,6 +1,6 @@
 # Project Structure & Architecture
 
-PipeSpec is a full-stack TypeScript application composed of a **React + Vite Single-Page Application (SPA)** and an **Express REST API server** backed by **PostgreSQL (Cloud SQL)** via **Drizzle ORM**, with **Firebase Authentication** used exclusively for Google sign-in and server-side ID token verification.
+PipeSpec is a full-stack TypeScript application composed of a **React + Vite Single-Page Application (SPA)** and an **Express REST API server** backed by **PostgreSQL (Cloud SQL)** via **Drizzle ORM**, with a single local **admin account** and PostgreSQL-backed sessions.
 
 PipeSpec authors, validates, and compiles declarative AI agentic pipeline specifications (`WORKFLOW.md`, agent/skill/station Markdown files, MCP JSON configs, and binary assets) into ready-to-run harness bundles. It does **not** execute AI pipelines itself.
 
@@ -15,7 +15,7 @@ PipeSpec authors, validates, and compiles declarative AI agentic pipeline specif
 |  WorkspaceEditor | Settings (Security / Skills Catalog / API & Sync)    |
 |                                                                         |
 |  State Layer:                                                           |
-|   - AuthContext (Firebase Auth popup sign-in, Bearer ID tokens)         |
+|   - AuthContext (admin password sign-in, expiring Bearer sessions)      |
 |   - WorkspaceContext (undo/redo historyReducer, uiReducer, selectors)   |
 |   - useWorkspacePersistence (localStorage draft, theme, layout, tour)   |
 |   - useCloudWorkspaceSync (PostgreSQL catalog hydration & writes)       |
@@ -27,25 +27,27 @@ PipeSpec authors, validates, and compiles declarative AI agentic pipeline specif
 |                                                                         |
 |  Middleware:                                                            |
 |   - verifyOptionalReadAuth  (public read + validates supplied keys)     |
-|   - requirePrincipal / requireAuth  (Firebase ID token OR API key)      |
+|   - requirePrincipal / requireAuth  (admin session OR API key)         |
 |                                                                         |
 |  Routers:                                                               |
 |   - /api/v1/*                (catalogV1Routes.ts — CRUD, sync, bundles) |
-|   - /api/v1/api-keys         (apiKeyRoutes.ts — Firebase-only key mgmt) |
+|   - /api/auth/*             (authRoutes.ts - login/session/logout)     |
+|   - /api/v1/api-keys         (apiKeyRoutes.ts - session-only key mgmt)  |
 |   - /api/v1/binary-files     (binaryFileRoutes.ts — multipart + blob)   |
 |   - /api/binary-files        (legacy alias to binaryFileRoutes.ts)      |
 |   - /api/demo-skill-catalog  (dev-only mock HTTP skill catalog)         |
 |   - Vite middleware (dev) / express.static('dist') (production)         |
 +-------------------+-----------------------------------+-----------------+
-                    |                                   |
-        Drizzle ORM (pg Pool)                 Firebase Admin SDK
-                    |                                   |
-                    v                                   v
-      +---------------------------+       +---------------------------+
-      |   PostgreSQL / Cloud SQL  |       |  Firebase Authentication  |
-      |   (9 relational tables +  |       |  (Google OAuth sign-in &  |
-      |    sync_events audit log) |       |   verifyIdToken ONLY)     |
-      +---------------------------+       +---------------------------+
+                    |
+        Drizzle ORM (pg Pool)
+                    |
+                    v
+      +---------------------------+
+      |   PostgreSQL / Cloud SQL  |
+      |   10 tables, including    |
+      |   auth_sessions and       |
+      |   sync_events audit log   |
+      +---------------------------+
                     ^
                     | Polling / ETag / Incremental Sync (Bearer ps_live_*)
       +---------------------------+
@@ -71,17 +73,18 @@ PipeSpec authors, validates, and compiles declarative AI agentic pipeline specif
 ├── metadata.json                    # Application identity and capabilities metadata
 ├── .env.example                     # Required runtime & database environment variables
 ├── security_spec.md                 # Authoritative security & functional invariants
-├── firebase-applet-config.json      # Public Firebase Web SDK config (Auth)
+├── firebase-applet-config.json      # Legacy Firebase config (historical reference)
 ├── drizzle/                         # Generated Drizzle SQL migrations & metadata journal
 │   ├── 0000_workspace_schema.sql
 │   ├── 0001_workspace_agents.sql
+│   ├── 0002_admin_account.sql
+│   ├── 0003_skill_attached_files.sql
 │   └── meta/
 ├── docs/                            # Project technical docs & user handbook (this folder)
 └── src/
     ├── main.tsx                     # React DOM root mount (ErrorBoundary -> Auth -> Workspace -> App)
     ├── App.tsx                      # Top-level view switcher, URL ?collection= loader, EditorTour
     ├── index.css                    # Global Tailwind v4 stylesheet & theme tokens
-    ├── firebase.ts                  # Client Firebase Auth initialization
     ├── types/                       # Shared domain TypeScript interfaces
     ├── data/                        # Built-in starter definitions, presets, and starter MCP servers
     ├── state/                       # React contexts & UI state reducer
@@ -91,8 +94,7 @@ PipeSpec authors, validates, and compiles declarative AI agentic pipeline specif
     ├── utils/                       # Pure compilers, linters, validators, importers, API clients
     ├── server/                      # Express route factories & server-side helpers
     ├── middleware/                  # Express authentication & scope-enforcement middleware
-    ├── db/                          # Drizzle ORM schema, connection pool, query modules & SQL migrations
-    └── lib/                         # Server-side Firebase Admin SDK initialization
+    └── db/                          # Drizzle schema, repositories, sessions & admin migration
 ```
 
 ---
@@ -145,7 +147,7 @@ PipeSpec separates authentication, domain state, undo/redo history, UI chrome st
 
 | Module | Role |
 | --- | --- |
-| `src/state/AuthContext.tsx` | Subscribes to Firebase `onAuthStateChanged`, exposes `user`, `authReady`, `authBusy`, `authError`, `signInWithGoogle()`, and `signOutUser()`. |
+| `src/state/AuthContext.tsx` | Restores admin sessions and renders the password login dialog; exposes `user`, `authReady`, `authBusy`, `authError`, `requestSignIn()`, and `signOutUser()`. |
 | `src/state/WorkspaceContext.tsx` | Central domain provider composing `useLibraryHandlers.ts`, `useCanvasHandlers.ts`, and `useWorkflowCollectionHandlers.ts`, exposing narrow hooks (`useUiChrome`, `useCatalog`, `useEditorGraph`) alongside the `useWorkspace` facade, with cached selectors (`lintReport`, `generatedMarkdown`). |
 | `src/state/uiReducer.ts` | Pure reducer for transient UI state: `activeView`, `workspacePage` (`list \| detail \| create`), `panelLayout`, `selectedStationId`, `selectedEdgeId`, `activeDrawer`, `activeModal`, `activePopover`, `snapToGridEnabled`, `resolveVariables`, `focusRequest`, `zoomCommand`, and toast `notice`. |
 | `src/utils/historyReducer.ts` | Pure immutable undo/redo stack (`past`, `present`, `future`) with transaction batching (`beginHistoryTransaction` / `updateHistoryTransaction` / `endHistoryTransaction`) so continuous drags and keyboard nudges collapse into a single undo entry. |
@@ -164,20 +166,21 @@ Most domain logic is framework-agnostic TypeScript with co-located `*.test.ts` u
 - **Editor Helpers**: `bulkStations.ts`, `workflowDirtyState.ts` *(deterministic unpublished-changes diffing against published snapshots)*, `commandPalette.ts`, `droppedBinaryFiles.ts`, `collectionLink.ts`, `workflowCollectionFilters.ts`, `workflowDefaults.ts`, `tagColors.ts`, `tourStorage.ts`
 - **HTTP API Clients**: `catalogApiClient.ts`, `binaryFileApiClient.ts`, `apiKeyClient.ts`
 
-### 6. Backend Server & Database (`src/server/`, `src/middleware/`, `src/db/`, `src/lib/`)
+### 6. Backend Server & Database (`src/server/`, `src/middleware/`, `src/db/`)
 
 | File | Responsibility |
 | --- | --- |
-| `src/lib/firebase-admin.ts` | Initializes `firebase-admin` `adminAuth` (reads `FIREBASE_PROJECT_ID` or `firebase-applet-config.json`) for server-side ID token verification. |
-| `src/middleware/auth.ts` | Provides `verifyOptionalReadAuth`, `requirePrincipal({ scope, firebaseOnly })`, and `requireAuth`. Validates either `ps_live_*` SHA-256 API keys or Firebase ID tokens (`email_verified === true`), auto-provisions rows in `users`, and stamps `last_used_at` on API keys. |
+| `src/server/authRoutes.ts` | Admin password login, session restoration and logout; HttpOnly cookies and expiring hashed sessions. |
+| `src/middleware/auth.ts` | Provides `verifyOptionalReadAuth`, `requirePrincipal({ scope, sessionOnly })`, and `requireAuth`. Validates admin sessions or admin-owned `ps_live_*` SHA-256 API keys and stamps `last_used_at` on API keys. |
 | `src/server/catalogV1Routes.ts` & `src/server/routes/*` | Composes the `/api/v1/*` router from domain sub-routers (`syncRoutes.ts`, `definitionsRoutes.ts`, `mcpServersRoutes.ts`, `workflowsRoutes.ts`, `collectionsRoutes.ts`, `skillCatalogsRoutes.ts`, `routeHelpers.ts`). |
 | `src/server/binaryFileRoutes.ts` | Multipart binary uploads (`multer`, 10 MB memory limit), metadata patching, deletion, and sandboxed raw downloads (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`). |
-| `src/server/apiKeyRoutes.ts` | Firebase-only routes (`GET`, `POST`, `DELETE`) for personal scoped API keys. |
+| `src/server/apiKeyRoutes.ts` | Admin-session-only routes (`GET`, `POST`, `DELETE`) for scoped API keys. |
 | `src/server/demoSkillCatalog.ts` | Dev-only CORS-enabled mock HTTP skill catalog at `/api/demo-skill-catalog/` for testing the Skills Catalog feature locally. |
 | `src/server/*Helpers.ts` | Pure helper modules (`catalogApiHelpers.ts`, `apiKeysHelpers.ts`, `binaryFileApiHelpers.ts`) isolated for unit testing. |
 | `src/db/index.ts` | Singleton `pg.Pool` + Drizzle ORM `db` instance (`max: 10`, `connectionTimeoutMillis: 15000`). |
-| `src/db/schema.ts` | Authoritative Drizzle PostgreSQL schema defining all 9 tables and relations. |
-| `src/db/catalog.ts`, `src/db/repos/*`, `src/db/binaryFiles.ts`, `src/db/apiKeys.ts`, `src/db/users.ts` | Domain data-access repositories (`definitions.ts`, `mcpServers.ts`, `workflows.ts`, `collections.ts`, `skillCatalogs.ts`, `syncEvents.ts`, `snapshot.ts`, `shared.ts`) re-exported through `src/db/catalog.ts`, with canonical `content_hash` calculation and transactional `sync_events` logging. |
+| `src/db/schema.ts` | Authoritative Drizzle PostgreSQL schema defining all 10 tables and relations. |
+| `src/db/catalog.ts`, `src/db/repos/*`, `src/db/binaryFiles.ts`, `src/db/apiKeys.ts`, `src/db/authSessions.ts` | Domain data-access repositories re-exported through `src/db/catalog.ts`, with session storage, canonical `content_hash` calculation and transactional `sync_events` logging. |
+| `src/db/migrateAdmin.ts` | Transactional admin provisioning and ownership transfer with data-preservation verification. |
 | `src/db/drizzle.config.ts` | Drizzle Kit configuration pointing to `src/db/schema.ts`. |
 
 ---

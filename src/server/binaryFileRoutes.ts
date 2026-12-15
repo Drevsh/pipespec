@@ -79,7 +79,7 @@ export function createBinaryFileRouter() {
       res.setHeader('Content-Disposition', buildContentDispositionHeader(record.filename));
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Content-Security-Policy', 'sandbox');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Cache-Control', 'public, no-cache');
       res.status(200).send(record.content);
     } catch (error) {
       console.error(`GET /api/binary-files/${fileId}/content failed:`, error);

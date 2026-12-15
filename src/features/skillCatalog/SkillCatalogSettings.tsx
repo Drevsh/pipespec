@@ -3,11 +3,12 @@ import { useAuth } from '../../state/AuthContext';
 import type { MarkdownDefinition } from '../../types/pipeline';
 import { fetchSkillCatalog, normalizeSkillCatalogUrl } from './skillCatalog';
 import { addSkillCatalog, deleteSkillCatalog, listSkillCatalogs, type SharedSkillCatalog } from './skillCatalogStore';
+import type { CatalogFileUpload } from './skillFiles';
 
 interface SkillCatalogSettingsProps {
   userId: string | null;
   canContribute: boolean;
-  onImport: (definitions: MarkdownDefinition[]) => Promise<{ saved: number; skipped: string[] } | null>;
+  onImport: (definitions: MarkdownDefinition[], files: CatalogFileUpload[]) => Promise<{ saved: number; skipped: string[]; files: number } | null>;
 }
 
 export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillCatalogSettingsProps) {
@@ -32,7 +33,7 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
 
   const add = async () => {
     if (!userId || !canContribute || !user) {
-      setError('Sign in with a verified Google account to add a catalog.');
+      setError('Sign in as admin to add a catalog.');
       return;
     }
     setBusy(true);
@@ -43,7 +44,7 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
       if (catalogs.some((catalog) => catalog.url === normalized)) {
         throw new Error('This catalog URL is already listed.');
       }
-      const idToken = await user.getIdToken();
+      const idToken = await user.getAccessToken();
       const added = await addSkillCatalog(normalized, idToken);
       setCatalogs((previous) => [...previous, added].sort((a, b) => a.url.localeCompare(b.url)));
       setLoaded(true);
@@ -58,14 +59,14 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
 
   const remove = async (catalog: SharedSkillCatalog) => {
     if (!user) {
-      setError('Sign in with a verified Google account to remove a catalog.');
+      setError('Sign in as admin to remove a catalog.');
       return;
     }
     setBusy(true);
     setError(null);
     setMessage(null);
     try {
-      const idToken = await user.getIdToken();
+      const idToken = await user.getAccessToken();
       await deleteSkillCatalog(catalog.id, idToken);
       setCatalogs((previous) => previous.filter((item) => item.id !== catalog.id));
       setMessage('Catalog removed. Previously imported skills remain in the library.');
@@ -78,7 +79,7 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
 
   const importSkills = async (catalog: SharedSkillCatalog) => {
     if (!canContribute) {
-      setError('Sign in with a verified Google account to import skills.');
+      setError('Sign in as admin to import skills.');
       return;
     }
     setBusy(true);
@@ -86,15 +87,11 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
     setMessage(null);
     try {
       const result = await fetchSkillCatalog(catalog.url);
-      const saved = await onImport(result.definitions);
+      const saved = await onImport(result.definitions, result.files);
       if (!saved) throw new Error('Could not save skills to the shared database. Check the database sync error.');
       const parts = [`Saved ${saved.saved} skill${saved.saved === 1 ? '' : 's'} to the shared database.`];
       if (saved.skipped.length) parts.push(`Not updated (owned by another contributor or conflicts with a non-skill): ${saved.skipped.join(', ')}.`);
-      if (result.omittedFiles.length) {
-        const shown = result.omittedFiles.slice(0, 10).join(', ');
-        const remainder = result.omittedFiles.length - 10;
-        parts.push(`Supporting files were not imported: ${shown}${remainder > 0 ? ` and ${remainder} more` : ''}.`);
-      }
+      if (saved.files) parts.push(`Downloaded and assigned ${saved.files} supporting file${saved.files === 1 ? '' : 's'}.`);
       setMessage(parts.join(' '));
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not import catalog skills.');
@@ -113,7 +110,7 @@ export function SkillCatalogSettings({ userId, canContribute, onImport }: SkillC
         <button type="button" disabled={busy || !canContribute} onClick={() => void add()}
           className="px-3 py-2 text-xs font-semibold text-white bg-blue-700 rounded-md disabled:opacity-50">Add catalog</button>
       </div>
-      {!canContribute && <p className="text-xs text-slate-500">Sign in with a verified Google account to add catalogs and import skills.</p>}
+      {!canContribute && <p className="text-xs text-slate-500">Sign in as admin to add catalogs and import skills.</p>}
       {error && <p role="alert" className="text-xs text-red-700 dark:text-red-400 break-words">{error}</p>}
       {message && <p role="status" className="text-xs text-slate-700 dark:text-slate-300 break-words">{message}</p>}
       {loaded && catalogs.length === 0 ? (

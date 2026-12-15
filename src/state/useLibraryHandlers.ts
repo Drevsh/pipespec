@@ -25,6 +25,7 @@ import {
 } from '../utils/stationFrontmatter';
 import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds } from '../utils/workflowPolicies';
 import type { ActiveModal } from './uiReducer';
+import type { CatalogFileUpload } from '../features/skillCatalog/skillFiles';
 
 export interface UseLibraryHandlersDeps {
   state: PipelineState;
@@ -42,7 +43,8 @@ export interface UseLibraryHandlersDeps {
   persistDefinitionsBatch: (defs: MarkdownDefinition[]) => Promise<boolean>;
   persistCatalogSkills: (
     defs: MarkdownDefinition[],
-  ) => Promise<{ saved: MarkdownDefinition[]; skipped: string[] } | null>;
+    files: CatalogFileUpload[],
+  ) => Promise<{ saved: MarkdownDefinition[]; skipped: string[]; files: BinaryFileAsset[] } | null>;
   removeDefinition: (defId: string) => Promise<boolean>;
   persistMcpServer: (server: McpServerConfig) => Promise<boolean>;
   removeMcpServer: (serverId: string) => Promise<boolean>;
@@ -92,7 +94,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
   const handleCommitStationUploads = useCallback(
     (definitions: MarkdownDefinition[]) => {
       if (!canContribute) {
-        showNotice('Sign in with Google to upload stations to the shared database.');
+        showNotice('Sign in as admin to upload stations to the shared database.');
         closeModal();
         return;
       }
@@ -124,22 +126,24 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
   );
 
   const handleImportCatalogSkills = useCallback(
-    async (definitions: MarkdownDefinition[]) => {
-      const result = await persistCatalogSkills(definitions);
+    async (definitions: MarkdownDefinition[], files: CatalogFileUpload[]) => {
+      const result = await persistCatalogSkills(definitions, files);
       if (!result) return null;
       if (result.saved.length > 0) {
         commitState((prev) => {
           const ids = new Set(result.saved.map((definition) => definition.id));
+          const fileIds = new Set(result.files.map((file) => file.id));
           return {
             ...prev,
             definitions: [
               ...result.saved,
               ...prev.definitions.filter((definition) => !ids.has(definition.id)),
             ],
+            binaryFiles: [...result.files, ...(prev.binaryFiles ?? []).filter((file) => !fileIds.has(file.id))],
           };
         }, `Import ${result.saved.length} catalog skills`);
       }
-      return { saved: result.saved.length, skipped: result.skipped };
+      return { saved: result.saved.length, skipped: result.skipped, files: result.files.length };
     },
     [persistCatalogSkills, commitState],
   );
@@ -153,7 +157,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
         if (list.length === 0) {
           if (!canContribute) {
             showNotice(
-              'Sign in with Google to upload new stations, AI agents, skills, or workflow policies.',
+              'Sign in as admin to upload new stations, AI agents, skills, or workflow policies.',
             );
           }
           return;
@@ -168,7 +172,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
 
         if (!canContribute) {
           showNotice(
-            'Sign in with Google to upload new stations, AI agents, skills, or workflow policies.',
+            'Sign in as admin to upload new stations, AI agents, skills, or workflow policies.',
           );
           return;
         }
@@ -338,7 +342,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
 
       if (!canContribute) {
         showNotice(
-          'Sign in with Google to upload new stations, AI agents, skills, or workflow policies.',
+          'Sign in as admin to upload new stations, AI agents, skills, or workflow policies.',
         );
         return;
       }
@@ -467,7 +471,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
       if (!canContribute || (!isNew && !canEditDefinition(def.id))) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to save or edit shared library definitions.'
+            ? 'Sign in as admin to save or edit shared library definitions.'
             : 'Only the original contributor can edit this shared definition.',
         );
         return;
@@ -501,7 +505,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
       if (!canDeleteDefinition(defId)) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to delete shared library definitions.'
+            ? 'Sign in as admin to delete shared library definitions.'
             : 'Only definitions you uploaded can be deleted from the shared database.',
         );
         return;
@@ -564,7 +568,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
       if (!canContribute || (!isNew && !canEditMcpServer(server.id))) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to save or edit shared MCP servers.'
+            ? 'Sign in as admin to save or edit shared MCP servers.'
             : 'Only the original contributor can edit this shared MCP server.',
         );
         return;
@@ -613,7 +617,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
       if (!canDeleteMcpServer(serverId)) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to delete shared MCP servers.'
+            ? 'Sign in as admin to delete shared MCP servers.'
             : 'Only MCP servers you uploaded can be deleted from the shared database.',
         );
         return;
@@ -656,7 +660,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
         return;
       }
       if (!canContribute) {
-        showNotice('Sign in with Google to upload files to the public shared library.');
+        showNotice('Sign in as admin to upload files to the public shared library.');
         return;
       }
       for (const file of files) {
@@ -702,7 +706,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
   const handleUploadBinaryFile = useCallback(
     async (input: BinaryFileUploadSubmit): Promise<boolean> => {
       if (!canContribute) {
-        showNotice('Sign in with Google to upload files to the shared library.');
+        showNotice('Sign in as admin to upload files to the shared library.');
         return false;
       }
       const created = await uploadAndPersistBinaryFile({
@@ -765,7 +769,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
   const handleUploadFileForSkill = useCallback(
     async (file: File): Promise<BinaryFileAsset | null> => {
       if (!canContribute) {
-        showNotice('Sign in with Google to upload files to the shared library.');
+        showNotice('Sign in as admin to upload files to the shared library.');
         return null;
       }
       const validation = validateBinaryFileUpload(file);
@@ -802,7 +806,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
       if (!canContribute || !canEditBinaryFile(asset.id)) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to edit shared file metadata.'
+            ? 'Sign in as admin to edit shared file metadata.'
             : 'Only the contributor who uploaded this file can edit it.',
         );
         return false;
@@ -828,7 +832,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
       if (!canDeleteBinaryFile(asset.id)) {
         showNotice(
           !canContribute
-            ? 'Sign in with Google to delete shared files.'
+            ? 'Sign in as admin to delete shared files.'
             : 'Only files you uploaded can be deleted from the shared library.',
         );
         return false;

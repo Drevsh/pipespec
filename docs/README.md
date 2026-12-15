@@ -11,8 +11,8 @@ Welcome to the PipeSpec documentation suite. PipeSpec is a visual authoring stud
 | Guide | What It Covers |
 | --- | --- |
 | [Project Structure & Architecture](./project-structure.md) | Repository tree, full-stack architecture diagram, React state layers, Express routers, and native Node.js TypeScript module boundary. |
-| [Data Types, Persistence & Database Schema](./data-types-and-schema.md) | All TypeScript domain models, validation limits, all 9 PostgreSQL tables (`src/db/schema.ts`), Drizzle SQL migrations, and `localStorage` draft keys. |
-| [REST API, Authentication & Synchronizer Protocol](./api-reference.md) | Complete `/api/v1/*` and binary file API reference, Firebase + scoped `ps_live_*` API key auth, `ETag` manifest polling, incremental changes, and compiled bundle downloads. |
+| [Data Types, Persistence & Database Schema](./data-types-and-schema.md) | All TypeScript domain models, validation limits, all 10 PostgreSQL tables (`src/db/schema.ts`), Drizzle SQL migrations, and `localStorage` draft keys. |
+| [REST API, Authentication & Synchronizer Protocol](./api-reference.md) | Complete `/api/v1/*` and binary file API reference, admin sessions + scoped `ps_live_*` API key auth, `ETag` manifest polling, incremental changes, and compiled bundle downloads. |
 | [Capabilities, Compilation & Validation Engine](./capabilities.md) | Target harness layouts, compiled `WORKFLOW.md` & `.pipespec/runs/` checkpoint protocol, 16 Pipeline Linter rules, Artifact Contracts, Frontmatter validation, packaged Skill uploads & binary attachments, MCP conversion, network policies, and ZIP/Markdown import. |
 
 ### Part II — Feature Handbook (User Guide)

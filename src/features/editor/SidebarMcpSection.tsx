@@ -84,7 +84,7 @@ export function SidebarMcpSection({
             title={
               canContribute
                 ? 'Add MCP server'
-                : 'Sign in with Google to add an MCP server'
+                : 'Sign in as admin to add an MCP server'
             }
             className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0 ${
               canContribute

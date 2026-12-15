@@ -12,6 +12,7 @@ import {
 } from './catalogSerializer';
 import { STARTER_MCP_SERVERS } from './mcpConfig';
 import type { SavedWorkflowRecord } from './workspaceStore';
+import type { CatalogFileUpload } from '../features/skillCatalog/skillFiles';
 
 const API_BASE = '/api/v1';
 
@@ -171,7 +172,8 @@ export async function saveDefinitionsBatchToApi(
 export async function importCatalogSkillsToApi(
   defs: MarkdownDefinition[],
   idToken: string,
-): Promise<{ saved: MarkdownDefinition[]; skipped: string[] }> {
+  files: CatalogFileUpload[] = [],
+): Promise<{ saved: MarkdownDefinition[]; skipped: string[]; files: BinaryFileAsset[] }> {
   const response = await fetch(`${API_BASE}/definitions/import-catalog-skills`, {
     method: 'POST',
     headers: {
@@ -179,7 +181,7 @@ export async function importCatalogSkillsToApi(
       Authorization: `Bearer ${idToken}`,
       Accept: 'application/json',
     },
-    body: JSON.stringify({ definitions: defs }),
+    body: JSON.stringify({ definitions: defs, files }),
   });
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response, 'Failed to import catalog skills'));
@@ -187,12 +189,14 @@ export async function importCatalogSkillsToApi(
   const data = (await response.json()) as {
     saved?: Record<string, unknown>[];
     skipped?: string[];
+    files?: BinaryFileAsset[];
   };
   const saved = (Array.isArray(data.saved) ? data.saved : [])
     .map(deserializeDefinitionFromFirestore)
     .filter((d): d is MarkdownDefinition => d !== null);
   const skipped = Array.isArray(data.skipped) ? data.skipped : [];
-  return { saved, skipped };
+  if (!Array.isArray(data.files)) throw new Error('Server did not return the imported supporting files. Restart the server and try again.');
+  return { saved, skipped, files: data.files };
 }
 
 export async function deleteDefinitionFromApi(

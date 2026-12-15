@@ -1,6 +1,7 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   customType,
   integer,
   jsonb,
@@ -26,7 +27,16 @@ export const users = pgTable('users', {
   id: serial('id').primaryKey(),
   uid: text('uid').notNull().unique(),
   email: text('email').notNull(),
+  passwordHash: text('password_hash'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => [
+  check('users_admin_only', sql`${table.uid} = 'admin'`),
+]);
+
+export const authSessions = pgTable('auth_sessions', {
+  tokenHash: text('token_hash').primaryKey(),
+  ownerId: text('owner_id').notNull().references(() => users.uid, { onDelete: 'cascade' }),
+  expiresAt: timestamp('expires_at').notNull(),
 });
 
 export const binaryFiles = pgTable('binary_files', {

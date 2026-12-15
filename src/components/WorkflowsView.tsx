@@ -1040,7 +1040,7 @@ export function WorkflowsView({
                               title={
                                 canContribute
                                   ? 'Duplicate workspace to create your own variant'
-                                  : 'Sign in with Google to duplicate this workspace'
+                                  : 'Sign in as admin to duplicate this workspace'
                               }
                               className="p-1.5 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md transition-colors"
                             >
@@ -1348,7 +1348,7 @@ export function WorkflowsView({
                     title={
                       canContribute
                         ? 'Save selected workflows as a new reusable workspace'
-                        : 'Sign in with Google to save a workspace'
+                        : 'Sign in as admin to save a workspace'
                     }
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors disabled:opacity-45 whitespace-nowrap"
                   >
@@ -1698,7 +1698,7 @@ export function WorkflowsView({
                                 }}
                                 title={
                                   !canContribute
-                                    ? 'Sign in with Google to save this workflow to the shared database'
+                                    ? 'Sign in as admin to save this workflow to the shared database'
                                     : published && canEditWorkflow && canEditWorkflow(rec.id)
                                       ? 'Update published workflow in shared database'
                                       : 'Save workflow to shared database'
