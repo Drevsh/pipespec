@@ -1,5 +1,11 @@
 export type DefinitionKind = 'station' | 'agent' | 'skill' | 'workflow';
 
+export interface SkillAttachedFile {
+  binaryFileId: string;
+  /** Optional sanitized POSIX relative path inside the skill folder (e.g. "scripts/check.py"). */
+  relativePath?: string;
+}
+
 export interface MarkdownDefinition {
   id: string;
   kind: DefinitionKind;
@@ -11,6 +17,7 @@ export interface MarkdownDefinition {
   inputs?: string[];
   outputs?: string[];
   mandatory?: boolean;
+  attachedFiles?: SkillAttachedFile[];
 }
 
 export interface BinaryFileAsset {

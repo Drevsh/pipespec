@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -8,7 +8,14 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import type { DefinitionKind, MarkdownDefinition, WorkflowHarness } from '../types/pipeline';
+import type {
+  BinaryFileAsset,
+  DefinitionKind,
+  MarkdownDefinition,
+  SkillAttachedFile,
+  WorkflowHarness,
+} from '../types/pipeline';
+import { hasNativeFileDrag, readLibraryFileDrag } from '../utils/droppedBinaryFiles';
 import {
   extractTagsFromMeta,
   getExportFolder,
@@ -25,8 +32,17 @@ import {
   validateDefinitionFrontmatter,
   type FrontmatterStandard,
 } from '../utils/frontmatterValidator';
+import {
+  getSkillAttachedFiles,
+  MAX_SKILL_ATTACHED_FILES,
+  sanitizeSkillAttachedFiles,
+  sanitizeSkillRelativePath,
+  uploadSkillAttachmentsBatch,
+} from '../utils/skillAttachments';
 import { getTagColors } from '../utils/tagColors';
 import { MarkdownPreview } from './MarkdownPreview';
+import { DefinitionPreviewModal } from '../features/library/DefinitionPreviewModal';
+import { SkillAttachmentsPanel } from '../features/library/SkillAttachmentsPanel';
 
 interface DefinitionModalProps {
   initialDefinition: MarkdownDefinition | null;
@@ -34,6 +50,8 @@ interface DefinitionModalProps {
   initialMarkdownView?: 'source' | 'preview';
   previewOnly?: boolean;
   workflowHarness?: WorkflowHarness;
+  binaryFiles?: BinaryFileAsset[];
+  onUploadBinaryFileForSkill?: (file: File) => Promise<BinaryFileAsset | null>;
   readOnly?: boolean;
   readOnlyReason?: string;
   onSave: (def: MarkdownDefinition, isNew: boolean) => void;
@@ -125,6 +143,8 @@ export function DefinitionModal({
   initialMarkdownView = 'source',
   previewOnly = false,
   workflowHarness = 'opencode',
+  binaryFiles = [],
+  onUploadBinaryFileForSkill,
   readOnly = false,
   readOnlyReason,
   onSave,
@@ -149,6 +169,12 @@ export function DefinitionModal({
   const [tags, setTags] = useState<string[]>(initialDefinition?.tags || []);
   const [mandatory, setMandatory] = useState(initialDefinition?.mandatory === true);
   const [tagDraft, setTagDraft] = useState('');
+  const [attachedFiles, setAttachedFiles] = useState<SkillAttachedFile[]>(() =>
+    kind === 'skill' && initialDefinition ? getSkillAttachedFiles(initialDefinition) : [],
+  );
+  const [uploadingAttachment, setUploadingAttachment] = useState(false);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [isAttachmentDragOver, setIsAttachmentDragOver] = useState(false);
   const [content, setContent] = useState(
     initialDefinition?.content || makeInitialContent('', []),
   );
@@ -162,10 +188,131 @@ export function DefinitionModal({
   const [activeSpecTab, setActiveSpecTab] = useState<FrontmatterStandard>(workflowHarness);
   const [error, setError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isPreviewOnly) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !uploadingAttachment) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isPreviewOnly, uploadingAttachment, onClose]);
+
+  const binaryFileById = useMemo(
+    () => new Map(binaryFiles.map((file) => [file.id, file])),
+    [binaryFiles],
+  );
+
+  const availableBinaryFilesToAttach = useMemo(() => {
+    const attachedIds = new Set(attachedFiles.map((entry) => entry.binaryFileId));
+    return binaryFiles.filter((file) => !attachedIds.has(file.id));
+  }, [binaryFiles, attachedFiles]);
+
   const validationReport = useMemo(
     () => validateDefinitionFrontmatter(kind, content),
     [kind, content],
   );
+
+  const handleAttachExistingFile = (binaryFileId: string) => {
+    if (!binaryFileId || isReadOnly) return;
+    setAttachmentError(null);
+    if (attachedFiles.some((entry) => entry.binaryFileId === binaryFileId)) return;
+    if (attachedFiles.length >= MAX_SKILL_ATTACHED_FILES) {
+      setAttachmentError(`A skill can have at most ${MAX_SKILL_ATTACHED_FILES} attached files.`);
+      return;
+    }
+    const asset = binaryFileById.get(binaryFileId);
+    const defaultRelPath = asset ? sanitizeSkillRelativePath(asset.filename) ?? undefined : undefined;
+    setAttachedFiles((prev) => [
+      ...prev,
+      {
+        binaryFileId,
+        ...(defaultRelPath ? { relativePath: defaultRelPath } : {}),
+      },
+    ]);
+  };
+
+  const handleRemoveAttachedFile = (binaryFileId: string) => {
+    if (isReadOnly) return;
+    setAttachmentError(null);
+    setAttachedFiles((prev) => prev.filter((entry) => entry.binaryFileId !== binaryFileId));
+  };
+
+  const handleAttachmentRelativePathChange = (binaryFileId: string, nextPath: string) => {
+    if (isReadOnly) return;
+    setAttachmentError(null);
+    setAttachedFiles((prev) =>
+      prev.map((entry) =>
+        entry.binaryFileId === binaryFileId ? { ...entry, relativePath: nextPath } : entry,
+      ),
+    );
+  };
+
+  const handleUploadAttachmentsForSkill = async (incoming: FileList | File[] | null) => {
+    if (!incoming || incoming.length === 0 || isReadOnly) return;
+    setAttachmentError(null);
+    if (!onUploadBinaryFileForSkill) {
+      setAttachmentError('Sign in to upload and attach files to this skill.');
+      return;
+    }
+    const files = Array.from(incoming);
+    setUploadingAttachment(true);
+    try {
+      const result = await uploadSkillAttachmentsBatch({
+        files,
+        existingAttachments: attachedFiles,
+        uploadFile: onUploadBinaryFileForSkill,
+      });
+      if (result.added.length > 0) {
+        setAttachedFiles((prev) => {
+          const existingIds = new Set(prev.map((entry) => entry.binaryFileId));
+          const deduped = result.added.filter((entry) => !existingIds.has(entry.binaryFileId));
+          return [...prev, ...deduped];
+        });
+      }
+      if (result.error) {
+        setAttachmentError(result.error);
+      }
+    } finally {
+      setUploadingAttachment(false);
+    }
+  };
+
+  const isDroppableAttachmentPayload = (dt: DataTransfer) =>
+    hasNativeFileDrag(dt) ||
+    Array.from(dt.types || []).includes('application/x-pipespec-file');
+
+  const handleAttachmentDragOver = (e: React.DragEvent) => {
+    if (kind !== 'skill' || isReadOnly || !isDroppableAttachmentPayload(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isAttachmentDragOver) setIsAttachmentDragOver(true);
+  };
+
+  const handleAttachmentDragLeave = (e: React.DragEvent) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setIsAttachmentDragOver(false);
+    }
+  };
+
+  const handleAttachmentDrop = (e: React.DragEvent) => {
+    if (kind !== 'skill' || isReadOnly || !isDroppableAttachmentPayload(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setIsAttachmentDragOver(false);
+    if (uploadingAttachment) return;
+    const draggedLibraryFileId = readLibraryFileDrag(e.dataTransfer);
+    if (draggedLibraryFileId && binaryFileById.has(draggedLibraryFileId)) {
+      handleAttachExistingFile(draggedLibraryFileId);
+      return;
+    }
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      void handleUploadAttachmentsForSkill(e.dataTransfer.files);
+    }
+  };
 
   const handleAddTag = (rawInput?: string) => {
     const raw = (rawInput ?? tagDraft).trim();
@@ -272,6 +419,20 @@ export function DefinitionModal({
       }
     }
 
+    let sanitizedSkillAttachments: SkillAttachedFile[] = [];
+    if (kind === 'skill') {
+      for (const entry of attachedFiles) {
+        const trimmedRel = (entry.relativePath || '').trim();
+        if (trimmedRel && !sanitizeSkillRelativePath(trimmedRel)) {
+          setError(
+            `Invalid attached file path "${trimmedRel}". Use a relative path without ".." or leading slashes.`,
+          );
+          return;
+        }
+      }
+      sanitizedSkillAttachments = sanitizeSkillAttachedFiles(attachedFiles);
+    }
+
     const effectiveFilename = normalizeFilename(filename.trim() || trimmedName);
     const parsed = parseMarkdownDefinition(
       effectiveFilename,
@@ -290,6 +451,9 @@ export function DefinitionModal({
       tags: normalizeTags(effectiveTags.length > 0 ? effectiveTags : parsed.tags),
       content: effectiveContent + '\n',
       ...(kind === 'workflow' ? { mandatory } : {}),
+      ...(kind === 'skill' && sanitizedSkillAttachments.length > 0
+        ? { attachedFiles: sanitizedSkillAttachments }
+        : {}),
     };
 
     onSave(finalDef, isNew);
@@ -299,75 +463,13 @@ export function DefinitionModal({
     activeSpecTab === 'opencode' ? validationReport.opencode : validationReport.githubClaude;
 
   if (isPreviewOnly && initialDefinition) {
-    const previewTags = initialDefinition.tags || [];
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="def-modal-title"
-        data-testid="definition-preview-modal"
-        className="fixed inset-0 z-50 bg-slate-900/50 dark:bg-black/70 flex items-end sm:items-center justify-center p-0 sm:p-6"
-        onClick={onClose}
-      >
-        <div
-          className="w-full max-w-2xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-lg shadow-xl flex flex-col max-h-[92dvh]"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Header */}
-          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <h2
-                id="def-modal-title"
-                className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
-              >
-                {`${KIND_DISPLAY[kind]}: ${initialDefinition.name}`}
-              </h2>
-              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono truncate">
-                {getExportFolder(kind)}/{initialDefinition.filename}
-              </p>
-              {previewTags.length > 0 && (
-                <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                  {previewTags.map((tag) => (
-                    <span
-                      key={tag}
-                      className={`inline-flex items-center px-1.5 py-0.5 font-mono text-[10.5px] border rounded ${getTagColors(tag).inline}`}
-                    >
-                      #{tag}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close definition preview"
-              className="p-1 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0"
-            >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-          </div>
-
-          {/* Markdown Preview Body */}
-          <div className="flex-1 overflow-y-auto px-5 py-4">
-            <MarkdownPreview markdown={initialDefinition.content} />
-          </div>
-
-          {/* Footer */}
-          <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Preview only · Edit in the Library drawer
-            </span>
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors"
-            >
-              Close
-            </button>
-          </div>
-        </div>
-      </div>
+      <DefinitionPreviewModal
+        definition={initialDefinition}
+        kindDisplay={KIND_DISPLAY[kind]}
+        binaryFileById={binaryFileById}
+        onClose={onClose}
+      />
     );
   }
 
@@ -382,6 +484,9 @@ export function DefinitionModal({
       <div
         className="w-full max-w-2xl bg-white dark:bg-slate-900 border-t sm:border border-slate-200 dark:border-slate-800 rounded-t-2xl sm:rounded-lg shadow-xl flex flex-col max-h-[92dvh]"
         onClick={(e) => e.stopPropagation()}
+        onDragOver={handleAttachmentDragOver}
+        onDragLeave={handleAttachmentDragLeave}
+        onDrop={handleAttachmentDrop}
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-4">
@@ -559,6 +664,27 @@ export function DefinitionModal({
               <p className="text-[11px] text-slate-400 dark:text-slate-500">No tags assigned.</p>
             ) : null}
           </div>
+
+          {/* Skill Attached Binary Files */}
+          {kind === 'skill' && (
+            <SkillAttachmentsPanel
+              attachedFiles={attachedFiles}
+              binaryFileById={binaryFileById}
+              availableBinaryFilesToAttach={availableBinaryFilesToAttach}
+              isReadOnly={isReadOnly}
+              canUpload={Boolean(onUploadBinaryFileForSkill)}
+              uploadingAttachment={uploadingAttachment}
+              attachmentError={attachmentError}
+              isAttachmentDragOver={isAttachmentDragOver}
+              onDragOver={handleAttachmentDragOver}
+              onDragLeave={handleAttachmentDragLeave}
+              onDrop={handleAttachmentDrop}
+              onUploadFiles={handleUploadAttachmentsForSkill}
+              onAttachExisting={handleAttachExistingFile}
+              onRemoveAttached={handleRemoveAttachedFile}
+              onChangeRelativePath={handleAttachmentRelativePathChange}
+            />
+          )}
 
           {/* OpenCode & GitHub / Claude Frontmatter Validation Panel (Skills & Agents) */}
           {supportsSpecValidation && (

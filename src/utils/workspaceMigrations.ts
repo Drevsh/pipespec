@@ -13,6 +13,7 @@ import { validateDefinitionFrontmatter } from './frontmatterValidator.ts';
 import { extractTagsFromMeta, normalizeTags, parseFrontmatter } from './markdownParser.ts';
 import { mergeMcpServers, normalizeMcpServer, STARTER_MCP_SERVERS } from './mcpConfig.ts';
 import { parseNetworkPolicy } from './networkPolicy.ts';
+import { sanitizeSkillAttachedFiles } from './skillAttachments.ts';
 import { getWorkflowPolicyIds } from './workflowPolicies.ts';
 import type { SavedWorkflowRecord, WorkspaceCollection } from './workspaceStore.ts';
 
@@ -58,18 +59,23 @@ export function normalizeDefinitionsList(
       }
     }
 
+    const cleanAttachments =
+      def.kind === 'skill' ? sanitizeSkillAttachedFiles(def.attachedFiles) : [];
+    const attachmentPatch =
+      cleanAttachments.length > 0 ? { attachedFiles: cleanAttachments } : { attachedFiles: undefined };
+
     if (Array.isArray(def.tags) && def.tags.length > 0) {
-      result.push({ ...def, tags: normalizeTags(def.tags) });
+      result.push({ ...def, ...attachmentPatch, tags: normalizeTags(def.tags) });
       continue;
     }
 
     const fromFm = extractTagsFromMeta(parseFrontmatter(def.content || '').meta);
     if (fromFm.length > 0) {
-      result.push({ ...def, tags: fromFm });
+      result.push({ ...def, ...attachmentPatch, tags: fromFm });
       continue;
     }
 
-    result.push({ ...def, tags: starter ? [...starter.tags] : [] });
+    result.push({ ...def, ...attachmentPatch, tags: starter ? [...starter.tags] : [] });
   }
 
   return result;

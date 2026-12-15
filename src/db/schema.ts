@@ -12,6 +12,7 @@ import {
 import type {
   CanvasStation,
   PipelineEdge,
+  SkillAttachedFile,
   WorkflowVariable,
 } from '../types/pipeline.ts';
 
@@ -58,6 +59,7 @@ export const definitions = pgTable('definitions', {
   inputs: jsonb('inputs').$type<string[]>().notNull().default([]),
   outputs: jsonb('outputs').$type<string[]>().notNull().default([]),
   mandatory: boolean('mandatory').notNull().default(false),
+  attachedFiles: jsonb('attached_files').$type<SkillAttachedFile[]>().notNull().default([]),
   contentHash: text('content_hash').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),

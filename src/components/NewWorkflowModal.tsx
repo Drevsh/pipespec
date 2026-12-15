@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -113,6 +113,17 @@ export function NewWorkflowModal({
   );
   const [workflowQuery, setWorkflowQuery] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isCreating) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isCreating, onClose]);
   const filteredExistingWorkflows = existingWorkflows.filter((wf) =>
     `${wf.state.workflow.title} ${wf.state.workflow.slug}`.toLowerCase().includes(workflowQuery.trim().toLowerCase()),
   );

@@ -3,12 +3,15 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
+  ChevronsDownUp,
+  ChevronsUpDown,
   FolderPlus,
   Grid2x2,
   Info,
   Keyboard,
   LayoutGrid,
   Link2,
+  Map as MapIcon,
   Maximize2,
   Minus,
   Plus,
@@ -33,6 +36,8 @@ interface CanvasToolbarProps {
   shortcutsOpen: boolean;
   snapToGridEnabled: boolean;
   showArtifactDependencies: boolean;
+  allArtifactsExpanded?: boolean;
+  minimapOpen?: boolean;
   onOpenLibraryDrawer?: () => void;
   onOpenInspectorDrawer?: () => void;
   onUndo?: () => void;
@@ -41,9 +46,12 @@ interface CanvasToolbarProps {
   onToggleShortcuts: (open?: boolean) => void;
   onZoomOut: () => void;
   onZoomIn: () => void;
+  onResetZoom?: () => void;
   onFitView: () => void;
   onToggleSnapToGrid?: () => void;
   onToggleArtifactDependencies: () => void;
+  onToggleAllArtifacts?: () => void;
+  onToggleMinimap?: () => void;
   onAutoLayout: () => void;
   onClearCanvas: () => void;
 }
@@ -62,6 +70,8 @@ export function CanvasToolbar({
   shortcutsOpen,
   snapToGridEnabled,
   showArtifactDependencies,
+  allArtifactsExpanded = false,
+  minimapOpen = false,
   onOpenLibraryDrawer,
   onOpenInspectorDrawer,
   onUndo,
@@ -70,9 +80,12 @@ export function CanvasToolbar({
   onToggleShortcuts,
   onZoomOut,
   onZoomIn,
+  onResetZoom,
   onFitView,
   onToggleSnapToGrid,
   onToggleArtifactDependencies,
+  onToggleAllArtifacts,
+  onToggleMinimap,
   onAutoLayout,
   onClearCanvas,
 }: CanvasToolbarProps) {
@@ -215,9 +228,17 @@ export function CanvasToolbar({
         >
           <Minus className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
-        <span className="hidden sm:inline-block px-1.5 font-mono tabular-nums text-xs text-slate-700 dark:text-slate-300 min-w-[44px] text-center">
+        <button
+          type="button"
+          data-testid="zoom-reset-btn"
+          onClick={onResetZoom}
+          disabled={!onResetZoom}
+          title="Reset zoom to 100%"
+          aria-label={`Current zoom ${Math.round(zoom * 100)}% — click to reset to 100%`}
+          className="hidden sm:inline-block px-1.5 py-1 font-mono tabular-nums text-xs text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 rounded min-w-[44px] text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+        >
           {Math.round(zoom * 100)}%
-        </span>
+        </button>
         <button
           type="button"
           onClick={onZoomIn}
@@ -275,6 +296,45 @@ export function CanvasToolbar({
         >
           <Link2 className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
+        {onToggleAllArtifacts && stationCount > 0 && (
+          <button
+            type="button"
+            data-testid="toggle-all-artifacts-btn"
+            aria-pressed={allArtifactsExpanded}
+            aria-label={allArtifactsExpanded ? 'Collapse all station I/O' : 'Expand all station I/O'}
+            title={allArtifactsExpanded ? 'Collapse all station I/O drawers' : 'Expand all station I/O drawers'}
+            onClick={onToggleAllArtifacts}
+            className={`hidden sm:inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              allArtifactsExpanded
+                ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200'
+                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            {allArtifactsExpanded ? (
+              <ChevronsDownUp className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronsUpDown className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            <span className="hidden lg:inline">I/O</span>
+          </button>
+        )}
+        {onToggleMinimap && (
+          <button
+            type="button"
+            data-testid="toggle-minimap-btn"
+            aria-pressed={minimapOpen}
+            aria-label={minimapOpen ? 'Hide minimap' : 'Show minimap'}
+            title={minimapOpen ? 'Hide canvas minimap' : 'Show canvas minimap'}
+            onClick={onToggleMinimap}
+            className={`hidden sm:inline-flex items-center justify-center p-1.5 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              minimapOpen
+                ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200'
+                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+          >
+            <MapIcon className="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        )}
         <button
           type="button"
           onClick={onAutoLayout}

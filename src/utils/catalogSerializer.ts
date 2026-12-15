@@ -7,6 +7,7 @@ import type {
   MarkdownDefinition,
   McpServerConfig,
   PipelineEdge,
+  SkillAttachedFile,
   WorkflowCollection,
   WorkflowHarness,
   WorkflowVariable,
@@ -19,14 +20,15 @@ import {
   MAX_BINARY_FILE_BYTES,
   sanitizeBinaryFilename,
 } from './binaryFiles.ts';
+import { sanitizeSkillAttachedFiles } from './skillAttachments.ts';
 import { slugify } from './markdownParser.ts';
 import { normalizeMcpServer } from './mcpConfig.ts';
 import { normalizeDefinitionsList } from './workspaceMigrations.ts';
 import { NetworkPolicyError, parseNetworkPolicy } from './networkPolicy.ts';
 import type { SavedWorkflowRecord } from './workspaceStore.ts';
 
-// Blueprint-synchronized volumetric limits & patterns (mirrors firebase-blueprint.json & firestore.rules)
-export const FIRESTORE_LIMITS = {
+// Shared volumetric limits & patterns enforced across PostgreSQL REST API and backup payloads
+export const CATALOG_LIMITS = {
   idPattern: /^[a-zA-Z0-9_-]+$/,
   mcpKeyPattern: /^[a-zA-Z0-9_.-]+$/,
   maxIdLength: 128,
@@ -46,6 +48,8 @@ export const FIRESTORE_LIMITS = {
   maxClientUpdatedAtLength: 64,
 } as const;
 
+export const FIRESTORE_LIMITS = CATALOG_LIMITS;
+
 const VALID_KINDS: DefinitionKind[] = ['station', 'agent', 'skill', 'workflow'];
 const VALID_HARNESSES: WorkflowHarness[] = ['opencode', 'github-claude'];
 const VALID_EDGE_CONDITIONS: EdgeConditionType[] = ['default', 'on-pass', 'on-fail', 'retry'];
@@ -62,27 +66,29 @@ function clampString(value: unknown, maxLen: number): string {
   return str.length > maxLen ? str.slice(0, maxLen) : str;
 }
 
-export function sanitizeFirestoreId(raw: string, fallbackPrefix = 'item'): string {
+export function sanitizeCatalogId(raw: string, fallbackPrefix = 'item'): string {
   const cleaned = (raw || '')
     .trim()
     .replace(/[^a-zA-Z0-9_-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, FIRESTORE_LIMITS.maxIdLength);
+    .slice(0, CATALOG_LIMITS.maxIdLength);
 
-  if (cleaned.length > 0 && FIRESTORE_LIMITS.idPattern.test(cleaned)) {
+  if (cleaned.length > 0 && CATALOG_LIMITS.idPattern.test(cleaned)) {
     return cleaned;
   }
   return `${fallbackPrefix}-${Date.now().toString(36)}`;
 }
+
+export const sanitizeFirestoreId = sanitizeCatalogId;
 
 export function sanitizeMcpKey(raw: string, fallback = 'mcp-server'): string {
   const cleaned = (raw || '')
     .trim()
     .replace(/[^a-zA-Z0-9_.-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, FIRESTORE_LIMITS.maxIdLength);
+    .slice(0, CATALOG_LIMITS.maxIdLength);
 
-  if (cleaned.length > 0 && FIRESTORE_LIMITS.mcpKeyPattern.test(cleaned)) {
+  if (cleaned.length > 0 && CATALOG_LIMITS.mcpKeyPattern.test(cleaned)) {
     return cleaned;
   }
   return fallback;
@@ -91,7 +97,7 @@ export function sanitizeMcpKey(raw: string, fallback = 'mcp-server'): string {
 function sanitizeStringList(
   items: unknown,
   maxItems: number,
-  maxItemLength = FIRESTORE_LIMITS.maxTagLength,
+  maxItemLength = CATALOG_LIMITS.maxTagLength,
 ): string[] {
   if (!Array.isArray(items)) return [];
   const result: string[] = [];
@@ -111,8 +117,8 @@ function sanitizeIdList(items: unknown, maxItems: number): string[] {
   const result: string[] = [];
   for (const item of items) {
     if (typeof item !== 'string') continue;
-    const clean = item.trim().slice(0, FIRESTORE_LIMITS.maxIdLength);
-    if (!clean || !FIRESTORE_LIMITS.idPattern.test(clean) || seen.has(clean)) continue;
+    const clean = item.trim().slice(0, CATALOG_LIMITS.maxIdLength);
+    if (!clean || !CATALOG_LIMITS.idPattern.test(clean) || seen.has(clean)) continue;
     seen.add(clean);
     result.push(clean);
     if (result.length >= maxItems) break;
@@ -133,6 +139,7 @@ export interface SerializedDefinitionData {
   inputs: string[];
   outputs: string[];
   mandatory?: boolean;
+  attachedFiles?: SkillAttachedFile[];
 }
 
 export interface SerializedMcpServerData {
@@ -205,16 +212,19 @@ export function serializeDefinitionForFirestore(
   def: MarkdownDefinition,
   ownerId: string,
 ): SerializedDefinitionData {
-  const safeId = sanitizeFirestoreId(def.id, def.kind || 'def');
+  const safeId = sanitizeCatalogId(def.id, def.kind || 'def');
   const safeKind: DefinitionKind = VALID_KINDS.includes(def.kind) ? def.kind : 'skill';
   const safeName = clampString(
     def.name.trim() || 'Untitled Definition',
-    FIRESTORE_LIMITS.maxNameLength,
+    CATALOG_LIMITS.maxNameLength,
   );
   const safeFilename = clampString(
     def.filename.trim() || `${slugify(safeName)}.md`,
-    FIRESTORE_LIMITS.maxFilenameLength,
+    CATALOG_LIMITS.maxFilenameLength,
   );
+
+  const attachedFiles =
+    safeKind === 'skill' ? sanitizeSkillAttachedFiles(def.attachedFiles) : [];
 
   return {
     id: safeId,
@@ -223,12 +233,13 @@ export function serializeDefinitionForFirestore(
     kind: safeKind,
     name: safeName,
     filename: safeFilename,
-    description: clampString(def.description || '', FIRESTORE_LIMITS.maxDescriptionLength),
-    content: clampString(def.content || '', FIRESTORE_LIMITS.maxContentLength),
-    tags: sanitizeStringList(def.tags, FIRESTORE_LIMITS.maxTags),
-    inputs: sanitizeStringList(def.inputs, FIRESTORE_LIMITS.maxInputsOutputs),
-    outputs: sanitizeStringList(def.outputs, FIRESTORE_LIMITS.maxInputsOutputs),
+    description: clampString(def.description || '', CATALOG_LIMITS.maxDescriptionLength),
+    content: clampString(def.content || '', CATALOG_LIMITS.maxContentLength),
+    tags: sanitizeStringList(def.tags, CATALOG_LIMITS.maxTags),
+    inputs: sanitizeStringList(def.inputs, CATALOG_LIMITS.maxInputsOutputs),
+    outputs: sanitizeStringList(def.outputs, CATALOG_LIMITS.maxInputsOutputs),
     ...(safeKind === 'workflow' ? { mandatory: Boolean(def.mandatory) } : {}),
+    ...(safeKind === 'skill' && attachedFiles.length > 0 ? { attachedFiles } : {}),
   };
 }
 
@@ -239,8 +250,9 @@ export function deserializeDefinitionFromFirestore(
   const kind: DefinitionKind = VALID_KINDS.includes(raw.kind as DefinitionKind)
     ? (raw.kind as DefinitionKind)
     : 'skill';
-  const inputs = sanitizeStringList(raw.inputs, FIRESTORE_LIMITS.maxInputsOutputs);
-  const outputs = sanitizeStringList(raw.outputs, FIRESTORE_LIMITS.maxInputsOutputs);
+  const inputs = sanitizeStringList(raw.inputs, CATALOG_LIMITS.maxInputsOutputs);
+  const outputs = sanitizeStringList(raw.outputs, CATALOG_LIMITS.maxInputsOutputs);
+  const attachedFiles = kind === 'skill' ? sanitizeSkillAttachedFiles(raw.attachedFiles) : [];
 
   return {
     id: raw.id,
@@ -249,10 +261,11 @@ export function deserializeDefinitionFromFirestore(
     filename: typeof raw.filename === 'string' && raw.filename ? raw.filename : `${raw.id}.md`,
     description: typeof raw.description === 'string' ? raw.description : '',
     content: typeof raw.content === 'string' ? raw.content : '',
-    tags: sanitizeStringList(raw.tags, FIRESTORE_LIMITS.maxTags),
+    tags: sanitizeStringList(raw.tags, CATALOG_LIMITS.maxTags),
     ...(inputs.length > 0 ? { inputs } : {}),
     ...(outputs.length > 0 ? { outputs } : {}),
     ...(kind === 'workflow' && raw.mandatory === true ? { mandatory: true } : {}),
+    ...(kind === 'skill' && attachedFiles.length > 0 ? { attachedFiles } : {}),
   };
 }
 
@@ -261,11 +274,11 @@ export function serializeMcpServerForFirestore(
   ownerId: string,
 ): SerializedMcpServerData {
   const normalized = normalizeMcpServer(server);
-  const safeId = sanitizeFirestoreId(normalized.id, 'mcp');
+  const safeId = sanitizeCatalogId(normalized.id, 'mcp');
   const safeKey = sanitizeMcpKey(normalized.key || normalized.name, 'mcp-server');
   const safeName = clampString(
     normalized.name.trim() || safeKey,
-    FIRESTORE_LIMITS.maxNameLength,
+    CATALOG_LIMITS.maxNameLength,
   );
 
   return {
@@ -274,10 +287,10 @@ export function serializeMcpServerForFirestore(
     visibility: 'public',
     key: safeKey,
     name: safeName,
-    description: clampString(normalized.description || '', FIRESTORE_LIMITS.maxDescriptionLength),
-    opencodeJson: clampString(normalized.opencodeJson || '', FIRESTORE_LIMITS.maxMcpJsonLength),
-    githubJson: clampString(normalized.githubJson || '', FIRESTORE_LIMITS.maxMcpJsonLength),
-    tags: sanitizeStringList(normalized.tags, FIRESTORE_LIMITS.maxTags),
+    description: clampString(normalized.description || '', CATALOG_LIMITS.maxDescriptionLength),
+    opencodeJson: clampString(normalized.opencodeJson || '', CATALOG_LIMITS.maxMcpJsonLength),
+    githubJson: clampString(normalized.githubJson || '', CATALOG_LIMITS.maxMcpJsonLength),
+    tags: sanitizeStringList(normalized.tags, CATALOG_LIMITS.maxTags),
   };
 }
 
@@ -287,7 +300,7 @@ export function deserializeMcpServerFromFirestore(
   if (typeof raw.id !== 'string' || !raw.id) return null;
   const opencodeJson = typeof raw.opencodeJson === 'string' ? raw.opencodeJson : '';
   const githubJson = typeof raw.githubJson === 'string' ? raw.githubJson : '';
-  const tags = sanitizeStringList(raw.tags, FIRESTORE_LIMITS.maxTags);
+  const tags = sanitizeStringList(raw.tags, CATALOG_LIMITS.maxTags);
 
   return normalizeMcpServer({
     id: raw.id,
@@ -306,7 +319,7 @@ function sanitizeVariables(vars: WorkflowVariable[] | undefined): WorkflowVariab
   for (const v of vars) {
     if (!v || typeof v !== 'object') continue;
     const item: WorkflowVariable = {
-      id: sanitizeFirestoreId(String(v.id || ''), 'var'),
+      id: sanitizeCatalogId(String(v.id || ''), 'var'),
       key: clampString(String(v.key || 'var'), 128),
       defaultValue: clampString(String(v.defaultValue ?? ''), 1000),
     };
@@ -314,7 +327,7 @@ function sanitizeVariables(vars: WorkflowVariable[] | undefined): WorkflowVariab
       item.description = clampString(v.description.trim(), 500);
     }
     out.push(item);
-    if (out.length >= FIRESTORE_LIMITS.maxVariables) break;
+    if (out.length >= CATALOG_LIMITS.maxVariables) break;
   }
   return out;
 }
@@ -324,15 +337,15 @@ function sanitizeStations(stations: CanvasStation[] | undefined): CanvasStation[
   const out: CanvasStation[] = [];
   for (const st of stations) {
     if (!st || typeof st !== 'object') continue;
-    const binaryFileIds = sanitizeIdList(st.binaryFileIds, FIRESTORE_LIMITS.maxAssignedIds);
+    const binaryFileIds = sanitizeIdList(st.binaryFileIds, CATALOG_LIMITS.maxAssignedIds);
     const node: CanvasStation = {
-      id: sanitizeFirestoreId(String(st.id || ''), 'st'),
-      definitionId: sanitizeFirestoreId(String(st.definitionId || ''), 'def'),
-      label: clampString(String(st.label || 'Station'), FIRESTORE_LIMITS.maxNameLength),
+      id: sanitizeCatalogId(String(st.id || ''), 'st'),
+      definitionId: sanitizeCatalogId(String(st.definitionId || ''), 'def'),
+      label: clampString(String(st.label || 'Station'), CATALOG_LIMITS.maxNameLength),
       x: typeof st.x === 'number' && Number.isFinite(st.x) ? Math.round(st.x) : 0,
       y: typeof st.y === 'number' && Number.isFinite(st.y) ? Math.round(st.y) : 0,
-      agentIds: sanitizeIdList(st.agentIds, FIRESTORE_LIMITS.maxAssignedIds),
-      skillIds: sanitizeIdList(st.skillIds, FIRESTORE_LIMITS.maxAssignedIds),
+      agentIds: sanitizeIdList(st.agentIds, CATALOG_LIMITS.maxAssignedIds),
+      skillIds: sanitizeIdList(st.skillIds, CATALOG_LIMITS.maxAssignedIds),
     };
     if (binaryFileIds.length > 0) {
       node.binaryFileIds = binaryFileIds;
@@ -347,7 +360,7 @@ function sanitizeStations(stations: CanvasStation[] | undefined): CanvasStation[
       node.optional = st.optional;
     }
     out.push(node);
-    if (out.length >= FIRESTORE_LIMITS.maxStations) break;
+    if (out.length >= CATALOG_LIMITS.maxStations) break;
   }
   return out;
 }
@@ -358,9 +371,9 @@ function sanitizeEdges(edges: PipelineEdge[] | undefined): PipelineEdge[] {
   for (const edge of edges) {
     if (!edge || typeof edge !== 'object') continue;
     const clean: PipelineEdge = {
-      id: sanitizeFirestoreId(String(edge.id || ''), 'edge'),
-      sourceId: sanitizeFirestoreId(String(edge.sourceId || ''), 'st'),
-      targetId: sanitizeFirestoreId(String(edge.targetId || ''), 'st'),
+      id: sanitizeCatalogId(String(edge.id || ''), 'edge'),
+      sourceId: sanitizeCatalogId(String(edge.sourceId || ''), 'st'),
+      targetId: sanitizeCatalogId(String(edge.targetId || ''), 'st'),
     };
     if (typeof edge.label === 'string' && edge.label.trim()) {
       clean.label = clampString(edge.label, 200);
@@ -378,7 +391,7 @@ function sanitizeEdges(edges: PipelineEdge[] | undefined): PipelineEdge[] {
       clean.maxRetries = Math.max(0, Math.min(20, Math.round(edge.maxRetries)));
     }
     out.push(clean);
-    if (out.length >= FIRESTORE_LIMITS.maxEdges) break;
+    if (out.length >= CATALOG_LIMITS.maxEdges) break;
   }
   return out;
 }
@@ -389,23 +402,23 @@ export function serializeWorkflowForFirestore(
 ): SerializedWorkflowData {
   const wf = record.state.workflow;
   const workflowPolicyIds = getWorkflowPolicyIds(wf, record.state.definitions);
-  if (workflowPolicyIds.length > FIRESTORE_LIMITS.maxAssignedIds) {
-    throw new Error(`Cannot publish a workflow with more than ${FIRESTORE_LIMITS.maxAssignedIds} policies.`);
+  if (workflowPolicyIds.length > CATALOG_LIMITS.maxAssignedIds) {
+    throw new Error(`Cannot publish a workflow with more than ${CATALOG_LIMITS.maxAssignedIds} policies.`);
   }
   const networkPolicy = parseNetworkPolicy(wf.networkPolicy);
-  const safeId = sanitizeFirestoreId(record.id, 'wf');
+  const safeId = sanitizeCatalogId(record.id, 'wf');
   const safeTitle = clampString(
     (wf.title || '').trim() || 'Untitled AI Pipeline',
-    FIRESTORE_LIMITS.maxNameLength,
+    CATALOG_LIMITS.maxNameLength,
   );
-  const safeSlug = sanitizeFirestoreId(slugify(wf.slug || safeTitle), 'workflow');
+  const safeSlug = sanitizeCatalogId(slugify(wf.slug || safeTitle), 'workflow');
   const safeHarness: WorkflowHarness = VALID_HARNESSES.includes(wf.targetHarness)
     ? wf.targetHarness
     : 'opencode';
   const rawTemplateId = (workflowPolicyIds[0] || '').trim();
   const safeTemplateId =
-    rawTemplateId && FIRESTORE_LIMITS.idPattern.test(rawTemplateId)
-      ? rawTemplateId.slice(0, FIRESTORE_LIMITS.maxIdLength)
+    rawTemplateId && CATALOG_LIMITS.idPattern.test(rawTemplateId)
+      ? rawTemplateId.slice(0, CATALOG_LIMITS.maxIdLength)
       : '';
 
   return {
@@ -414,18 +427,18 @@ export function serializeWorkflowForFirestore(
     visibility: 'public',
     title: safeTitle,
     slug: safeSlug,
-    description: clampString(wf.description || '', FIRESTORE_LIMITS.maxDescriptionLength),
+    description: clampString(wf.description || '', CATALOG_LIMITS.maxDescriptionLength),
     executionNotes: clampString(
       wf.executionNotes || '',
-      FIRESTORE_LIMITS.maxExecutionNotesLength,
+      CATALOG_LIMITS.maxExecutionNotesLength,
     ),
     targetHarness: safeHarness,
-    globalAgentIds: sanitizeIdList(wf.globalAgentIds, FIRESTORE_LIMITS.maxAssignedIds),
-    globalSkillIds: sanitizeIdList(wf.globalSkillIds, FIRESTORE_LIMITS.maxAssignedIds),
-    globalBinaryFileIds: sanitizeIdList(wf.globalBinaryFileIds, FIRESTORE_LIMITS.maxAssignedIds),
-    mcpServerIds: sanitizeIdList(wf.mcpServerIds, FIRESTORE_LIMITS.maxAssignedIds),
+    globalAgentIds: sanitizeIdList(wf.globalAgentIds, CATALOG_LIMITS.maxAssignedIds),
+    globalSkillIds: sanitizeIdList(wf.globalSkillIds, CATALOG_LIMITS.maxAssignedIds),
+    globalBinaryFileIds: sanitizeIdList(wf.globalBinaryFileIds, CATALOG_LIMITS.maxAssignedIds),
+    mcpServerIds: sanitizeIdList(wf.mcpServerIds, CATALOG_LIMITS.maxAssignedIds),
     workflowTemplateId: safeTemplateId,
-    workflowPolicyIds: sanitizeIdList(workflowPolicyIds, FIRESTORE_LIMITS.maxAssignedIds),
+    workflowPolicyIds: sanitizeIdList(workflowPolicyIds, CATALOG_LIMITS.maxAssignedIds),
     inlineDefinitions: Boolean(wf.inlineDefinitions),
     variables: sanitizeVariables(wf.variables),
     ...(networkPolicy ? { networkPolicyJson: JSON.stringify(networkPolicy) } : {}),
@@ -433,7 +446,7 @@ export function serializeWorkflowForFirestore(
     edges: sanitizeEdges(record.state.edges),
     clientUpdatedAt: clampString(
       record.updatedAt || new Date().toISOString(),
-      FIRESTORE_LIMITS.maxClientUpdatedAtLength,
+      CATALOG_LIMITS.maxClientUpdatedAtLength,
     ),
   };
 }
@@ -486,16 +499,16 @@ export function deserializeWorkflowFromFirestore(
         description: typeof raw.description === 'string' ? raw.description : '',
         executionNotes: typeof raw.executionNotes === 'string' ? raw.executionNotes : '',
         targetHarness,
-        globalAgentIds: sanitizeIdList(raw.globalAgentIds, FIRESTORE_LIMITS.maxAssignedIds),
-        globalSkillIds: sanitizeIdList(raw.globalSkillIds, FIRESTORE_LIMITS.maxAssignedIds),
+        globalAgentIds: sanitizeIdList(raw.globalAgentIds, CATALOG_LIMITS.maxAssignedIds),
+        globalSkillIds: sanitizeIdList(raw.globalSkillIds, CATALOG_LIMITS.maxAssignedIds),
         globalBinaryFileIds: sanitizeIdList(
           raw.globalBinaryFileIds,
-          FIRESTORE_LIMITS.maxAssignedIds,
+          CATALOG_LIMITS.maxAssignedIds,
         ),
-        mcpServerIds: sanitizeIdList(raw.mcpServerIds, FIRESTORE_LIMITS.maxAssignedIds),
+        mcpServerIds: sanitizeIdList(raw.mcpServerIds, CATALOG_LIMITS.maxAssignedIds),
         workflowTemplateId,
         workflowPolicyIds: Array.isArray(raw.workflowPolicyIds)
-          ? sanitizeIdList(raw.workflowPolicyIds, FIRESTORE_LIMITS.maxAssignedIds)
+          ? sanitizeIdList(raw.workflowPolicyIds, CATALOG_LIMITS.maxAssignedIds)
           : undefined,
         inlineDefinitions: Boolean(raw.inlineDefinitions),
         variables: sanitizeVariables(raw.variables as WorkflowVariable[] | undefined),
@@ -518,14 +531,14 @@ export function serializeBinaryFileForFirestore(
   asset: BinaryFileAsset,
   ownerId: string,
 ): SerializedBinaryFileData {
-  const safeId = sanitizeFirestoreId(asset.id, 'file');
+  const safeId = sanitizeCatalogId(asset.id, 'file');
   const safeFilename = clampString(
     sanitizeBinaryFilename(asset.filename || asset.name || 'attachment.bin'),
-    FIRESTORE_LIMITS.maxFilenameLength,
+    CATALOG_LIMITS.maxFilenameLength,
   );
   const safeName = clampString(
     (asset.name || '').trim() || safeFilename,
-    FIRESTORE_LIMITS.maxNameLength,
+    CATALOG_LIMITS.maxNameLength,
   );
   const safeMime = clampString(
     (asset.mimeType || '').trim() || 'application/octet-stream',
@@ -555,15 +568,15 @@ export function serializeBinaryFileForFirestore(
     visibility: 'public',
     name: safeName,
     filename: safeFilename,
-    description: clampString(asset.description || '', FIRESTORE_LIMITS.maxDescriptionLength),
+    description: clampString(asset.description || '', CATALOG_LIMITS.maxDescriptionLength),
     mimeType: safeMime,
     sizeBytes: safeSize,
     storagePath: safeStoragePath,
     downloadUrl: safeDownloadUrl,
-    tags: sanitizeStringList(asset.tags, FIRESTORE_LIMITS.maxTags),
+    tags: sanitizeStringList(asset.tags, CATALOG_LIMITS.maxTags),
     clientUpdatedAt: clampString(
       asset.updatedAt || new Date().toISOString(),
-      FIRESTORE_LIMITS.maxClientUpdatedAtLength,
+      CATALOG_LIMITS.maxClientUpdatedAtLength,
     ),
   };
 }
@@ -596,7 +609,7 @@ export function deserializeBinaryFileFromFirestore(
     sizeBytes: rawSize,
     storagePath: typeof raw.storagePath === 'string' ? raw.storagePath : '',
     downloadUrl,
-    tags: sanitizeStringList(raw.tags, FIRESTORE_LIMITS.maxTags),
+    tags: sanitizeStringList(raw.tags, CATALOG_LIMITS.maxTags),
     updatedAt:
       typeof raw.clientUpdatedAt === 'string' && raw.clientUpdatedAt
         ? raw.clientUpdatedAt
@@ -612,12 +625,12 @@ export function serializeWorkflowCollectionForFirestore(
   collectionItem: WorkflowCollection,
   ownerId: string,
 ): SerializedWorkflowCollectionData {
-  const safeId = sanitizeFirestoreId(collectionItem.id, 'col');
+  const safeId = sanitizeCatalogId(collectionItem.id, 'col');
   const safeName = clampString(
     (collectionItem.name || '').trim() || 'Untitled Workspace',
-    FIRESTORE_LIMITS.maxNameLength,
+    CATALOG_LIMITS.maxNameLength,
   );
-  const safeSlug = sanitizeFirestoreId(
+  const safeSlug = sanitizeCatalogId(
     slugify(collectionItem.slug || safeName),
     'collection',
   );
@@ -634,23 +647,23 @@ export function serializeWorkflowCollectionForFirestore(
     slug: safeSlug,
     description: clampString(
       collectionItem.description || '',
-      FIRESTORE_LIMITS.maxDescriptionLength,
+      CATALOG_LIMITS.maxDescriptionLength,
     ),
-    workflowIds: sanitizeIdList(collectionItem.workflowIds, FIRESTORE_LIMITS.maxAssignedIds),
+    workflowIds: sanitizeIdList(collectionItem.workflowIds, CATALOG_LIMITS.maxAssignedIds),
     extraMcpServerIds: sanitizeIdList(
       collectionItem.extraMcpServerIds,
-      FIRESTORE_LIMITS.maxAssignedIds,
+      CATALOG_LIMITS.maxAssignedIds,
     ),
     extraSkillIds: sanitizeIdList(
       collectionItem.extraSkillIds,
-      FIRESTORE_LIMITS.maxAssignedIds,
+      CATALOG_LIMITS.maxAssignedIds,
     ),
-    extraAgentIds: sanitizeIdList(collectionItem.extraAgentIds, FIRESTORE_LIMITS.maxAssignedIds),
-    fileIds: sanitizeIdList(collectionItem.fileIds, FIRESTORE_LIMITS.maxAssignedIds),
+    extraAgentIds: sanitizeIdList(collectionItem.extraAgentIds, CATALOG_LIMITS.maxAssignedIds),
+    fileIds: sanitizeIdList(collectionItem.fileIds, CATALOG_LIMITS.maxAssignedIds),
     preferredHarness: safePreferredHarness,
     clientUpdatedAt: clampString(
       collectionItem.updatedAt || new Date().toISOString(),
-      FIRESTORE_LIMITS.maxClientUpdatedAtLength,
+      CATALOG_LIMITS.maxClientUpdatedAtLength,
     ),
   };
 }
@@ -674,14 +687,14 @@ export function deserializeWorkflowCollectionFromFirestore(
     name,
     slug,
     description: typeof raw.description === 'string' ? raw.description : '',
-    workflowIds: sanitizeIdList(raw.workflowIds, FIRESTORE_LIMITS.maxAssignedIds),
+    workflowIds: sanitizeIdList(raw.workflowIds, CATALOG_LIMITS.maxAssignedIds),
     extraMcpServerIds: sanitizeIdList(
       raw.extraMcpServerIds,
-      FIRESTORE_LIMITS.maxAssignedIds,
+      CATALOG_LIMITS.maxAssignedIds,
     ),
-    extraSkillIds: sanitizeIdList(raw.extraSkillIds, FIRESTORE_LIMITS.maxAssignedIds),
-    extraAgentIds: sanitizeIdList(raw.extraAgentIds, FIRESTORE_LIMITS.maxAssignedIds),
-    fileIds: sanitizeIdList(raw.fileIds, FIRESTORE_LIMITS.maxAssignedIds),
+    extraSkillIds: sanitizeIdList(raw.extraSkillIds, CATALOG_LIMITS.maxAssignedIds),
+    extraAgentIds: sanitizeIdList(raw.extraAgentIds, CATALOG_LIMITS.maxAssignedIds),
+    fileIds: sanitizeIdList(raw.fileIds, CATALOG_LIMITS.maxAssignedIds),
     preferredHarness,
     updatedAt:
       typeof raw.clientUpdatedAt === 'string' && raw.clientUpdatedAt
@@ -691,8 +704,8 @@ export function deserializeWorkflowCollectionFromFirestore(
 }
 
 /**
- * Merges publicly loaded Firestore catalog items on top of built-in starter items.
- * Remote Firestore documents take precedence on matching IDs so community edits
+ * Merges publicly loaded catalog items from PostgreSQL on top of built-in starter items.
+ * Remote catalog rows take precedence on matching IDs so community edits
  * and newly uploaded definitions/MCP servers appear immediately to all visitors.
  */
 export function mergeCatalogWithStarters(params: {

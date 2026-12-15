@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PanelRightClose, X } from 'lucide-react';
 import type {
   BinaryFileAsset,
@@ -52,11 +52,12 @@ interface InspectorPanelProps {
   onToggleWorkflowMcp?: (serverId: string) => void;
   onCreateMcpServer?: () => void;
   onEditMcpServer?: (server: McpServerConfig) => void;
+  openWorkflowTabNonce?: number;
   onCollapseSidebar?: () => void;
   onCloseDrawer?: () => void;
 }
 
-type PanelTab = 'inspector' | 'markdown';
+type PanelTab = 'inspector' | 'workflow' | 'markdown';
 
 function BulkStationInspector({ stationIds, definitions, harness, onAction }: {
   stationIds: string[];
@@ -140,10 +141,13 @@ export function InspectorPanel({
   onToggleWorkflowMcp,
   onCreateMcpServer,
   onEditMcpServer,
+  openWorkflowTabNonce,
   onCollapseSidebar,
   onCloseDrawer,
 }: InspectorPanelProps) {
   const [tab, setTab] = useState<PanelTab>('inspector');
+  const prevSelectionKeyRef = useRef<string | null>(null);
+  const prevWorkflowNonceRef = useRef<number | undefined>(openWorkflowTabNonce);
 
   const defMap = useMemo(() => new Map(definitions.map((d) => [d.id, d])), [definitions]);
   const binaryFileMap = useMemo(
@@ -158,6 +162,36 @@ export function InspectorPanel({
     : [];
   const showBulk = selectedStations.length > 1 && Boolean(onBulkStations);
   const selectedEdge = selectedEdgeId ? edges.find((e) => e.id === selectedEdgeId) : undefined;
+  const hasSelection = Boolean(showBulk || selectedStation || selectedEdge);
+  const selectionKey = showBulk
+    ? `bulk:${selectedStations.join(',')}`
+    : selectedStation
+      ? `station:${selectedStation.id}`
+      : selectedEdge
+        ? `edge:${selectedEdge.id}`
+        : 'none';
+
+  useEffect(() => {
+    if (prevSelectionKeyRef.current !== null && prevSelectionKeyRef.current !== selectionKey) {
+      if (selectionKey !== 'none' && tab === 'workflow') {
+        setTab('inspector');
+      } else if (selectionKey === 'none' && tab === 'workflow') {
+        setTab('inspector');
+      }
+    }
+    prevSelectionKeyRef.current = selectionKey;
+  }, [selectionKey, tab]);
+
+  useEffect(() => {
+    if (
+      openWorkflowTabNonce !== undefined &&
+      openWorkflowTabNonce !== prevWorkflowNonceRef.current
+    ) {
+      prevWorkflowNonceRef.current = openWorkflowTabNonce;
+      setTab(hasSelection ? 'workflow' : 'inspector');
+    }
+  }, [openWorkflowTabNonce, hasSelection]);
+
   const selectedStationContract = selectedStation
     ? artifactContracts[selectedStation.id]
     : undefined;
@@ -181,7 +215,7 @@ export function InspectorPanel({
         <div
           role="tablist"
           aria-label="Inspector mode"
-          className="grid grid-cols-2 gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md flex-1"
+          className="flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md flex-1 min-w-0"
         >
           <button
             role="tab"
@@ -189,27 +223,44 @@ export function InspectorPanel({
             data-tour="inspector-tab"
             aria-selected={tab === 'inspector'}
             onClick={() => setTab('inspector')}
-            className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+            className={`flex-auto py-1.5 px-2 ${hasSelection ? 'text-[11.5px]' : 'text-xs'} font-medium rounded transition-colors whitespace-nowrap ${
               tab === 'inspector'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             {showBulk
-              ? 'Stations Inspector'
+              ? 'Stations'
               : selectedStation
-              ? 'Station Inspector'
-              : selectedEdge
-                ? 'Edge Inspector'
-                : 'Workflow Settings'}
+                ? 'Station'
+                : selectedEdge
+                  ? 'Edge'
+                  : 'Workflow Settings'}
           </button>
+          {hasSelection && (
+            <button
+              role="tab"
+              type="button"
+              data-testid="inspector-workflow-tab"
+              aria-selected={tab === 'workflow'}
+              onClick={() => setTab('workflow')}
+              title="Edit workflow settings without clearing canvas selection"
+              className={`flex-auto py-1.5 px-2 text-[11.5px] font-medium rounded transition-colors whitespace-nowrap ${
+                tab === 'workflow'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              Workflow
+            </button>
+          )}
           <button
             role="tab"
             type="button"
             data-tour="workflow-preview-tab"
             aria-selected={tab === 'markdown'}
             onClick={() => setTab('markdown')}
-            className={`py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap ${
+            className={`flex-auto py-1.5 px-2 ${hasSelection ? 'text-[11.5px]' : 'text-xs'} font-medium rounded transition-colors whitespace-nowrap ${
               tab === 'markdown'
                 ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -251,6 +302,26 @@ export function InspectorPanel({
           resolveVariables={resolveVariables}
           onToggleResolveVariables={onToggleResolveVariables}
         />
+      ) : tab === 'workflow' || !hasSelection ? (
+        <WorkflowSettingsView
+          workflow={workflow}
+          targetHarness={targetHarness}
+          harnessLabel={harnessLabel}
+          defMap={defMap}
+          binaryFileMap={binaryFileMap}
+          allWorkflows={allWorkflows}
+          mcpServers={mcpServers}
+          onUpdateWorkflow={onUpdateWorkflow}
+          onRemoveGlobal={onRemoveGlobal}
+          onToggleWorkflowBinaryFile={onToggleWorkflowBinaryFile}
+          onUploadBinaryFile={onUploadBinaryFile}
+          onEditBinaryFile={onEditBinaryFile}
+          onChangeWorkflowHarness={onChangeWorkflowHarness}
+          onEditDefinition={onEditDefinition}
+          onToggleWorkflowMcp={onToggleWorkflowMcp}
+          onCreateMcpServer={onCreateMcpServer}
+          onEditMcpServer={onEditMcpServer}
+        />
       ) : showBulk && onBulkStations ? (
         <BulkStationInspector
           key={selectedStations.join('\0')}
@@ -275,32 +346,12 @@ export function InspectorPanel({
           onDeleteStation={onDeleteStation}
           onEditDefinition={onEditDefinition}
         />
-      ) : selectedEdge ? (
+      ) : (
         <EdgeInspectorView
-          edge={selectedEdge}
+          edge={selectedEdge!}
           stationMap={stationMap}
           onUpdateEdge={onUpdateEdge}
           onDeleteEdge={onDeleteEdge}
-        />
-      ) : (
-        <WorkflowSettingsView
-          workflow={workflow}
-          targetHarness={targetHarness}
-          harnessLabel={harnessLabel}
-          defMap={defMap}
-          binaryFileMap={binaryFileMap}
-          allWorkflows={allWorkflows}
-          mcpServers={mcpServers}
-          onUpdateWorkflow={onUpdateWorkflow}
-          onRemoveGlobal={onRemoveGlobal}
-          onToggleWorkflowBinaryFile={onToggleWorkflowBinaryFile}
-          onUploadBinaryFile={onUploadBinaryFile}
-          onEditBinaryFile={onEditBinaryFile}
-          onChangeWorkflowHarness={onChangeWorkflowHarness}
-          onEditDefinition={onEditDefinition}
-          onToggleWorkflowMcp={onToggleWorkflowMcp}
-          onCreateMcpServer={onCreateMcpServer}
-          onEditMcpServer={onEditMcpServer}
         />
       )}
     </aside>

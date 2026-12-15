@@ -18,9 +18,10 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
   const current = policy;
   const allowedFetchUrls = openCodeAllowedFetchUrls(current);
   const isHttp = protocol === 'http' || protocol === 'https';
-  const inputClass = 'w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400';
+  const inputClass = 'w-full px-3 py-2 text-xs bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 dark:focus:border-blue-400 disabled:bg-slate-50 dark:disabled:bg-slate-900 disabled:text-slate-400 dark:disabled:text-slate-500 disabled:cursor-not-allowed';
 
   const addDestination = () => {
+    if (!current.enabled) return;
     try {
       const next = parseNetworkPolicy({
         ...current,
@@ -55,7 +56,10 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
           id="network-policy-enabled"
           type="checkbox"
           checked={current.enabled}
-          onChange={(event) => onChange({ ...current, enabled: event.target.checked })}
+          onChange={(event) => {
+            if (!event.target.checked) setError(null);
+            onChange({ ...current, enabled: event.target.checked });
+          }}
           className="rounded border-slate-300 dark:border-slate-600 text-blue-600 focus:ring-blue-600"
         />
         <h2 id="network-policy-heading" className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -121,7 +125,13 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5 items-start">
-        <section aria-labelledby="allowed-destinations-heading" className="min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden">
+        <section
+          aria-labelledby="allowed-destinations-heading"
+          aria-disabled={!current.enabled}
+          className={`min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden transition-opacity ${
+            current.enabled ? '' : 'opacity-60'
+          }`}
+        >
           <div className="px-4 sm:px-5 py-4 border-b border-slate-200 dark:border-slate-800">
             <h3 id="allowed-destinations-heading" className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
               Allowed destinations ({current.destinations.length})
@@ -151,12 +161,16 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
                   </div>
                   <button
                     type="button"
-                    onClick={() => onChange({
-                      ...current,
-                      destinations: current.destinations.filter((_, itemIndex) => itemIndex !== index),
-                    })}
+                    disabled={!current.enabled}
+                    onClick={() => {
+                      if (!current.enabled) return;
+                      onChange({
+                        ...current,
+                        destinations: current.destinations.filter((_, itemIndex) => itemIndex !== index),
+                      });
+                    }}
                     aria-label={`Remove destination ${destination.host}${destination.port === undefined ? ' (any port)' : `:${destination.port}`}`}
-                    className="inline-flex items-center gap-1 shrink-0 px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                    className="inline-flex items-center gap-1 shrink-0 px-2 py-1 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-red-600 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:text-slate-500 dark:disabled:hover:text-slate-400 disabled:hover:bg-transparent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                     Remove
@@ -167,65 +181,75 @@ export function NetworkPolicySettings({ policy, onChange }: NetworkPolicySetting
           )}
         </section>
 
-        <section aria-labelledby="add-destination-heading" className="min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4">
+        <section
+          aria-labelledby="add-destination-heading"
+          aria-disabled={!current.enabled}
+          className={`min-w-0 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 sm:p-5 space-y-4 transition-opacity ${
+            current.enabled ? '' : 'opacity-60'
+          }`}
+        >
           <div>
             <h3 id="add-destination-heading" className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100">
               Add allowed destination
             </h3>
             <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Specify an exact host and permitted calls. Leaving the port blank permits any port.
+              {current.enabled
+                ? 'Specify an exact host and permitted calls. Leaving the port blank permits any port.'
+                : 'Enable the air-gapped network policy to add allowed destinations.'}
             </p>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
-              <span>Host</span>
-              <input aria-label="Network destination host" className={inputClass} value={host} onChange={(event) => setHost(event.target.value)} placeholder="api.internal" />
-            </label>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
-              <span>Port (optional)</span>
-              <input aria-label="Network destination port" className={inputClass} value={port} onChange={(event) => setPort(event.target.value)} type="number" min="1" max="65535" placeholder="Any port" />
-            </label>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
-              <span>Protocol</span>
-              <select aria-label="Network destination protocol" className={inputClass} value={protocol} onChange={(event) => {
-                const next = event.target.value;
-                if (next !== 'http' && next !== 'https' && next !== 'tcp' && next !== 'udp') return;
-                setProtocol(next);
-                setOperations(next === 'tcp' ? ['CONNECT'] : next === 'udp' ? ['SEND'] : ['GET']);
-              }}>
-                <option value="https">HTTPS</option>
-                <option value="http">HTTP</option>
-                <option value="tcp">TCP</option>
-                <option value="udp">UDP</option>
-              </select>
-            </label>
-            {isHttp && (
+          <fieldset disabled={!current.enabled} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
-                <span>Exact path</span>
-                <input aria-label="Network destination path" className={inputClass} value={path} onChange={(event) => setPath(event.target.value)} />
+                <span>Host</span>
+                <input aria-label="Network destination host" disabled={!current.enabled} className={inputClass} value={host} onChange={(event) => setHost(event.target.value)} placeholder="api.internal" />
               </label>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
+                <span>Port (optional)</span>
+                <input aria-label="Network destination port" disabled={!current.enabled} className={inputClass} value={port} onChange={(event) => setPort(event.target.value)} type="number" min="1" max="65535" placeholder="Any port" />
+              </label>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
+                <span>Protocol</span>
+                <select aria-label="Network destination protocol" disabled={!current.enabled} className={inputClass} value={protocol} onChange={(event) => {
+                  const next = event.target.value;
+                  if (next !== 'http' && next !== 'https' && next !== 'tcp' && next !== 'udp') return;
+                  setProtocol(next);
+                  setOperations(next === 'tcp' ? ['CONNECT'] : next === 'udp' ? ['SEND'] : ['GET']);
+                }}>
+                  <option value="https">HTTPS</option>
+                  <option value="http">HTTP</option>
+                  <option value="tcp">TCP</option>
+                  <option value="udp">UDP</option>
+                </select>
+              </label>
+              {isHttp && (
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 space-y-1">
+                  <span>Exact path</span>
+                  <input aria-label="Network destination path" disabled={!current.enabled} className={inputClass} value={path} onChange={(event) => setPath(event.target.value)} />
+                </label>
+              )}
+            </div>
+            {isHttp && (
+              <fieldset disabled={!current.enabled} className="space-y-2">
+                <legend className="text-xs font-medium text-slate-700 dark:text-slate-300">Allowed HTTP methods</legend>
+                <div className="flex flex-wrap gap-2">
+                  {HTTP_OPERATIONS.map((operation) => (
+                    <label key={operation} className={`inline-flex items-center gap-1.5 px-2 py-1.5 text-xs font-mono text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md ${current.enabled ? '' : 'cursor-not-allowed'}`}>
+                      <input type="checkbox" disabled={!current.enabled} checked={operations.includes(operation)} onChange={(event) => setOperations(
+                        event.target.checked ? [...operations, operation] : operations.filter((item) => item !== operation),
+                      )} />
+                      {operation}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
             )}
-          </div>
-          {isHttp && (
-            <fieldset className="space-y-2">
-              <legend className="text-xs font-medium text-slate-700 dark:text-slate-300">Allowed HTTP methods</legend>
-              <div className="flex flex-wrap gap-2">
-                {HTTP_OPERATIONS.map((operation) => (
-                  <label key={operation} className="inline-flex items-center gap-1.5 px-2 py-1.5 text-xs font-mono text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 rounded-md">
-                    <input type="checkbox" checked={operations.includes(operation)} onChange={(event) => setOperations(
-                      event.target.checked ? [...operations, operation] : operations.filter((item) => item !== operation),
-                    )} />
-                    {operation}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
-          {error && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{error}</p>}
-          <button type="button" onClick={addDestination} disabled={current.destinations.length >= MAX_NETWORK_DESTINATIONS} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
-            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-            Add allowed destination
-          </button>
+            {error && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{error}</p>}
+            <button type="button" onClick={addDestination} disabled={!current.enabled || current.destinations.length >= MAX_NETWORK_DESTINATIONS} className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600">
+              <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+              Add allowed destination
+            </button>
+          </fieldset>
         </section>
       </div>
     </section>

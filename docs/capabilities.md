@@ -12,24 +12,25 @@ PipeSpec distinguishes between:
 
 ### Exported Repository Layout by Harness
 
-| Harness Preset | Agents | Skills | Stations | Workflow Policies | MCP Config File |
+| Harness Preset | Agents | Skills & Attached Skill Files | Stations | Workflow Policies | MCP Config File |
 | --- | --- | --- | --- | --- | --- |
-| **OpenCode** (`opencode`) | `.opencode/agents/<slug>.md` | `.opencode/skills/<name>/SKILL.md` | `.opencode/stations/<file>.md` | `.opencode/workflows/<file>.md` | `opencode.json` |
-| **Claude Code** (`claude-code`) | `.claude/agents/<slug>.md` | `.claude/skills/<name>/SKILL.md` | `.claude/stations/<file>.md` | `.claude/workflows/<file>.md` | `.mcp.json` |
-| **GitHub Copilot** (`github-copilot`) | `.github/agents/<slug>.agent.md` | `.github/skills/<name>/SKILL.md` | `.github/stations/<file>.md` | `.github/workflows/<file>.md` | `.vscode/mcp.json` |
-| **Generic PipeSpec** (`generic`) | `agents/<file>.md` | `skills/<file>.md` | `stations/<file>.md` | `workflows/<file>.md` | `opencode.json` + `.vscode/mcp.json` |
+| **OpenCode** (`opencode`) | `.opencode/agents/<slug>.md` | `.opencode/skills/<slug>/SKILL.md` + `.opencode/skills/<slug>/<relPath>` | `.opencode/stations/<file>.md` | `.opencode/workflows/<file>.md` | `opencode.json` |
+| **Claude Code** (`claude-code`) | `.claude/agents/<slug>.md` | `.claude/skills/<slug>/SKILL.md` + `.claude/skills/<slug>/<relPath>` | `.claude/stations/<file>.md` | `.claude/workflows/<file>.md` | `.mcp.json` |
+| **GitHub Copilot** (`github-copilot`) | `.github/agents/<slug>.agent.md` | `.github/skills/<slug>/SKILL.md` + `.github/skills/<slug>/<relPath>` | `.github/stations/<file>.md` | `.github/workflows/<file>.md` | `.vscode/mcp.json` |
+| **Generic PipeSpec** (`generic`) | `agents/<file>.md` | `skills/<file>.md` *(or `skills/<slug>/SKILL.md` + `skills/<slug>/<relPath>` when attached files exist)* | `stations/<file>.md` | `workflows/<file>.md` | `opencode.json` + `.vscode/mcp.json` |
 
 ### Additional Files Included in Every Bundle
 
 - **Single Workflow Export** (`zipExporter.ts` / `GET /api/v1/workflows/:id/bundle`):
-  - `WORKFLOW.md` — Compiled declarative pipeline specification
+  - `WORKFLOW.md` — Compiled declarative pipeline specification (references both direct `files/<filename>` entries and dynamically linked skill files under each skill folder)
   - `pipeline.json` — Machine-readable graph & metadata snapshot
   - `files/<filename>` — Referenced workflow-wide and station-scoped binary/reference files
+  - `<skills-dir>/<slug>/<relativePath>` — Binary/reference files dynamically linked to assigned Skills, preserving relative ZIP subfolders
 - **Multi-Workflow / Workspace Export** (`multiWorkflowExporter.ts` / `GET /api/v1/collections/:id/bundle`):
   - Root `WORKFLOW.md` — Master index linking all workflows in the Workspace and listing Workspace-wide agents, skills, MCP servers, and files
   - `workflows/<slug>/WORKFLOW.md` — Individual compiled spec per member workflow
   - `pipelines.json` — Combined manifest of all workflows and Workspace metadata
-  - Deduplicated shared `agents/`, `skills/`, `stations/`, `files/`, and merged MCP config across all member workflows plus Workspace global resources (`extraAgentIds`, `extraSkillIds`, `extraMcpServerIds`, `fileIds`). Path collisions are resolved automatically via numeric suffixes (e.g. `my-skill-2/SKILL.md`).
+  - Deduplicated shared `agents/`, `skills/` (including skill-attached binary files nested inside each skill folder), `stations/`, `files/`, and merged MCP config across all member workflows plus Workspace global resources (`extraAgentIds`, `extraSkillIds`, `extraMcpServerIds`, `fileIds`). Path collisions are resolved automatically via numeric suffixes (e.g. `my-skill-2/SKILL.md`).
 
 ---
 
@@ -52,7 +53,7 @@ PipeSpec distinguishes between:
 
 ---
 
-## 3. Pipeline Linter (15 Diagnostic Rules)
+## 3. Pipeline Linter (16 Diagnostic Rules)
 
 `lintPipeline()` (`src/utils/pipelineLinter.ts`) continuously inspects the active workflow and produces a `PipelineLintReport` (`errors`, `warnings`, `infos`) with click-to-focus targets in the UI.
 
@@ -61,6 +62,7 @@ PipeSpec distinguishes between:
 | `empty-pipeline` | `warning` | Workflow has zero stations on the canvas. |
 | `orphan-station` | `warning` | Multi-station workflow contains a station with zero incoming and zero outgoing edges. |
 | `missing-definition` | `error` | A station, agent, skill, policy, or binary file reference points to a deleted/missing library item. |
+| `missing-skill-file` | `warning` | An assigned Skill (station-scoped or workflow-wide) links to a `binaryFileId` that is missing or deleted from the Files catalog. |
 | `missing-agent-assignment` | `info` | A station has no station-specific or workflow-wide AI agent assigned. |
 | `duplicate-station-label` | `warning` | Two or more canvas stations share the same display label. |
 | `unbounded-cycle` | `error` | Directed cycle in the graph that is not guarded by a `retry` edge with a positive `maxRetries` bound. |
@@ -105,6 +107,17 @@ Every `agent` and `skill` definition is validated simultaneously against two sta
 
 When uploading `.md` station files, `analyzeStationUpload()` inspects whether the file is missing recommended station YAML frontmatter (`name`, `description`, `inputs`, `outputs`, `tags`). If fields are missing, PipeSpec opens the **Station Upload Review Modal** so authors can review, edit, and standardize frontmatter before persisting to the shared database.
 
+### Packaged Skill Uploads & Dynamic Binary Attachments (`src/utils/skillPackageUpload.ts`, `src/utils/skillAttachments.ts`)
+
+Skills support attaching up to **50** shared binary/reference files (`SkillAttachedFile[]`) while keeping attachments dynamically linked whenever a Skill is assigned to a station, workflow, or Workspace:
+
+- **Upload Parsing Modes (`parseSkillUploadSelection`)**:
+  1. **Single `.zip` skill package**: Must contain exactly one `SKILL.md` (allowing an optional single top-level wrapper folder) plus optional binary files; enforces max 50 attachments, 10 MB per file, and 50 MB total uncompressed bytes while stripping OS metadata (`__MACOSX/`, `.DS_Store`) and preserving safe relative subfolders.
+  2. **Multi-file skill drop (`1 .md` + binaries)**: Creates one Skill from the Markdown file and uploads + links all accompanying binary files.
+  3. **Batch standalone `.md` files**: Allowed when *only* `.md` files are uploaded; rejected with an explicit validation error if mixed with binaries or `.zip` archives, or if multiple `.zip` archives are dropped at once.
+- **Edit Skill Modal Drag-and-Drop (`uploadSkillAttachmentsBatch`)**: Dragging desktop files or Library Files into the Edit Skill modal validates sizes and counts, preserves `webkitRelativePath` where available, deduplicates by `binaryFileId`, and retains successfully uploaded attachments even if a later file fails.
+- **Path Sanitization (`sanitizeSkillRelativePath`)**: Rejects absolute paths, Windows drive letters, `..` traversal, hidden dotfile segments, null bytes, paths > 240 characters, and collisions with `SKILL.md`.
+
 ---
 
 ## 6. Workflow Policies, Variables, MCP & Network Policies
@@ -123,7 +136,8 @@ When uploading `.md` station files, `analyzeStationUpload()` inspects whether th
 
 ### Advisory Air-Gapped Network Policy (`src/utils/networkPolicy.ts`)
 - Stored browser-locally (`pipespec_shared_network_policy_v1`), defaulting to `enabled: true` with an empty destination allowlist (**deny-by-default air-gap posture**).
-- Supports up to **50** explicit allowlist entries (`protocol`: `http | https | tcp`, `host`, optional `port`, `path`, `operations`, `note`).
+- Supports up to **50** explicit allowlist entries (`protocol`: `http | https | tcp | udp`, `host`, optional `port`, exact `path` for HTTP/HTTPS, `operations`, `note`).
+- When disabled (`enabled: false`), **Settings → Security** (`NetworkPolicySettings.tsx`) disables both the **Allowed destinations** (`Remove`) controls and the **Add allowed destination** form while preserving saved entries for re-enabling, since destinations are only exported when the policy is enabled.
 - Emits advisory policy instructions in `WORKFLOW.md` and synthesizes OpenCode V2 permission rules in `opencode.json` (denying `webfetch`, `websearch`, `browser`, `execute` by default and allowing only explicit `GET` HTTP(S) destinations via `openCodeAllowedFetchUrls`).
 - **Important:** This policy is **advisory** inside exported specs and configs; true network enforcement must be configured in the host/container/harness runtime.
 

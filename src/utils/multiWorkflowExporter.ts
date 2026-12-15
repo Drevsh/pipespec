@@ -6,26 +6,30 @@ import type {
   McpServerConfig,
   WorkflowHarness,
   WorkflowNetworkPolicy,
-} from '../types/pipeline';
+} from '../types/pipeline.ts';
 import {
   collectReferencedBinaryFiles,
   resolveBinaryExportPaths,
-} from './binaryFiles';
+} from './binaryFiles.ts';
 import {
   deduplicateExportPath,
   resolveDefinitionExportPath,
-} from './harnessPresets';
-import { slugify } from './markdownParser';
-import { networkPolicyMarkdown, parseNetworkPolicy } from './networkPolicy';
-import { applyMandatoryWorkflowPolicies, workflowPolicyExportContent } from './workflowPolicies';
-import { buildMcpExportFiles, checkMcpServerHarnessCompatibility } from './mcpConfig';
+} from './harnessPresets.ts';
+import { slugify } from './markdownParser.ts';
+import { networkPolicyMarkdown, parseNetworkPolicy } from './networkPolicy.ts';
+import {
+  getSkillAttachedFiles,
+  resolveSkillAttachmentExportPaths,
+} from './skillAttachments.ts';
+import { applyMandatoryWorkflowPolicies, workflowPolicyExportContent } from './workflowPolicies.ts';
+import { buildMcpExportFiles, checkMcpServerHarnessCompatibility } from './mcpConfig.ts';
 import {
   buildExportManifest,
   collectAssignedMcpServers,
   collectReferencedDefinitions,
   generateWorkflowMarkdown,
-} from './workflowGenerator';
-import type { SavedWorkflowRecord } from './workspaceStore';
+} from './workflowGenerator.ts';
+import type { SavedWorkflowRecord } from './workspaceStore.ts';
 
 export interface MultiWorkflowExportOptions {
   harness?: ExportHarnessPreset;
@@ -37,6 +41,8 @@ export interface MultiWorkflowExportOptions {
   extraDefinitions?: MarkdownDefinition[];
   extraMcpServers?: McpServerConfig[];
   extraBinaryFiles?: BinaryFileAsset[];
+  /** Optional full binary file catalog so workspace-level skills can resolve their attached files even in 0-workflow workspaces. */
+  allBinaryFiles?: BinaryFileAsset[];
   networkPolicy?: WorkflowNetworkPolicy;
 }
 
@@ -353,6 +359,7 @@ export function buildMultiWorkflowExportManifest(
     extraDefinitions = [],
     extraMcpServers = [],
     extraBinaryFiles = [],
+    allBinaryFiles = [],
   } = options;
   const extraSkillIds = extraDefinitions.filter((definition) => definition.kind === 'skill').map((definition) => definition.id);
   const extraAgentIds = extraDefinitions.filter((definition) => definition.kind === 'agent').map((definition) => definition.id);
@@ -412,7 +419,18 @@ export function buildMultiWorkflowExportManifest(
   // merging any collection-level extra skills or MCP servers cleanly.
   if (records.length === 1) {
     const rec = records[0];
-    const entries = buildExportManifest(rec.state, {
+    const singleStateWithAllFiles =
+      allBinaryFiles.length > 0
+        ? {
+            ...rec.state,
+            binaryFiles: [
+              ...new Map(
+                [...(rec.state.binaryFiles || []), ...allBinaryFiles].map((f) => [f.id, f]),
+              ).values(),
+            ],
+          }
+        : rec.state;
+    const entries = buildExportManifest(singleStateWithAllFiles, {
       harness,
       includePipelineJson,
       includeBothCopilotAndOpenCodeMcp,
@@ -505,7 +523,19 @@ export function buildMultiWorkflowExportManifest(
   const sortedDefs = [...mergedDefinitions].sort((a, b) =>
     resolveDefinitionExportPath(a, harness).localeCompare(resolveDefinitionExportPath(b, harness)),
   );
+  const allBinaryFileMap = new Map<string, BinaryFileAsset>();
+  for (const rec of records) {
+    for (const file of rec.state.binaryFiles || []) allBinaryFileMap.set(file.id, file);
+  }
+  for (const file of [...mergedBinaryFiles, ...extraBinaryFiles, ...allBinaryFiles]) {
+    allBinaryFileMap.set(file.id, file);
+  }
+
   const resolvedPathByDefId = new Map<string, string>();
+  const skillAttachmentPaths = new Map<
+    string,
+    Array<{ asset: BinaryFileAsset; exportPath: string; relativePath: string }>
+  >();
   const definitionEntries: ExportFileEntry[] = [];
 
   for (const def of sortedDefs) {
@@ -521,6 +551,32 @@ export function buildMultiWorkflowExportManifest(
       category: def.kind === 'workflow' ? 'workflow' : def.kind,
       sizeBytes: byteLength(content),
     });
+
+    if (def.kind === 'skill') {
+      const resolvedAttachments = resolveSkillAttachmentExportPaths(
+        targetPath,
+        getSkillAttachedFiles(def),
+        allBinaryFileMap,
+        usedPaths,
+      );
+      if (resolvedAttachments.length > 0) {
+        skillAttachmentPaths.set(def.id, resolvedAttachments);
+        for (const item of resolvedAttachments) {
+          definitionEntries.push({
+            path: item.exportPath,
+            content: '',
+            category: 'asset',
+            sizeBytes: item.asset.sizeBytes,
+            isBinary: true,
+            binaryFileId: item.asset.id,
+            mimeType: item.asset.mimeType,
+            description: item.asset.description,
+            storagePath: item.asset.storagePath,
+            downloadUrl: item.asset.downloadUrl,
+          });
+        }
+      }
+    }
   }
 
   records.forEach((record, index) => {
@@ -529,6 +585,7 @@ export function buildMultiWorkflowExportManifest(
       harness,
       binaryExportPaths,
       definitionExportPaths: resolvedPathByDefId,
+      skillAttachmentPaths,
     });
     workflowEntries.push({
       path: workflowMetas[index].markdownPath,
@@ -677,6 +734,9 @@ export function buildMultiWorkflowExportManifest(
             name: d.name,
             filename: d.filename,
             ...(d.kind === 'workflow' ? { mandatory: d.mandatory === true } : {}),
+            ...(d.kind === 'skill' && getSkillAttachedFiles(d).length > 0
+              ? { attachedFiles: getSkillAttachedFiles(d) }
+              : {}),
             path: resolvedPathByDefId.get(d.id) || resolveDefinitionExportPath(d, harness),
           })),
         },

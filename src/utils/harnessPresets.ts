@@ -101,6 +101,9 @@ export function resolveDefinitionExportPath(
   harness: ExportHarnessPreset = 'generic',
 ): string {
   if (harness === 'generic') {
+    if (def.kind === 'skill' && Array.isArray(def.attachedFiles) && def.attachedFiles.length > 0) {
+      return `skills/${resolveSkillDirName(def)}/SKILL.md`;
+    }
     return `${getExportFolder(def.kind)}/${normalizeFilename(def.filename || def.name)}`;
   }
 

@@ -1,4 +1,4 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { BinaryFileAsset, CanvasStation, MarkdownDefinition } from '../../types/pipeline';
 import type { StationArtifactContract } from '../../utils/artifactContracts';
-import type { LintSeverity } from '../../utils/pipelineLinter';
+import type { LintDiagnostic, LintSeverity } from '../../utils/pipelineLinter';
 import {
   clampStationWidth,
   getStationWidth,
@@ -40,6 +40,7 @@ interface StationNodeCardProps {
   zoom: number;
   draggingDefinition: MarkdownDefinition | null;
   lintSeverity?: LintSeverity;
+  stationDiagnostics?: LintDiagnostic[];
   artifactContract?: StationArtifactContract;
   onTraceArtifact?: (stationId: string, kind: 'input' | 'output', name: string) => void;
   onClearArtifactTrace?: () => void;
@@ -54,6 +55,7 @@ interface StationNodeCardProps {
   onStartNodeDrag: (e: React.PointerEvent, station: CanvasStation) => void;
   onPreviewWidth: (width: number | null) => void;
   onResizeStation: (stationId: string, width: number) => void;
+  onRenameStation?: (stationId: string, label: string) => void;
   onDeleteStation: (stationId: string) => void;
   onRemoveFromStation: (stationId: string, defId: string, kind: 'agent' | 'skill') => void;
   onRemoveBinaryFileFromStation?: (stationId: string, fileId: string) => void;
@@ -79,6 +81,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   zoom,
   draggingDefinition,
   lintSeverity,
+  stationDiagnostics = [],
   artifactContract,
   onTraceArtifact,
   onClearArtifactTrace,
@@ -93,6 +96,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   onStartNodeDrag,
   onPreviewWidth,
   onResizeStation,
+  onRenameStation,
   onDeleteStation,
   onRemoveFromStation,
   onRemoveBinaryFileFromStation,
@@ -103,6 +107,31 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   const outputs = (definition?.outputs || []).map((output) => output.trim()).filter(Boolean);
   const missingInputs = artifactContract?.missingInputs || [];
   const resizeRef = useRef<{ pointerId: number; x: number; width: number; current: number; zoom: number } | null>(null);
+  const [isEditingLabel, setIsEditingLabel] = useState(false);
+  const [draftLabel, setDraftLabel] = useState(station.label);
+  const labelInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (isEditingLabel) {
+      labelInputRef.current?.focus();
+      labelInputRef.current?.select();
+    }
+  }, [isEditingLabel]);
+
+  const commitInlineLabel = () => {
+    const trimmed = draftLabel.trim();
+    setIsEditingLabel(false);
+    if (trimmed && trimmed !== station.label) {
+      onRenameStation?.(station.id, trimmed);
+    } else {
+      setDraftLabel(station.label);
+    }
+  };
+
+  const diagSummary =
+    stationDiagnostics.length > 0
+      ? stationDiagnostics.map((d) => `[${d.severity}] ${d.title}: ${d.detail}`).join('\n')
+      : null;
 
   const endResize = (event: React.PointerEvent, commit: boolean) => {
     event.stopPropagation();
@@ -192,14 +221,53 @@ export const StationNodeCard = React.memo(function StationNodeCard({
         className="px-3.5 pt-3 pb-2.5 cursor-move touch-none"
       >
         <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-start gap-1.5 min-w-0">
               <span className="font-mono tabular-nums text-[11px] font-medium text-slate-400 dark:text-slate-500">
                 {String(orderNum).padStart(2, '0')}
               </span>
-              <h3 title={station.label} className="min-w-0 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 [overflow-wrap:anywhere]">
-                {station.label}
-              </h3>
+              {isEditingLabel ? (
+                <input
+                  ref={labelInputRef}
+                  type="text"
+                  value={draftLabel}
+                  data-testid={`station-inline-title-input-${station.id}`}
+                  aria-label="Rename station"
+                  onClick={(e) => e.stopPropagation()}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onChange={(e) => setDraftLabel(e.target.value)}
+                  onBlur={commitInlineLabel}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitInlineLabel();
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setDraftLabel(station.label);
+                      setIsEditingLabel(false);
+                    }
+                  }}
+                  className="min-w-0 flex-1 px-1.5 py-0.5 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 bg-white dark:bg-slate-950 border border-blue-600 rounded focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              ) : (
+                <h3
+                  onDoubleClick={(e) => {
+                    if (!onRenameStation) return;
+                    e.stopPropagation();
+                    setDraftLabel(station.label);
+                    setIsEditingLabel(true);
+                  }}
+                  title={
+                    onRenameStation
+                      ? `${station.label} (Double-click to rename)`
+                      : station.label
+                  }
+                  className="min-w-0 font-display text-sm font-semibold text-slate-900 dark:text-slate-100 [overflow-wrap:anywhere] cursor-text"
+                >
+                  {station.label}
+                </h3>
+              )}
               {station.optional === true && (
                 <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                   opt
@@ -208,43 +276,76 @@ export const StationNodeCard = React.memo(function StationNodeCard({
               {lintSeverity === 'error' && (
                 <button
                   type="button"
+                  data-testid={`station-lint-badge-${station.id}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenDiagnostics();
                   }}
-                  title="Pipeline error on this station — click to open diagnostics"
-                  aria-label={`Pipeline error on ${station.label}`}
-                  className="shrink-0 text-red-600 dark:text-red-400 hover:text-red-700 dark:hover:text-red-300"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  title={diagSummary || 'Pipeline error on this station — click to open diagnostics'}
+                  aria-label={
+                    stationDiagnostics.length > 0
+                      ? `${stationDiagnostics.length} diagnostic ${stationDiagnostics.length === 1 ? 'issue' : 'issues'} on ${station.label}`
+                      : `Pipeline error on ${station.label}`
+                  }
+                  className="shrink-0 inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950"
                 >
                   <AlertCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                  {stationDiagnostics.length > 1 && (
+                    <span className="font-mono tabular-nums text-[10px] font-semibold leading-none">
+                      {stationDiagnostics.length}
+                    </span>
+                  )}
                 </button>
               )}
               {lintSeverity === 'warning' && (
                 <button
                   type="button"
+                  data-testid={`station-lint-badge-${station.id}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenDiagnostics();
                   }}
-                  title="Pipeline warning on this station — click to open diagnostics"
-                  aria-label={`Pipeline warning on ${station.label}`}
-                  className="shrink-0 text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  title={diagSummary || 'Pipeline warning on this station — click to open diagnostics'}
+                  aria-label={
+                    stationDiagnostics.length > 0
+                      ? `${stationDiagnostics.length} diagnostic ${stationDiagnostics.length === 1 ? 'issue' : 'issues'} on ${station.label}`
+                      : `Pipeline warning on ${station.label}`
+                  }
+                  className="shrink-0 inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-950"
                 >
                   <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                  {stationDiagnostics.length > 1 && (
+                    <span className="font-mono tabular-nums text-[10px] font-semibold leading-none">
+                      {stationDiagnostics.length}
+                    </span>
+                  )}
                 </button>
               )}
               {lintSeverity === 'info' && (
                 <button
                   type="button"
+                  data-testid={`station-lint-badge-${station.id}`}
                   onClick={(e) => {
                     e.stopPropagation();
                     onOpenDiagnostics();
                   }}
-                  title="Info notice on this station — click to open diagnostics"
-                  aria-label={`Info notice on ${station.label}`}
-                  className="shrink-0 text-sky-600 dark:text-sky-400 hover:text-sky-700 dark:hover:text-sky-300"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  title={diagSummary || 'Info notice on this station — click to open diagnostics'}
+                  aria-label={
+                    stationDiagnostics.length > 0
+                      ? `${stationDiagnostics.length} diagnostic ${stationDiagnostics.length === 1 ? 'issue' : 'issues'} on ${station.label}`
+                      : `Info notice on ${station.label}`
+                  }
+                  className="shrink-0 inline-flex items-center gap-0.5 px-1 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-400 hover:bg-sky-100 dark:hover:bg-sky-950"
                 >
                   <Info className="w-3.5 h-3.5" aria-hidden="true" />
+                  {stationDiagnostics.length > 1 && (
+                    <span className="font-mono tabular-nums text-[10px] font-semibold leading-none">
+                      {stationDiagnostics.length}
+                    </span>
+                  )}
                 </button>
               )}
             </div>
@@ -410,78 +511,82 @@ export const StationNodeCard = React.memo(function StationNodeCard({
         </details>
 
         {/* Assigned Agents */}
-        <div>
-          <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mb-1">
-            AI Agents
-          </div>
-          {assignedAgents.length === 0 ? (
-            <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
-              Inherits workflow agents
-            </p>
-          ) : (
-            <ul className="space-y-1">
-              {assignedAgents.map((agent) => (
-                <li
-                  key={agent.id}
-                  className="flex items-center justify-between gap-1.5 text-slate-700 dark:text-slate-200"
-                >
-                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <Bot className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
-                    <span className="truncate font-medium">{agent.name}</span>
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Remove agent ${agent.name} from ${station.label}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRemoveFromStation(station.id, agent.id, 'agent');
-                    }}
-                    className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+        {(assignedAgents.length > 0 || isDraggingAssignable || isDropTarget) && (
+          <div>
+            <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mb-1">
+              AI Agents
+            </div>
+            {assignedAgents.length === 0 ? (
+              <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+                Drop an AI agent here to assign
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {assignedAgents.map((agent) => (
+                  <li
+                    key={agent.id}
+                    className="flex items-center justify-between gap-1.5 text-slate-700 dark:text-slate-200"
                   >
-                    <X className="w-3 h-3" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <Bot className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                      <span className="truncate font-medium">{agent.name}</span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove agent ${agent.name} from ${station.label}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveFromStation(station.id, agent.id, 'agent');
+                      }}
+                      className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         {/* Assigned Skills */}
-        <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
-          <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mb-1">
-            Skills
-          </div>
-          {assignedSkills.length === 0 ? (
-            <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
-              Drop skills here to assign
-            </p>
-          ) : (
-            <ul className="space-y-1">
-              {assignedSkills.map((skill) => (
-                <li
-                  key={skill.id}
-                  className="flex items-center justify-between gap-1.5 text-slate-700 dark:text-slate-200"
-                >
-                  <span className="inline-flex items-center gap-1.5 min-w-0">
-                    <Sparkles className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
-                    <span className="truncate font-medium">{skill.name}</span>
-                  </span>
-                  <button
-                    type="button"
-                    aria-label={`Remove skill ${skill.name} from ${station.label}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onRemoveFromStation(station.id, skill.id, 'skill');
-                    }}
-                    className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+        {(assignedSkills.length > 0 || isDraggingAssignable || isDropTarget) && (
+          <div className={assignedAgents.length > 0 || isDraggingAssignable || isDropTarget ? 'pt-1 border-t border-slate-100 dark:border-slate-800' : ''}>
+            <div className="text-[11px] font-medium text-slate-400 dark:text-slate-500 mb-1">
+              Skills
+            </div>
+            {assignedSkills.length === 0 ? (
+              <p className="text-[11px] text-slate-400 dark:text-slate-500 italic">
+                Drop skills here to assign
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {assignedSkills.map((skill) => (
+                  <li
+                    key={skill.id}
+                    className="flex items-center justify-between gap-1.5 text-slate-700 dark:text-slate-200"
                   >
-                    <X className="w-3 h-3" aria-hidden="true" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <Sparkles className="w-3 h-3 text-slate-500 dark:text-slate-400 shrink-0" aria-hidden="true" />
+                      <span className="truncate font-medium">{skill.name}</span>
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remove skill ${skill.name} from ${station.label}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRemoveFromStation(station.id, skill.id, 'skill');
+                      }}
+                      className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                    >
+                      <X className="w-3 h-3" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         {/* Attached Files (shown when present) */}
         {assignedBinaryFiles.length > 0 && (

@@ -7,10 +7,8 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
-import type { McpServerConfig, WorkflowHarness } from '../../types/pipeline';
-import { getWorkflowHarnessLabel } from '../../utils/frontmatterValidator';
+import type { McpServerConfig } from '../../types/pipeline';
 import {
-  checkMcpServerHarnessCompatibility,
   evaluateMcpServer,
   summarizeMcpServerTarget,
 } from '../../utils/mcpConfig';
@@ -18,26 +16,20 @@ import { getTagColors } from '../../utils/tagColors';
 
 interface McpServersSectionProps {
   servers: McpServerConfig[];
-  workflowMcpServerIds: string[];
-  activeWorkflowHarness: WorkflowHarness;
   selectedTag: string | null;
   canEditMcpServer?: (serverId: string) => boolean;
   canDeleteMcpServer?: (serverId: string) => boolean;
   onToggleTag: (tag: string) => void;
-  onToggleWorkflowMcp?: (serverId: string) => void;
   onEditMcpServer?: (server: McpServerConfig) => void;
   onDeleteMcpServer?: (serverId: string) => void;
 }
 
 export function McpServersSection({
   servers,
-  workflowMcpServerIds,
-  activeWorkflowHarness,
   selectedTag,
   canEditMcpServer,
   canDeleteMcpServer,
   onToggleTag,
-  onToggleWorkflowMcp,
   onEditMcpServer,
   onDeleteMcpServer,
 }: McpServersSectionProps) {
@@ -51,18 +43,12 @@ export function McpServersSection({
           </div>
         ) : (
           servers.map((srv) => {
-            const assigned = workflowMcpServerIds.includes(srv.id);
             const evalRes = evaluateMcpServer(srv);
-            const compat = checkMcpServerHarnessCompatibility(srv, activeWorkflowHarness);
-            const unsupportedAssigned = assigned && !compat.supported;
-            const unsupportedUnassigned = !assigned && !compat.supported;
 
             return (
               <div
                 key={srv.id}
-                className={`p-4 space-y-2.5 ${
-                  unsupportedAssigned ? 'bg-amber-50/50 dark:bg-amber-950/20' : ''
-                }`}
+                className="p-4 space-y-2.5"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
@@ -141,35 +127,7 @@ export function McpServersSection({
                   {srv.key} · {summarizeMcpServerTarget(srv)}
                 </div>
 
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  {onToggleWorkflowMcp && (
-                    <button
-                      type="button"
-                      disabled={unsupportedUnassigned}
-                      onClick={() => onToggleWorkflowMcp(srv.id)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors ${
-                        unsupportedAssigned
-                          ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300'
-                          : unsupportedUnassigned
-                            ? 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                            : assigned
-                              ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
-                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      {unsupportedAssigned && (
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      )}
-                      {unsupportedAssigned
-                        ? 'Unsupported · Remove'
-                        : unsupportedUnassigned
-                          ? `Unsupported (${getWorkflowHarnessLabel(activeWorkflowHarness)})`
-                          : assigned
-                            ? 'Assigned to Workflow ✓'
-                            : '+ Assign to Workflow'}
-                    </button>
-                  )}
-                  <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-end gap-1.5 pt-1">
                     {onEditMcpServer && (
                       <button
                         type="button"
@@ -199,7 +157,6 @@ export function McpServersSection({
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
-                  </div>
                 </div>
               </div>
             );
@@ -212,36 +169,27 @@ export function McpServersSection({
         <table className="w-full table-fixed text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-              <th className="py-2.5 pl-4 pr-3 w-[32%]">Server Name &amp; Key</th>
-              <th className="py-2.5 px-3 w-[19%]">Targets &amp; Schema</th>
-              <th className="py-2.5 px-3 w-[23%]">Command / Endpoint</th>
-              <th className="py-2.5 px-3 w-[14%]">Workflow</th>
-              <th className="py-2.5 pl-3 pr-4 w-[12%] text-right">Actions</th>
+              <th className="py-2.5 pl-4 pr-3 w-[36%]">Server Name &amp; Key</th>
+              <th className="py-2.5 px-3 w-[22%]">Targets &amp; Schema</th>
+              <th className="py-2.5 px-3 w-[28%]">Command / Endpoint</th>
+              <th className="py-2.5 pl-3 pr-4 w-[14%] text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
             {servers.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-10 text-center text-slate-400 dark:text-slate-500">
+                <td colSpan={4} className="py-10 text-center text-slate-400 dark:text-slate-500">
                   No MCP servers configured. Click &ldquo;New MCP Server&rdquo; to add one.
                 </td>
               </tr>
             ) : (
               servers.map((srv) => {
-                const assigned = workflowMcpServerIds.includes(srv.id);
                 const evalRes = evaluateMcpServer(srv);
-                const compat = checkMcpServerHarnessCompatibility(srv, activeWorkflowHarness);
-                const unsupportedAssigned = assigned && !compat.supported;
-                const unsupportedUnassigned = !assigned && !compat.supported;
 
                 return (
                   <tr
                     key={srv.id}
-                    className={
-                      unsupportedAssigned
-                        ? 'bg-amber-50/50 dark:bg-amber-950/20 hover:bg-amber-50/80 dark:hover:bg-amber-950/35 transition-colors'
-                        : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors'
-                    }
+                    className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors"
                   >
                     <td className="py-3 pl-4 pr-3">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -342,40 +290,6 @@ export function McpServersSection({
                       className="py-3 px-3 font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate"
                     >
                       {summarizeMcpServerTarget(srv)}
-                    </td>
-                    <td className="py-3 px-3 whitespace-nowrap">
-                      {onToggleWorkflowMcp && (
-                        <button
-                          type="button"
-                          disabled={unsupportedUnassigned}
-                          title={
-                            unsupportedUnassigned
-                              ? `Add a ${getWorkflowHarnessLabel(activeWorkflowHarness)} JSON config before assigning`
-                              : undefined
-                          }
-                          onClick={() => onToggleWorkflowMcp(srv.id)}
-                          className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border transition-colors ${
-                            unsupportedAssigned
-                              ? 'bg-amber-50 dark:bg-amber-950/60 border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300'
-                              : unsupportedUnassigned
-                                ? 'bg-slate-50 dark:bg-slate-800/60 border-slate-200 dark:border-slate-800 text-slate-400 dark:text-slate-500 cursor-not-allowed'
-                                : assigned
-                                  ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
-                                  : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          {unsupportedAssigned && (
-                            <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                          )}
-                          {unsupportedAssigned
-                            ? 'Unsupported'
-                            : unsupportedUnassigned
-                              ? `No ${activeWorkflowHarness === 'opencode' ? 'OC' : 'GH'} cfg`
-                              : assigned
-                                ? 'Assigned ✓'
-                                : '+ Assign'}
-                        </button>
-                      )}
                     </td>
                     <td className="py-3 pl-3 pr-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center justify-end gap-1.5">

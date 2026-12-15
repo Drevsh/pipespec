@@ -1,15 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AppModals } from './components/AppModals';
 import { EditorWorkspace } from './components/EditorWorkspace';
-import { EditorTour, readTourSeen, saveTourSeen } from './components/EditorTour';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { LibraryManagerView } from './components/LibraryManagerView';
 import { MobileBottomNav, TopBar, type WorkspaceView } from './components/TopBar';
-import { WorkflowMarkdownView } from './components/WorkflowMarkdownView';
-import { WorkflowsView } from './components/WorkflowsView';
-import { ApiSyncSettings } from './features/apiKeys/ApiSyncSettings';
-import { NetworkPolicySettings } from './features/security/NetworkPolicySettings';
-import { SkillCatalogSettings } from './features/skillCatalog/SkillCatalogSettings';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import type { WorkspacePage } from './state/uiReducer';
 import { useWorkspace, WorkspaceProvider } from './state/WorkspaceContext';
@@ -17,6 +10,44 @@ import {
   readCollectionQueryParam,
   stripCollectionQueryParam,
 } from './utils/collectionLink';
+import { readTourSeen, saveTourSeen } from './utils/tourStorage';
+
+const EditorTour = lazy(() =>
+  import('./components/EditorTour').then((m) => ({ default: m.EditorTour })),
+);
+const LibraryManagerView = lazy(() =>
+  import('./components/LibraryManagerView').then((m) => ({ default: m.LibraryManagerView })),
+);
+const WorkflowMarkdownView = lazy(() =>
+  import('./components/WorkflowMarkdownView').then((m) => ({ default: m.WorkflowMarkdownView })),
+);
+const WorkflowsView = lazy(() =>
+  import('./components/WorkflowsView').then((m) => ({ default: m.WorkflowsView })),
+);
+const ApiSyncSettings = lazy(() =>
+  import('./features/apiKeys/ApiSyncSettings').then((m) => ({ default: m.ApiSyncSettings })),
+);
+const NetworkPolicySettings = lazy(() =>
+  import('./features/security/NetworkPolicySettings').then((m) => ({
+    default: m.NetworkPolicySettings,
+  })),
+);
+const SkillCatalogSettings = lazy(() =>
+  import('./features/skillCatalog/SkillCatalogSettings').then((m) => ({
+    default: m.SkillCatalogSettings,
+  })),
+);
+
+function ViewLoadingFallback() {
+  return (
+    <div
+      role="status"
+      className="flex-1 flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-500 dark:text-slate-400"
+    >
+      Loading view…
+    </div>
+  );
+}
 
 function AppShell() {
   const {
@@ -34,14 +65,14 @@ function AppShell() {
     generatedMarkdown,
     openModal,
     showNotice,
+    skillUploadError,
+    clearSkillUploadError,
     handleUploadFiles,
     handleImportCatalogSkills,
     handleDropBinaryFiles,
     handleDeleteDefinition,
     handleDeleteMcpServer,
-    handleToggleWorkflowMcp,
     handleDeleteBinaryFile,
-    handleToggleWorkflowBinaryFile,
     handleUpdateWorkflow,
     handleSwitchWorkflow,
     handleRenameWorkflow,
@@ -74,35 +105,58 @@ function AppShell() {
   const [tourOpen, setTourOpen] = useState(false);
   const [hasSeenTour, setHasSeenTour] = useState(readTourSeen);
   const workspaceDirtyRef = useRef(false);
+  const [pendingNavAction, setPendingNavAction] = useState<(() => void) | null>(null);
   const handleWorkspaceDirtyChange = useCallback((dirty: boolean) => {
     workspaceDirtyRef.current = dirty;
   }, []);
-  const confirmWorkspaceNavigation = useCallback(() => {
-    if (workspaceDirtyRef.current && !window.confirm('Discard unsaved workspace changes?')) return false;
-    workspaceDirtyRef.current = false;
-    return true;
+  const runWithUnsavedGuard = useCallback((action: () => void) => {
+    if (workspaceDirtyRef.current) {
+      setPendingNavAction(() => action);
+      return;
+    }
+    action();
   }, []);
+  const confirmWorkspaceNavigation = useCallback((onProceed?: () => void) => {
+    if (!workspaceDirtyRef.current) return true;
+    if (onProceed) {
+      setPendingNavAction(() => onProceed);
+    }
+    return false;
+  }, []);
+  const handleConfirmDiscardWorkspace = useCallback(() => {
+    workspaceDirtyRef.current = false;
+    const action = pendingNavAction;
+    setPendingNavAction(null);
+    action?.();
+  }, [pendingNavAction]);
   const handleSelectView = useCallback((view: WorkspaceView) => {
     if (view === 'workspaces') {
       if (ui.activeView === 'workspaces' && ui.workspacePage.kind === 'list') return;
-      if (!confirmWorkspaceNavigation()) return;
-      dispatchUi({ type: 'SET_WORKSPACE_PAGE', page: { kind: 'list' } });
+      runWithUnsavedGuard(() => {
+        dispatchUi({ type: 'SET_WORKSPACE_PAGE', page: { kind: 'list' } });
+      });
       return;
     }
-    if (view === ui.activeView || !confirmWorkspaceNavigation()) return;
-    dispatchUi({ type: 'SET_VIEW', view });
-  }, [ui.activeView, ui.workspacePage, confirmWorkspaceNavigation, dispatchUi]);
+    if (view === ui.activeView) return;
+    runWithUnsavedGuard(() => {
+      dispatchUi({ type: 'SET_VIEW', view });
+    });
+  }, [ui.activeView, ui.workspacePage, runWithUnsavedGuard, dispatchUi]);
   const handleWorkspacePageChange = useCallback((page: WorkspacePage) => {
-    if (!confirmWorkspaceNavigation()) return;
-    dispatchUi({ type: 'SET_WORKSPACE_PAGE', page });
-  }, [confirmWorkspaceNavigation, dispatchUi]);
+    runWithUnsavedGuard(() => {
+      dispatchUi({ type: 'SET_WORKSPACE_PAGE', page });
+    });
+  }, [runWithUnsavedGuard, dispatchUi]);
   const handleOpenTour = useCallback(() => {
     if (ui.activeView !== 'editor') {
-      if (!confirmWorkspaceNavigation()) return;
-      dispatchUi({ type: 'SET_VIEW', view: 'editor' });
+      runWithUnsavedGuard(() => {
+        dispatchUi({ type: 'SET_VIEW', view: 'editor' });
+        setTourOpen(true);
+      });
+      return;
     }
     setTourOpen(true);
-  }, [ui.activeView, confirmWorkspaceNavigation, dispatchUi]);
+  }, [ui.activeView, runWithUnsavedGuard, dispatchUi]);
   const handleCloseTour = useCallback(() => {
     saveTourSeen();
     setHasSeenTour(true);
@@ -165,137 +219,143 @@ function AppShell() {
                 onClick={() => setSettingsTab('api')}
                 className={`px-3 py-2 text-sm font-medium border-b-2 ${settingsTab === 'api' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent'}`}>API &amp; Sync</button>
             </nav>
-            {settingsTab === 'security' ? (
-              <NetworkPolicySettings policy={sharedNetworkPolicy} onChange={updateSharedNetworkPolicy} />
-            ) : settingsTab === 'skills' ? (
-              <SkillCatalogSettings userId={user?.uid ?? null} canContribute={canContribute} onImport={handleImportCatalogSkills} />
-            ) : (
-              <ApiSyncSettings
-                canContribute={canContribute}
-                onRequestSignIn={() => void signInWithGoogle()}
-              />
-            )}
+            <Suspense fallback={<ViewLoadingFallback />}>
+              {settingsTab === 'security' ? (
+                <NetworkPolicySettings policy={sharedNetworkPolicy} onChange={updateSharedNetworkPolicy} />
+              ) : settingsTab === 'skills' ? (
+                <SkillCatalogSettings userId={user?.uid ?? null} canContribute={canContribute} onImport={handleImportCatalogSkills} />
+              ) : (
+                <ApiSyncSettings
+                  canContribute={canContribute}
+                  onRequestSignIn={() => void signInWithGoogle()}
+                />
+              )}
+            </Suspense>
           </div>
         </main>
       )}
 
       {ui.activeView === 'markdown' && (
-        <WorkflowMarkdownView
-          workflow={state.workflow}
-          harness={exportHarness}
-          onChangeHarness={setExportHarness}
-          generatedMarkdown={generatedMarkdown}
-          resolveVariables={ui.resolveVariables}
-          onToggleResolveVariables={(resolve) =>
-            dispatchUi({ type: 'SET_RESOLVE_VARIABLES', resolve })
-          }
-          stationCount={state.stations.length}
-          edgeCount={state.edges.length}
-          onUpdateWorkflow={handleUpdateWorkflow}
-          onOpenExport={() => openModal({ type: 'export' })}
-        />
+        <Suspense fallback={<ViewLoadingFallback />}>
+          <WorkflowMarkdownView
+            workflow={state.workflow}
+            harness={exportHarness}
+            onChangeHarness={setExportHarness}
+            generatedMarkdown={generatedMarkdown}
+            resolveVariables={ui.resolveVariables}
+            onToggleResolveVariables={(resolve) =>
+              dispatchUi({ type: 'SET_RESOLVE_VARIABLES', resolve })
+            }
+            stationCount={state.stations.length}
+            edgeCount={state.edges.length}
+            onUpdateWorkflow={handleUpdateWorkflow}
+            onOpenExport={() => openModal({ type: 'export' })}
+          />
+        </Suspense>
       )}
 
       {ui.activeView === 'library' && (
-        <LibraryManagerView
-          definitions={state.definitions}
-          mcpServers={state.mcpServers || []}
-          binaryFiles={state.binaryFiles || []}
-          workflowMcpServerIds={state.workflow.mcpServerIds || []}
-          globalBinaryFileIds={state.workflow.globalBinaryFileIds || []}
-          activeWorkflowHarness={activeWorkflowHarness}
-          canContribute={canContribute}
-          canEditDefinition={canEditDefinition}
-          canDeleteDefinition={canDeleteDefinition}
-          canEditMcpServer={canEditMcpServer}
-          canDeleteMcpServer={canDeleteMcpServer}
-          canEditBinaryFile={canEditBinaryFile}
-          canDeleteBinaryFile={canDeleteBinaryFile}
-          onRequestSignIn={() => void signInWithGoogle()}
-          onUploadFiles={handleUploadFiles}
-          onCreateNew={(inferredKind) => {
-            if (!canContribute) {
-              showNotice('Sign in with Google to add new stations, agents, skills, or policies.');
-              return;
+        <Suspense fallback={<ViewLoadingFallback />}>
+          <LibraryManagerView
+            definitions={state.definitions}
+            mcpServers={state.mcpServers || []}
+            binaryFiles={state.binaryFiles || []}
+            activeWorkflowHarness={activeWorkflowHarness}
+            canContribute={canContribute}
+            canEditDefinition={canEditDefinition}
+            canDeleteDefinition={canDeleteDefinition}
+            canEditMcpServer={canEditMcpServer}
+            canDeleteMcpServer={canDeleteMcpServer}
+            canEditBinaryFile={canEditBinaryFile}
+            canDeleteBinaryFile={canDeleteBinaryFile}
+            onRequestSignIn={() => void signInWithGoogle()}
+            skillUploadError={skillUploadError}
+            onDismissSkillUploadError={clearSkillUploadError}
+            onUploadFiles={handleUploadFiles}
+            onCreateNew={(inferredKind) => {
+              if (!canContribute) {
+                showNotice('Sign in with Google to add new stations, agents, skills, or policies.');
+                return;
+              }
+              openModal({ type: 'definition', definition: null, defaultKind: inferredKind });
+            }}
+            onEditDefinition={(definition) =>
+              openModal({ type: 'definition', definition, defaultKind: definition.kind })
             }
-            openModal({ type: 'definition', definition: null, defaultKind: inferredKind });
-          }}
-          onEditDefinition={(definition) =>
-            openModal({ type: 'definition', definition, defaultKind: definition.kind })
-          }
-          onDeleteDefinition={handleDeleteDefinition}
-          onCreateMcpServer={() => {
-            if (!canContribute) {
-              showNotice('Sign in with Google to add a new MCP server configuration.');
-              return;
+            onDeleteDefinition={handleDeleteDefinition}
+            onCreateMcpServer={() => {
+              if (!canContribute) {
+                showNotice('Sign in with Google to add a new MCP server configuration.');
+                return;
+              }
+              openModal({ type: 'mcp', server: null });
+            }}
+            onEditMcpServer={(server) => openModal({ type: 'mcp', server })}
+            onDeleteMcpServer={handleDeleteMcpServer}
+            onUploadBinaryFile={(initialFile) =>
+              openModal({
+                type: 'binary-file',
+                file: null,
+                initialSelectedFile: initialFile ?? null,
+              })
             }
-            openModal({ type: 'mcp', server: null });
-          }}
-          onEditMcpServer={(server) => openModal({ type: 'mcp', server })}
-          onDeleteMcpServer={handleDeleteMcpServer}
-          onToggleWorkflowMcp={handleToggleWorkflowMcp}
-          onUploadBinaryFile={(initialFile) =>
-            openModal({
-              type: 'binary-file',
-              file: null,
-              initialSelectedFile: initialFile ?? null,
-            })
-          }
-          onDropBinaryFiles={(files) => void handleDropBinaryFiles(files, null)}
-          onEditBinaryFile={(file) => openModal({ type: 'binary-file', file })}
-          onDeleteBinaryFile={(file) => {
-            void handleDeleteBinaryFile(file);
-          }}
-          onToggleWorkflowBinaryFile={handleToggleWorkflowBinaryFile}
-        />
+            onDropBinaryFiles={(files) => void handleDropBinaryFiles(files, null)}
+            onEditBinaryFile={(file) => openModal({ type: 'binary-file', file })}
+            onDeleteBinaryFile={(file) => {
+              void handleDeleteBinaryFile(file);
+            }}
+          />
+        </Suspense>
       )}
 
       {(ui.activeView === 'workflows' || ui.activeView === 'workspaces') && (
-        <WorkflowsView
-          viewMode={ui.activeView}
-          workspacePage={ui.workspacePage}
-          onWorkspacePageChange={handleWorkspacePageChange}
-          onWorkspaceDirtyChange={handleWorkspaceDirtyChange}
-          workspace={workspace}
-          activeState={state}
-          sharedNetworkPolicy={sharedNetworkPolicy}
-          activeHarness={activeWorkflowHarness}
-          workflowCollections={workflowCollections}
-          cloudSyncStatus={cloudSyncStatus}
-          pendingCollectionParam={pendingCollectionParam}
-          onClearCollectionParam={handleClearCollectionParam}
-          canContribute={canContribute}
-          canEditWorkflow={canEditWorkflow}
-          canDeleteWorkflow={canDeleteWorkflow}
-          canEditCollection={canEditCollection}
-          canDeleteCollection={canDeleteCollection}
-          isWorkflowPublished={isWorkflowPublished}
-          onPublishWorkflow={handlePublishWorkflow}
-          onSaveWorkflowCollection={handleSaveWorkflowCollection}
-          onAssignWorkflowsToCollection={handleAssignWorkflowsToCollection}
-          onDeleteWorkflowCollection={handleDeleteWorkflowCollection}
-          onRequestSignIn={() => void signInWithGoogle()}
-          onSwitchWorkflow={(workflowId) => {
-            handleSwitchWorkflow(workflowId);
-            dispatchUi({ type: 'SET_VIEW', view: 'editor' });
-          }}
-          onRenameWorkflow={handleRenameWorkflow}
-          onDuplicateWorkflow={handleDuplicateWorkflow}
-          onDeleteWorkflow={handleDeleteWorkflow}
-          onOpenNewWorkflow={(opts) =>
-            openModal({
-              type: 'new-workflow',
-              initialHarness: opts?.initialHarness ?? activeWorkflowHarness,
-              initialPresetId: opts?.initialPresetId ?? 'blank',
-              initialSourceWorkflowId: opts?.initialSourceWorkflowId,
-              workspaceId: opts?.workspaceId,
-            })
-          }
-          onOpenImport={() => openModal({ type: 'import' })}
-          onNotify={showNotice}
-          onCreateMcpServer={() => openModal({ type: 'mcp', server: null })}
-          onUploadFile={() => openModal({ type: 'binary-file', file: null, initialSelectedFile: null })}
-        />
+        <Suspense fallback={<ViewLoadingFallback />}>
+          <WorkflowsView
+            viewMode={ui.activeView}
+            workspacePage={ui.workspacePage}
+            onWorkspacePageChange={handleWorkspacePageChange}
+            onWorkspaceDirtyChange={handleWorkspaceDirtyChange}
+            workspace={workspace}
+            activeState={state}
+            sharedNetworkPolicy={sharedNetworkPolicy}
+            activeHarness={activeWorkflowHarness}
+            workflowCollections={workflowCollections}
+            cloudSyncStatus={cloudSyncStatus}
+            pendingCollectionParam={pendingCollectionParam}
+            onClearCollectionParam={handleClearCollectionParam}
+            canContribute={canContribute}
+            canEditWorkflow={canEditWorkflow}
+            canDeleteWorkflow={canDeleteWorkflow}
+            canEditCollection={canEditCollection}
+            canDeleteCollection={canDeleteCollection}
+            isWorkflowPublished={isWorkflowPublished}
+            onPublishWorkflow={handlePublishWorkflow}
+            onSaveWorkflowCollection={handleSaveWorkflowCollection}
+            onAssignWorkflowsToCollection={handleAssignWorkflowsToCollection}
+            onDeleteWorkflowCollection={handleDeleteWorkflowCollection}
+            onRequestSignIn={() => void signInWithGoogle()}
+            onSwitchWorkflow={(workflowId) => {
+              handleSwitchWorkflow(workflowId);
+              dispatchUi({ type: 'SET_VIEW', view: 'editor' });
+            }}
+            onRenameWorkflow={handleRenameWorkflow}
+            onDuplicateWorkflow={handleDuplicateWorkflow}
+            onDeleteWorkflow={handleDeleteWorkflow}
+            onOpenNewWorkflow={(opts) =>
+              openModal({
+                type: 'new-workflow',
+                initialHarness: opts?.initialHarness ?? activeWorkflowHarness,
+                initialPresetId: opts?.initialPresetId ?? 'blank',
+                initialSourceWorkflowId: opts?.initialSourceWorkflowId,
+                workspaceId: opts?.workspaceId,
+              })
+            }
+            onOpenImport={() => openModal({ type: 'import' })}
+            onNotify={showNotice}
+            onCreateMcpServer={() => openModal({ type: 'mcp', server: null })}
+            onUploadFile={() => openModal({ type: 'binary-file', file: null, initialSelectedFile: null })}
+          />
+        </Suspense>
       )}
 
       <MobileBottomNav
@@ -304,7 +364,51 @@ function AppShell() {
       />
 
       <AppModals onBeforeNavigate={confirmWorkspaceNavigation} />
-      {tourOpen && <EditorTour activeView={ui.activeView} activeModal={ui.activeModal} activeDrawer={ui.activeDrawer} onClose={handleCloseTour} />}
+
+      {tourOpen && (
+        <Suspense fallback={null}>
+          <EditorTour activeView={ui.activeView} activeModal={ui.activeModal} activeDrawer={ui.activeDrawer} onClose={handleCloseTour} />
+        </Suspense>
+      )}
+
+      {pendingNavAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="discard-workspace-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+        >
+          <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-5 space-y-4">
+            <div className="space-y-1.5">
+              <h2
+                id="discard-workspace-title"
+                className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+              >
+                Discard unsaved workspace changes?
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                You have unsaved edits in the Workspace editor. Leaving now will discard them.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingNavAction(null)}
+                className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Stay
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDiscardWorkspace}
+                className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+              >
+                Discard &amp; Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

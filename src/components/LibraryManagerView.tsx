@@ -30,6 +30,7 @@ import {
 import { summarizeMcpServerTarget } from '../utils/mcpConfig';
 import { getTagColors } from '../utils/tagColors';
 import { hasNativeFileDrag } from '../utils/droppedBinaryFiles';
+import { getSkillAttachedFiles } from '../utils/skillAttachments';
 import { BinaryFilesSection } from '../features/library/BinaryFilesSection';
 import { McpServersSection } from '../features/library/McpServersSection';
 
@@ -37,8 +38,6 @@ interface LibraryManagerViewProps {
   definitions: MarkdownDefinition[];
   mcpServers?: McpServerConfig[];
   binaryFiles?: BinaryFileAsset[];
-  workflowMcpServerIds?: string[];
-  globalBinaryFileIds?: string[];
   activeWorkflowHarness: WorkflowHarness;
   canContribute?: boolean;
   canEditDefinition?: (defId: string) => boolean;
@@ -48,6 +47,8 @@ interface LibraryManagerViewProps {
   canEditBinaryFile?: (fileId: string) => boolean;
   canDeleteBinaryFile?: (fileId: string) => boolean;
   onRequestSignIn?: () => void;
+  skillUploadError?: string | null;
+  onDismissSkillUploadError?: () => void;
   onUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => void;
   onCreateNew: (kind: DefinitionKind) => void;
   onEditDefinition: (def: MarkdownDefinition) => void;
@@ -55,12 +56,10 @@ interface LibraryManagerViewProps {
   onCreateMcpServer?: () => void;
   onEditMcpServer?: (server: McpServerConfig) => void;
   onDeleteMcpServer?: (serverId: string) => void;
-  onToggleWorkflowMcp?: (serverId: string) => void;
   onUploadBinaryFile?: (initialFile?: File) => void;
   onDropBinaryFiles?: (files: File[]) => void;
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onDeleteBinaryFile?: (file: BinaryFileAsset) => void;
-  onToggleWorkflowBinaryFile?: (fileId: string) => void;
 }
 
 const KIND_DISPLAY: Record<DefinitionKind, string> = {
@@ -86,8 +85,6 @@ export function LibraryManagerView({
   definitions,
   mcpServers = [],
   binaryFiles = [],
-  workflowMcpServerIds = [],
-  globalBinaryFileIds = [],
   activeWorkflowHarness,
   canContribute = true,
   canEditDefinition,
@@ -97,6 +94,8 @@ export function LibraryManagerView({
   canEditBinaryFile,
   canDeleteBinaryFile,
   onRequestSignIn,
+  skillUploadError,
+  onDismissSkillUploadError,
   onUploadFiles,
   onCreateNew,
   onEditDefinition,
@@ -104,12 +103,10 @@ export function LibraryManagerView({
   onCreateMcpServer,
   onEditMcpServer,
   onDeleteMcpServer,
-  onToggleWorkflowMcp,
   onUploadBinaryFile,
   onDropBinaryFiles,
   onEditBinaryFile,
   onDeleteBinaryFile,
-  onToggleWorkflowBinaryFile,
 }: LibraryManagerViewProps) {
   const [filter, setFilter] = useState<'all' | DefinitionKind | 'mcp' | 'files'>('all');
   const [harnessFilter, setHarnessFilter] = useState<'all' | WorkflowHarness>('all');
@@ -194,7 +191,7 @@ export function LibraryManagerView({
     if (isFilesTab) return;
     e.preventDefault();
     setDragActive(false);
-    if (!canContribute) return;
+    if (!canContribute && filter !== 'skill') return;
     if (isSubTab && e.dataTransfer.files?.length) {
       onUploadFiles(e.dataTransfer.files, filter);
     }
@@ -348,7 +345,7 @@ export function LibraryManagerView({
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
                     >
                       <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                      Upload {KIND_DISPLAY[filter]} .md
+                      {filter === 'skill' ? 'Upload Skill / .zip' : `Upload ${KIND_DISPLAY[filter]} .md`}
                     </button>
                     <button
                       type="button"
@@ -400,13 +397,17 @@ export function LibraryManagerView({
           <input
             ref={inputRef}
             type="file"
-            accept=".md,.markdown,.txt"
+            accept={filter === 'skill' ? undefined : '.md,.markdown,.txt'}
             multiple
             data-testid="library-upload-input"
-            aria-label="Upload markdown files to library"
+            aria-label={
+              filter === 'skill'
+                ? 'Upload skill files (.md, .zip, or .md with companion files)'
+                : 'Upload markdown files to library'
+            }
             className="hidden"
             onChange={(e) => {
-              if (e.target.files?.length && isSubTab && canContribute) {
+              if (e.target.files?.length && isSubTab && (canContribute || filter === 'skill')) {
                 onUploadFiles(e.target.files, filter);
                 e.target.value = '';
               }
@@ -529,10 +530,43 @@ export function LibraryManagerView({
           )}
         </div>
 
-        {/* Sub-tab-scoped Upload Dropzone */}
-        {(isSubTab && canContribute) || isFilesTab ? (
+        {/* Inline Skill Upload Error Banner */}
+        {skillUploadError && (filter === 'skill' || filter === 'all') && (
           <div
-            data-testid={isFilesTab ? 'library-files-dropzone' : undefined}
+            role="alert"
+            data-testid="library-skill-upload-error"
+            className="px-3.5 py-2.5 rounded-md bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900 flex items-start justify-between gap-3 text-xs text-red-700 dark:text-red-300"
+          >
+            <span className="inline-flex items-start gap-2 min-w-0">
+              <AlertTriangle
+                className="w-4 h-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
+                aria-hidden="true"
+              />
+              <span className="font-medium leading-snug">{skillUploadError}</span>
+            </span>
+            {onDismissSkillUploadError && (
+              <button
+                type="button"
+                onClick={onDismissSkillUploadError}
+                aria-label="Dismiss skill upload error"
+                className="p-0.5 text-red-500 hover:text-red-800 dark:text-red-400 dark:hover:text-red-200 rounded shrink-0"
+              >
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Sub-tab-scoped Upload Dropzone */}
+        {(isSubTab && (canContribute || filter === 'skill')) || isFilesTab ? (
+          <div
+            data-testid={
+              isFilesTab
+                ? 'library-files-dropzone'
+                : filter === 'skill'
+                  ? 'library-skills-dropzone'
+                  : undefined
+            }
             onDragOver={(e) => {
               if (isFilesTab) return;
               e.preventDefault();
@@ -559,6 +593,13 @@ export function LibraryManagerView({
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Drop <code className="font-mono">.md</code> station files — missing frontmatter can be edited before saving.
               </p>
+            ) : filter === 'skill' ? (
+              <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
+                Drop a <code className="font-mono">.zip</code> skill archive (containing{' '}
+                <code className="font-mono">SKILL.md</code>), a single{' '}
+                <code className="font-mono">.md</code> skill with companion files, or standalone{' '}
+                <code className="font-mono">.md</code> skill files.
+              </p>
             ) : (
               <p className="text-xs font-medium text-slate-700 dark:text-slate-300">
                 Drop <code className="font-mono">.md</code> files here to upload as{' '}
@@ -571,25 +612,20 @@ export function LibraryManagerView({
         {isFilesTab ? (
           <BinaryFilesSection
             files={filteredBinaryFiles}
-            globalBinaryFileIds={globalBinaryFileIds}
             selectedTag={selectedTag}
             canEditBinaryFile={canEditBinaryFile}
             canDeleteBinaryFile={canDeleteBinaryFile}
             onToggleTag={(tag) => setSelectedTag((c) => (c === tag ? null : tag))}
-            onToggleWorkflowBinaryFile={onToggleWorkflowBinaryFile}
             onEditBinaryFile={onEditBinaryFile}
             onDeleteBinaryFile={onDeleteBinaryFile}
           />
         ) : isMcpTab ? (
           <McpServersSection
             servers={filteredMcp}
-            workflowMcpServerIds={workflowMcpServerIds}
-            activeWorkflowHarness={activeWorkflowHarness}
             selectedTag={selectedTag}
             canEditMcpServer={canEditMcpServer}
             canDeleteMcpServer={canDeleteMcpServer}
             onToggleTag={(tag) => setSelectedTag((c) => (c === tag ? null : tag))}
-            onToggleWorkflowMcp={onToggleWorkflowMcp}
             onEditMcpServer={onEditMcpServer}
             onDeleteMcpServer={onDeleteMcpServer}
           />
@@ -616,8 +652,14 @@ export function LibraryManagerView({
                   </span>
                 </div>
 
-                <div className="font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <div className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 truncate">
                   {getExportFolder(def.kind)}/{def.filename}
+                  {def.kind === 'skill' && getSkillAttachedFiles(def).length > 0 && (
+                    <span>
+                      {' '}· {getSkillAttachedFiles(def).length}{' '}
+                      {getSkillAttachedFiles(def).length === 1 ? 'file' : 'files'}
+                    </span>
+                  )}
                 </div>
 
                 {def.kind === 'workflow' && <PolicyStatus mandatory={def.mandatory} />}
@@ -740,8 +782,16 @@ export function LibraryManagerView({
                     <td className="py-3 px-4">
                       {filter === 'workflow' ? <PolicyStatus mandatory={def.mandatory} /> : renderValidationSummary(def)}
                     </td>
-                    <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 break-all">
+                    <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-400 break-all">
                       {getExportFolder(def.kind)}/{def.filename}
+                      {def.kind === 'skill' && getSkillAttachedFiles(def).length > 0 && (
+                        <div className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                          {getSkillAttachedFiles(def).length}{' '}
+                          {getSkillAttachedFiles(def).length === 1
+                            ? 'attached file'
+                            : 'attached files'}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-2">

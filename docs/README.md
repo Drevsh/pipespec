@@ -13,7 +13,7 @@ Welcome to the PipeSpec documentation suite. PipeSpec is a visual authoring stud
 | [Project Structure & Architecture](./project-structure.md) | Repository tree, full-stack architecture diagram, React state layers, Express routers, and native Node.js TypeScript module boundary. |
 | [Data Types, Persistence & Database Schema](./data-types-and-schema.md) | All TypeScript domain models, validation limits, all 9 PostgreSQL tables (`src/db/schema.ts`), Drizzle SQL migrations, and `localStorage` draft keys. |
 | [REST API, Authentication & Synchronizer Protocol](./api-reference.md) | Complete `/api/v1/*` and binary file API reference, Firebase + scoped `ps_live_*` API key auth, `ETag` manifest polling, incremental changes, and compiled bundle downloads. |
-| [Capabilities, Compilation & Validation Engine](./capabilities.md) | Target harness layouts, compiled `WORKFLOW.md` & `.pipespec/runs/` checkpoint protocol, 15 Pipeline Linter rules, Artifact Contracts, Frontmatter validation, MCP conversion, network policies, and ZIP/Markdown import. |
+| [Capabilities, Compilation & Validation Engine](./capabilities.md) | Target harness layouts, compiled `WORKFLOW.md` & `.pipespec/runs/` checkpoint protocol, 16 Pipeline Linter rules, Artifact Contracts, Frontmatter validation, packaged Skill uploads & binary attachments, MCP conversion, network policies, and ZIP/Markdown import. |
 
 ### Part II — Feature Handbook (User Guide)
 
@@ -33,6 +33,6 @@ Welcome to the PipeSpec documentation suite. PipeSpec is a visual authoring stud
 ## Quick Start by Role
 
 - **New to PipeSpec?** Start with the [Feature Handbook](./handbook.md) (Chapters 1–3) to learn the Editor, Stations, Inspector, and Export flow.
-- **Authoring Agents, Skills & Workspaces?** Read [Feature Handbook — Managing the Shared Library](./handbook.md#7-managing-the-shared-library), [Organizing Workflows & Workspaces](./handbook.md#8-organizing-workflows--workspaces), and [Capabilities — Frontmatter & Linting](./capabilities.md#3-pipeline-linter-15-diagnostic-rules).
+- **Authoring Agents, Skills & Workspaces?** Read [Feature Handbook — Managing the Shared Library](./handbook.md#7-managing-the-shared-library), [Organizing Workflows & Workspaces](./handbook.md#8-organizing-workflows--workspaces), and [Capabilities — Frontmatter & Linting](./capabilities.md#3-pipeline-linter-16-diagnostic-rules).
 - **Building an External Synchronizer or CI Integration?** Jump directly to [REST API & Synchronizer Protocol](./api-reference.md#external-synchronizer-integration-guide) or [Settings: API & Sync](./handbook.md#10-settings-security-skills-catalog--api-sync).
 - **Contributing Code or Deploying PipeSpec?** Read [Project Structure & Architecture](./project-structure.md) and [Security Model, Operations & Development Guide](./security-and-operations.md).

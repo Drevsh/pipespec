@@ -4,24 +4,9 @@ import { ChevronLeft, ChevronRight, Minus, X } from 'lucide-react';
 import type { WorkspaceView } from './TopBar';
 import type { ActiveModal } from '../state/uiReducer';
 
-const TOUR_STORAGE_KEY = 'pipespec_editor_tour_v1';
+import { readTourSeen, saveTourSeen } from '../utils/tourStorage';
 
-export function readTourSeen(): boolean {
-  try {
-    return localStorage.getItem(TOUR_STORAGE_KEY) === 'seen';
-  } catch (error) {
-    console.warn('Could not read editor tour status:', error);
-    return false;
-  }
-}
-
-export function saveTourSeen(): void {
-  try {
-    localStorage.setItem(TOUR_STORAGE_KEY, 'seen');
-  } catch (error) {
-    console.warn('Could not save editor tour status:', error);
-  }
-}
+export { readTourSeen, saveTourSeen };
 
 type TourStep = {
   title: string;

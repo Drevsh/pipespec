@@ -28,6 +28,10 @@ import {
 } from './mcpConfig.ts';
 import { substituteVariables } from './workflowVariables.ts';
 import { networkPolicyMarkdown, parseNetworkPolicy } from './networkPolicy.ts';
+import {
+  getSkillAttachedFiles,
+  resolveSkillAttachmentExportPaths,
+} from './skillAttachments.ts';
 import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds, workflowPolicyExportContent } from './workflowPolicies.ts';
 
 export interface TopologyResult {
@@ -218,6 +222,10 @@ export interface WorkflowMarkdownOptions {
   /** Optional pre-resolved map of BinaryFileAsset.id -> archive path (e.g., `files/spec.pdf`). */
   binaryExportPaths?: Map<string, string>;
   definitionExportPaths?: Map<string, string>;
+  skillAttachmentPaths?: Map<
+    string,
+    Array<{ asset: BinaryFileAsset; exportPath: string; relativePath: string }>
+  >;
 }
 
 function relativeDefinitionPath(
@@ -276,6 +284,18 @@ export function generateWorkflowMarkdown(
   const globalBinaryFiles = (state.workflow.globalBinaryFileIds || [])
     .map((id) => binaryFileMap.get(id))
     .filter((f): f is BinaryFileAsset => Boolean(f));
+
+  const getSkillAttachmentPathsForSkill = (
+    skill: MarkdownDefinition,
+  ): Array<{ asset: BinaryFileAsset; exportPath: string; relativePath: string }> => {
+    if (options.skillAttachmentPaths?.has(skill.id)) {
+      return options.skillAttachmentPaths.get(skill.id) || [];
+    }
+    const attachments = getSkillAttachedFiles(skill);
+    if (attachments.length === 0) return [];
+    const skillPath = options.definitionExportPaths?.get(skill.id) || relativeDefinitionPath(skill, harness);
+    return resolveSkillAttachmentExportPaths(skillPath, attachments, binaryFileMap, new Set([skillPath]));
+  };
   const mcpServerMap = new Map<string, McpServerConfig>(
     (state.mcpServers || []).map((s) => [s.id, s]),
   );
@@ -403,18 +423,36 @@ export function generateWorkflowMarkdown(
       lines.push('### Global Skills');
       lines.push('');
       for (const skill of globalSkills) {
-        lines.push(`- **${skill.name}** (\`${relativeDefinitionPath(skill, harness)}\`) — ${skill.description}`);
+        const skillPath = options.definitionExportPaths?.get(skill.id) || relativeDefinitionPath(skill, harness);
+        const skillFiles = getSkillAttachmentPathsForSkill(skill);
+        const fileSuffix =
+          skillFiles.length > 0
+            ? ` (bundled files: ${skillFiles.map((f) => `\`${f.exportPath}\``).join(', ')})`
+            : '';
+        lines.push(`- **${skill.name}** (\`${skillPath}\`)${fileSuffix} — ${skill.description}`);
       }
       lines.push('');
     }
 
-    if (globalBinaryFiles.length > 0) {
+    const globalSkillFiles = globalSkills.flatMap((skill) =>
+      getSkillAttachmentPathsForSkill(skill).map((item) => ({ ...item, skillName: skill.name })),
+    );
+
+    if (globalBinaryFiles.length > 0 || globalSkillFiles.length > 0) {
       lines.push('### Attached Files');
       lines.push('');
       lines.push('Review the file descriptions below to decide which reference or binary files should be read during execution.');
       lines.push('');
       for (const asset of globalBinaryFiles) {
         lines.push(formatAttachedBinaryFileBullet(asset, resolveBinaryPath(asset), resolveText));
+      }
+      for (const item of globalSkillFiles) {
+        const desc = item.asset.description?.trim()
+          ? ` — ${resolveText(item.asset.description.trim())}`
+          : '';
+        lines.push(
+          `- **${item.asset.name}** (\`${item.exportPath}\`, ${formatBinaryFileSize(item.asset.sizeBytes)}, via skill **${item.skillName}**)${desc}`,
+        );
       }
       lines.push('');
     }
@@ -577,18 +615,38 @@ export function generateWorkflowMarkdown(
 
       if (assignedSkills.length > 0) {
         const skillRefs = assignedSkills
-          .map((sk) => `**${sk.name}** (\`${relativeDefinitionPath(sk, harness)}\`)`)
+          .map((sk) => {
+            const skillPath = options.definitionExportPaths?.get(sk.id) || relativeDefinitionPath(sk, harness);
+            const skillFiles = getSkillAttachmentPathsForSkill(sk);
+            const suffix =
+              skillFiles.length > 0
+                ? ` [files: ${skillFiles.map((f) => `\`${f.exportPath}\``).join(', ')}]`
+                : '';
+            return `**${sk.name}** (\`${skillPath}\`)${suffix}`;
+          })
           .join(', ');
         lines.push(`- **Assigned Skills:** ${skillRefs}`);
       } else {
         lines.push(`- **Assigned Skills:** None beyond global workflow skills`);
       }
 
-      if (assignedFiles.length > 0) {
+      const stationSkillFiles = assignedSkills.flatMap((sk) =>
+        getSkillAttachmentPathsForSkill(sk).map((item) => ({ ...item, skillName: sk.name })),
+      );
+
+      if (assignedFiles.length > 0 || stationSkillFiles.length > 0) {
         lines.push('- **Attached Files:**');
         for (const asset of assignedFiles) {
           lines.push(
             `  ${formatAttachedBinaryFileBullet(asset, resolveBinaryPath(asset), resolveText)}`,
+          );
+        }
+        for (const item of stationSkillFiles) {
+          const desc = item.asset.description?.trim()
+            ? ` — ${resolveText(item.asset.description.trim())}`
+            : '';
+          lines.push(
+            `  - **${item.asset.name}** (\`${item.exportPath}\`, ${formatBinaryFileSize(item.asset.sizeBytes)}, via skill **${item.skillName}**)${desc}`,
           );
         }
       }
@@ -800,7 +858,15 @@ export function buildExportManifest(
     relativeDefinitionPath(a, harness).localeCompare(relativeDefinitionPath(b, harness)),
   );
 
+  const allBinaryFileMap = new Map<string, BinaryFileAsset>(
+    [...(state.binaryFiles || []), ...(options.extraBinaryFiles || [])].map((file) => [file.id, file]),
+  );
+
   const resolvedPathByDefId = new Map<string, string>();
+  const skillAttachmentPaths = new Map<
+    string,
+    Array<{ asset: BinaryFileAsset; exportPath: string; relativePath: string }>
+  >();
 
   for (const def of sortedDefs) {
     const candidatePath = relativeDefinitionPath(def, harness);
@@ -815,9 +881,40 @@ export function buildExportManifest(
       category: def.kind === 'workflow' ? 'workflow' : def.kind,
       sizeBytes: new TextEncoder().encode(content).length,
     });
+
+    if (def.kind === 'skill') {
+      const resolvedAttachments = resolveSkillAttachmentExportPaths(
+        targetPath,
+        getSkillAttachedFiles(def),
+        allBinaryFileMap,
+        usedPaths,
+      );
+      if (resolvedAttachments.length > 0) {
+        skillAttachmentPaths.set(def.id, resolvedAttachments);
+        for (const item of resolvedAttachments) {
+          entries.push({
+            path: item.exportPath,
+            content: '',
+            category: 'asset',
+            sizeBytes: item.asset.sizeBytes,
+            isBinary: true,
+            binaryFileId: item.asset.id,
+            mimeType: item.asset.mimeType,
+            description: item.asset.description,
+            storagePath: item.asset.storagePath,
+            downloadUrl: item.asset.downloadUrl,
+          });
+        }
+      }
+    }
   }
 
-  const workflowMd = generateWorkflowMarkdown(state, { harness, binaryExportPaths, definitionExportPaths: resolvedPathByDefId });
+  const workflowMd = generateWorkflowMarkdown(state, {
+    harness,
+    binaryExportPaths,
+    definitionExportPaths: resolvedPathByDefId,
+    skillAttachmentPaths,
+  });
   entries.unshift({
     path: 'WORKFLOW.md',
     content: workflowMd,
@@ -897,6 +994,9 @@ export function buildExportManifest(
           name: d.name,
           filename: d.filename,
           ...(d.kind === 'workflow' ? { mandatory: Boolean(d.mandatory) } : {}),
+          ...(d.kind === 'skill' && getSkillAttachedFiles(d).length > 0
+            ? { attachedFiles: getSkillAttachedFiles(d) }
+            : {}),
           path: resolvedPathByDefId.get(d.id) || relativeDefinitionPath(d, harness),
         })),
       },

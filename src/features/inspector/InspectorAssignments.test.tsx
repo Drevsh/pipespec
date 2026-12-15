@@ -13,6 +13,7 @@ function renderInspector(state: PipelineState, selectedStationId: string | null,
       stations={state.stations}
       edges={state.edges}
       definitions={state.definitions}
+      binaryFiles={state.binaryFiles || []}
       selectedStationId={selectedStationId}
       selectedEdgeId={selectedEdgeId}
       generatedMarkdown=""
@@ -161,4 +162,109 @@ test('DefinitionModal default mode remains editable for the Library drawer', () 
   assert.match(html, />Preview<\/button>/);
   assert.match(html, /Update Skill/);
   assert.match(html, /Delete Skill/);
+});
+
+test('DefinitionModal displays skill attached files read-only in previewOnly mode and editable in Library edit mode', () => {
+  const state = createInitialPipelineState();
+  const baseSkill = state.definitions.find((d) => d.id === 'skill-spec-writing');
+  assert.ok(baseSkill);
+
+  const skillWithFile = {
+    ...baseSkill,
+    attachedFiles: [{ binaryFileId: 'bin-check-1', relativePath: 'scripts/check.py' }],
+  };
+  const binaryFiles = [
+    {
+      id: 'bin-check-1',
+      name: 'Check Script',
+      filename: 'check.py',
+      description: 'Verification helper',
+      mimeType: 'text/x-python',
+      sizeBytes: 2048,
+      tags: [],
+      storagePath: 'public/bin-check-1/check.py',
+      downloadUrl: '/api/v1/files/bin-check-1/content',
+    },
+    {
+      id: 'bin-extra-2',
+      name: 'Schema Spec',
+      filename: 'schema.json',
+      description: 'JSON schema',
+      mimeType: 'application/json',
+      sizeBytes: 512,
+      tags: [],
+      storagePath: 'public/bin-extra-2/schema.json',
+      downloadUrl: '/api/v1/files/bin-extra-2/content',
+    },
+  ];
+
+  const previewHtml = renderToStaticMarkup(
+    <DefinitionModal
+      initialDefinition={skillWithFile}
+      defaultKind="skill"
+      binaryFiles={binaryFiles}
+      previewOnly
+      onSave={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  assert.match(previewHtml, /data-testid="preview-skill-attached-files"/);
+  assert.match(previewHtml, /Check Script/);
+  assert.match(previewHtml, /scripts\/check\.py/);
+  assert.doesNotMatch(previewHtml, /<input[\s>]/);
+  assert.doesNotMatch(previewHtml, /<select[\s>]/);
+
+  const editHtml = renderToStaticMarkup(
+    <DefinitionModal
+      initialDefinition={skillWithFile}
+      defaultKind="skill"
+      binaryFiles={binaryFiles}
+      onSave={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  assert.match(editHtml, /data-testid="skill-attached-files-editor"/);
+  assert.match(editHtml, /data-testid="skill-attached-file-row-bin-check-1"/);
+  assert.match(editHtml, /data-testid="skill-attach-existing-select"/);
+  assert.match(editHtml, /Schema Spec/);
+});
+
+test('station and workflow inspectors dynamically link and unlink skill-attached files', () => {
+  const state = createInitialPipelineState();
+  const baseSkill = state.definitions.find((d) => d.id === 'skill-spec-writing');
+  assert.ok(baseSkill);
+  baseSkill.attachedFiles = [{ binaryFileId: 'bin-helper-1', relativePath: 'scripts/verify.sh' }];
+  state.binaryFiles = [
+    {
+      id: 'bin-helper-1',
+      name: 'Verify Script',
+      filename: 'verify.sh',
+      description: 'Runs verification checks',
+      mimeType: 'text/x-shellscript',
+      sizeBytes: 1024,
+      tags: [],
+      storagePath: 'public/bin-helper-1/verify.sh',
+      downloadUrl: '/api/v1/files/bin-helper-1/content',
+    },
+  ];
+
+  const station = state.stations[0];
+  station.skillIds = [baseSkill.id];
+  const assignedStationHtml = renderInspector(state, station.id);
+  assert.match(assignedStationHtml, /data-testid="inspect-station-skill-file-skill-spec-writing-bin-helper-1"/);
+  assert.match(assignedStationHtml, /via Acceptance Spec Writing/);
+  assert.match(assignedStationHtml, /scripts\/verify\.sh/);
+
+  station.skillIds = [];
+  const unassignedStationHtml = renderInspector(state, station.id);
+  assert.doesNotMatch(unassignedStationHtml, /inspect-station-skill-file-skill-spec-writing-bin-helper-1/);
+
+  state.workflow.globalSkillIds = [baseSkill.id];
+  const assignedGlobalHtml = renderInspector(state, null);
+  assert.match(assignedGlobalHtml, /data-testid="inspect-global-skill-file-skill-spec-writing-bin-helper-1"/);
+  assert.match(assignedGlobalHtml, /via Acceptance Spec Writing/);
+
+  state.workflow.globalSkillIds = [];
+  const unassignedGlobalHtml = renderInspector(state, null);
+  assert.doesNotMatch(unassignedGlobalHtml, /inspect-global-skill-file-skill-spec-writing-bin-helper-1/);
 });

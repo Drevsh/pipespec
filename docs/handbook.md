@@ -37,10 +37,10 @@ Every pipeline in PipeSpec is composed from six reusable resource types stored i
 | --- | --- | --- |
 | **Stations** | Discrete pipeline stages (e.g., *Requirements Intake*, *Architecture Design*, *Implementation*, *Verification & QA*). Each station declares `inputs` and `outputs` artifact contracts and step-by-step instructions. | Placed as nodes on the **Pipeline Canvas** (the same station template can even be placed multiple times with different labels and instructions). |
 | **AI Agents** | Role-specific persona definitions with harness-validated YAML frontmatter (tools, permissions, model, mode). | Assigned to **individual Stations**, **Workflow-Wide (Global)**, or **Workspace-Wide**. |
-| **Skills** | Reusable procedural capabilities (`SKILL.md`) such as *Acceptance Spec Writing*, *Git & Diff Hygiene*, or *Unit Test Verification*. | Assigned to **individual Stations**, **Workflow-Wide (Global)**, or **Workspace-Wide**. |
+| **Skills** | Reusable procedural capabilities (`SKILL.md`) such as *Acceptance Spec Writing*, *Git & Diff Hygiene*, or *Unit Test Verification*, optionally bundled with up to **50 attached binary/reference files** (scripts, templates, assets). | Assigned to **individual Stations**, **Workflow-Wide (Global)**, or **Workspace-Wide**. Attached files stay dynamically linked to the skill and export inside the skill's folder. |
 | **Workflow Policies** | Cross-cutting governance rules (coding standards, security checklists, review gates). Policies marked **Mandatory** are automatically attached to every workflow and cannot be unchecked. | Attached at the **Workflow** level. |
-| **MCP Servers** | Model Context Protocol server definitions supporting dual JSON formats: **OpenCode** (`opencode.json`) and **GitHub Copilot / VS Code / Claude** (`.vscode/mcp.json` / `.mcp.json`). | Attached at the **Workflow** or **Workspace** level. |
-| **Binary Files** | Reference files up to **10 MB** each (PDFs, architecture diagrams, OpenAPI specs, CSVs, sample payloads). | Attached to **individual Stations**, **Workflow-Wide (Global)**, or **Workspace-Wide**; bundled into `files/` on export. |
+| **MCP Servers** | Model Context Protocol server definitions supporting dual JSON formats: **OpenCode** (`opencode.json`) and **GitHub Copilot / VS Code / Claude** (`.vscode/mcp.json` / `.mcp.json`). | Attached at the **Workflow** (via the Editor) or **Workspace** level. |
+| **Binary Files** | Reference files up to **10 MB** each (PDFs, architecture diagrams, OpenAPI specs, CSVs, sample payloads, or helper scripts attached to Skills). | Attached to **individual Stations**, **Workflow-Wide (Global)** (via the Editor), **Skills** (via the Edit Skill modal or packaged skill upload), or **Workspace-Wide**; bundled into `files/` (or inside the skill folder when linked to a Skill) on export. |
 
 ### Top Navigation Bar
 
@@ -106,12 +106,12 @@ The **Editor** is PipeSpec's primary authoring environment, combining three resi
 Directly above the canvas sits the workflow context strip:
 
 - **Workflow Switcher Dropdown** (e.g., `Feature Delivery Pipeline ▾`): Quickly switch between your active local draft and any published workflow in the shared catalog.
-- **Target Harness Badge** (e.g., `>_ OpenCode`): Shows the active compatibility target (`OpenCode` or `GitHub / Claude`). Clicking it jumps straight to Workflow Settings so you can change the target harness.
-- **Sync Status Indicator**: Displays `Local draft` (with `Sign in to publish` when signed out, or a one-click **Publish / Save** control when signed in).
+- **Target Harness Badge** (e.g., `>_ OpenCode`): Shows the active compatibility target (`OpenCode` or `GitHub / Claude`). Clicking it jumps straight to the Inspector's **`Workflow`** tab so you can change the target harness without losing your canvas selection.
+- **Sync Status & Unpublished Changes Indicator**: Displays `Local draft` (with `Sign in to publish` when signed out, or a one-click **Publish / Update DB** control when signed in). When a published workflow has local edits that differ from its last saved PostgreSQL snapshot, an explicit **`Unpublished changes`** indicator appears right beside **`Update DB`**.
 - **`Ctrl+K` Button**: Opens the global Command Palette.
 - **`New` Button**: Opens the New Workflow modal to start from a blank canvas or a curated preset (e.g., *Feature Delivery Pipeline*, *Research & Architecture Review*, *Bug Triage & Hotfix*).
 - **Add to Workspace Button** (layers icon): Opens the **Add to Workspace** popover so you can immediately include the current workflow in one or more Workspaces.
-- **`Global (N)` Scope Popover**: Shows the total count of workflow-wide resources (Global Agents, Global Skills, Workflow Policies, MCP Servers, and Global Files). Click it to inspect or remove global attachments, or drag items from the Library / files from your computer directly onto the `Global` button to attach them workflow-wide.
+- **`Global (N)` Scope Popover**: Shows the total count of workflow-wide resources (hovering reveals a compact per-category breakdown tooltip for Global Agents, Global Skills, Workflow Policies, MCP Servers, and Global Files). Click it to open the popover, where every attached resource is clickable to inspect or edit in place (with remove controls), or drag items from the Library / files from your computer directly onto the `Global` button to attach them workflow-wide.
 
 ### Left Pane: The Library Sidebar
 
@@ -131,34 +131,39 @@ The Library sidebar gives you rapid access to every catalog item without leaving
 
 The canvas renders your stations and directed edges on a smooth, pannable, zoomable dot-grid workspace:
 
-- **Station Cards**: Each card displays its topological sequence badge (`01`, `02`, `03`, ...), display name, source path (`stations/requirements-intake.md`), a quick-remove `×` button, an expandable **`Inputs & outputs`** drawer showing contract match status (`2 external inputs`, `1 of 1 inputs matched`, etc.), and lists of assigned **AI Agents**, **Skills**, and **Files** with individual remove buttons.
+- **Station Cards**: Each card displays its topological sequence badge (`01`, `02`, `03`, ...), display name, source path (`stations/requirements-intake.md`), a quick-remove `×` button, an expandable **`Inputs & outputs`** drawer showing contract match status (`2 external inputs`, `1 of 1 inputs matched`, etc.), and lists of assigned **AI Agents**, **Skills**, and **Files** with individual remove buttons. Empty agent/skill drop placeholders stay hidden at rest to keep the canvas visually quiet and appear only while you are actively dragging an assignable item.
+- **Inline Double-Click Title Rename**: Double-click any station card's title directly on the canvas to rename that station instance inline (`Enter` to save, `Esc` to cancel) without opening the Inspector.
 - **Drag-and-Drop Assignment**: Drag an Agent, Skill, or File from the Library sidebar—or drag a file straight from your desktop—and drop it directly onto any station card to attach it.
-- **Connecting Ports**: Each station has an **Input port** (left circle) and **Output port** (right circle). Drag from an output port to another station's input port—or click an output port and then click the destination input port—to create a transition edge.
+- **Connecting Ports & Quick-Add Station Popover**: Each station has an **Input port** (left circle) and **Output port** (right circle). Drag from an output port to another station's input port—or click an output port and then click the destination input port—to create a transition edge. Dropping an output-port wire onto **empty canvas space** opens a searchable **Quick-Add Station** popover (`↑` / `↓`, `Enter`, `Esc`) that places the chosen station right at the drop point and wires the connecting edge in a single undoable transaction.
+- **Smart Obstacle-Aware Edge Routing & On-Canvas Lint Badges**: Multi-row and wrap-around connectors automatically route cleanly through inter-row gutters around intermediate station cards, keeping handoff labels readable. Both station cards and affected edges display clickable on-canvas diagnostic badges with issue counts and detailed hover tooltips whenever the Pipeline Linter detects an error or warning.
+- **Magnetic Alignment Guides**: Dragging a station automatically displays subtle alignment guide lines and snaps gently when its edges or center align with neighboring stations.
 - **Resizing Cards**: Drag the vertical resize handle on the right edge of any station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
-- **Expand / Collapse All I/O**: Use the **`Expand all I/O`** and **`Collapse all I/O`** buttons in the top-right corner of the canvas to inspect every station's artifact inputs and outputs simultaneously.
 - **Artifact Dependency Links Overlay**: Toggle the link icon in the bottom toolbar to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
 
 ![PipeSpec Editor in Dark Mode with Expand all I/O and Artifact Dependency Links overlay enabled](./images/editor-dark-mode.png)
 
-### Canvas Bottom Toolbar
+### Canvas Bottom Toolbar & Collapsible Minimap
 
-The floating toolbar along the bottom of the canvas provides quick graph and history controls:
+The unified floating toolbar along the bottom of the canvas provides all graph, viewport, and history controls in one place:
 
 | Control | Behavior |
 | --- | --- |
-| **Undo / Redo** | Steps backward and forward through up to 60 canvas transactions (drag moves, connections, assignments, edits, layout changes) with descriptive tooltips (`Ctrl+Z` / `Ctrl+Shift+Z`). |
+| **Undo / Redo** | Steps backward and forward through up to 60 canvas transactions (drag moves, connections, quick-add placements, pastes, assignments, edits, layout changes) with descriptive tooltips (`Ctrl+Z` / `Ctrl+Shift+Z`). |
 | **Diagnostics Badge** (`0 issues` or counts) | Opens the live Pipeline Linter popover showing all errors, warnings, and info hints; clicking any item jumps directly to the affected node or edge. |
-| **Zoom `-` / `%` / `+`** | Adjusts zoom level smoothly (also supports mouse-wheel zoom centered at the cursor). |
+| **Zoom `-` / `%` / `+`** | Adjusts zoom level smoothly (also supports mouse-wheel zoom centered at the cursor). Click the **`%` readout** to reset zoom cleanly to **`100%`** around the current viewport center. |
 | **`Fit`** | Centers and scales the viewport so every station and edge fits comfortably in view (`0` or `F`). |
 | **`Snap`** | Toggles snapping station drags to the **24px grid** (`G`). |
+| **`I/O`** | Unified toggle to expand or collapse every station's **`Inputs & outputs`** artifact drawer across the canvas at once. |
 | **Artifact Links Icon** | Toggles the dashed upstream-to-downstream artifact provenance overlay across the canvas. |
+| **Minimap Icon** | Toggles a collapsible corner **Canvas Minimap** displaying all stations, edges, and the current viewport frame—click or drag inside the minimap to pan large pipelines instantly. |
 | **`Auto-layout`** | Recomputes clean topological left-to-right stage positioning automatically using topological rank sorting. |
 | **`Clear`** | Clears the canvas with an inline confirmation (`Clear? Yes / No`) so you never accidentally wipe a workflow without confirming. |
 | **Keyboard Icon (`?`)** | Opens the quick Keyboard Shortcuts cheat sheet popover. |
 
-### Multi-Select, Bulk Operations & Context Menu
+### Multi-Select, Copy/Paste Subgraphs, Bulk Operations & Context Menu
 
 - **Multi-Select**: Hold **`Shift` + Click** stations to toggle them in your selection, or **`Shift` + Drag** on empty canvas space to draw a selection marquee box.
+- **Copy & Paste Subgraphs (`Ctrl/Cmd+C` / `Ctrl/Cmd+V`)**: Copy one or more selected stations and paste them onto the canvas in a single undoable transaction, preserving all internal connecting edges and generating unique labels.
 - **Bulk Toolbar**: When 2 or more stations are selected, a floating bulk action bar lets you **Move** them together, **Align** (top, middle, bottom, left), **Distribute** evenly horizontally or vertically, **Duplicate** the selected subgraph, **Batch-Assign** an Agent or Skill to all selected stations at once, or **Delete** them in one transaction.
 - **Right-Click Context Menu**: Right-click any station card to quickly **Duplicate**, **Toggle Optional**, or **Delete**; right-click empty canvas space to **Auto-Layout**, **Fit to View**, or **Create a New Station**.
 
@@ -192,12 +197,13 @@ Stations declare expected `inputs` and produced `outputs` in their YAML frontmat
 
 In the Station Inspector, each assigned **AI Agent**, **Skill**, and **Attached File** renders as a compact summary card showing its title, description, source path, tags, and an eye icon.
 
-- **Click any assigned Agent or Skill card in the Inspector** to open a **read-only rendered Markdown preview modal**. This lets you review the exact prompt instructions, tool permissions, and YAML frontmatter while inspecting your pipeline—without risking accidental edits to shared catalog items.
-- The modal clearly displays **`Preview only · Edit in the Library drawer`** at the top, includes a collapsible **`Frontmatter`** viewer, and renders the full Markdown body cleanly.
+- **Click any assigned Agent or Skill card in the Inspector** to open a **read-only rendered Markdown preview modal**. This lets you review the exact prompt instructions, tool permissions, YAML frontmatter, and (for Skills) any **Attached Files** while inspecting your pipeline—without risking accidental edits to shared catalog items.
+- The modal clearly displays **`Preview only · Edit in the Library drawer`** at the top, includes a collapsible **`Frontmatter`** viewer, renders the full Markdown body cleanly, and lists any skill-attached binary files with their relative paths.
+- **Dynamically Linked Skill Files**: Whenever a Skill with attached binary files is assigned to a Station or Workflow-Wide (Global), its attached files are automatically linked and surfaced under **Attached Files** with a **`via <Skill Name>`** badge. Updating the Skill's attachments in the Library immediately propagates to every station, workflow, and Workspace using that Skill.
 
 ![Read-only Markdown preview modal for Systems Architect opened from the Station Inspector](./images/inspector-readonly-preview.png)
 
-> **Want to edit an Agent or Skill?** Open it from the **Library sidebar** (eye/edit icon) or the full-page **Library** view instead. There, items you own open in the full Markdown & Frontmatter editor with live validation.
+> **Want to edit an Agent or Skill?** Open it from the **Library sidebar** (eye/edit icon) or the full-page **Library** view instead. There, items you own open in the full Markdown & Frontmatter editor with live validation—and for Skills, an interactive **Attached Files** section supporting drag-and-drop uploads.
 
 - **Unavailable Resource Recovery**: If a workflow references an Agent, Skill, or File ID that is no longer present in the catalog, the Inspector displays an unavailable placeholder card with a **`×`** button so you can cleanly detach the stale reference.
 - **Duplicate / Remove Station**: At the bottom of the Station Inspector, click **`Duplicate Station`** to clone the station (including its label, instructions, and assignments) or **`Remove Station from Canvas`** to remove it and its connected edges.
@@ -247,7 +253,7 @@ Check **Require Human Approval Before Proceeding** to insert a mandatory human-i
 
 ## 5. Workflow Settings, Variables, Policies & Live `WORKFLOW.md` Preview
 
-Click empty canvas space (or press **`Esc`**) to deselect any station or edge and display **Workflow Settings** in the Inspector.
+You can edit **Workflow Settings** at any time—even while a station or edge remains selected—by clicking the persistent **`Workflow`** tab in the Inspector header (or clicking the **Target Harness Badge** above the canvas). Clicking empty canvas space (or pressing **`Esc`**) also opens Workflow Settings directly.
 
 ![Workflow Settings panel showing Target AI Harness, Workflow Name/ID, Policies, and Workflow Variables](./images/editor-workflow-settings.png)
 
@@ -313,12 +319,12 @@ From the Command Palette you can:
 
 Use **`↑` / `↓`** to navigate, **`Enter`** to execute, and **`Esc`** to close.
 
-### Live Diagnostics Popover (15-Rule Pipeline Linter)
+### Live Diagnostics Popover (16-Rule Pipeline Linter)
 
 Click the **Diagnostics badge** (`0 issues` or error/warning count) in the bottom-left canvas toolbar to inspect every rule checked continuously by PipeSpec's Pipeline Linter:
 
 - **Errors** (red): Empty workflow, missing station/agent/skill/policy definition references, unbounded cycle without a retry edge, invalid/incompatible frontmatter for the chosen harness.
-- **Warnings** (amber): Disconnected or unreachable stations, missing `maxRetries` on a retry loop, unsatisfied upstream artifact inputs, undefined `{{variable}}` references, missing mandatory workflow policies, MCP server missing config for the active harness, duplicate station labels.
+- **Warnings** (amber): Disconnected or unreachable stations, missing `maxRetries` on a retry loop, unsatisfied upstream artifact inputs, undefined `{{variable}}` references, missing mandatory workflow policies, missing skill-attached binary files (`missing-skill-file`), MCP server missing config for the active harness, duplicate station labels.
 - **Info** (blue): Unused workflow variables, stations without any assigned agent or skill, optional station notes.
 
 Clicking any issue in the Diagnostics popover automatically pans the canvas and selects the exact station, edge, or Workflow Settings section so you can fix it immediately.
@@ -330,6 +336,9 @@ Clicking any issue in the Diagnostics popover automatically pans the canvas and 
 | Open Command Palette | `Ctrl+K` / `⌘K` |
 | Undo / Redo | `Ctrl+Z` / `Ctrl+Shift+Z` (or `Ctrl+Y`) |
 | Multi-select stations | `Shift + Click` or `Shift + Drag` |
+| Rename station inline | `Double-click` station title |
+| Copy selected station(s) & internal edges | `Ctrl+C` / `⌘C` |
+| Paste copied station(s) | `Ctrl+V` / `⌘V` |
 | Duplicate selected station(s) | `Ctrl+D` / `⌘D` |
 | Delete selected station(s) or edge | `Delete` / `Backspace` |
 | Fine nudge selected station (8px) | `Arrow Keys` |
@@ -342,7 +351,7 @@ Clicking any issue in the Diagnostics popover automatically pans the canvas and 
 | Zoom toward cursor | `Mouse Wheel` |
 | Pan canvas | `Click + Drag` empty canvas (or `Space + Drag`) |
 | Context Menu | `Right Click` |
-| Deselect / cancel connection / close modal | `Esc` |
+| Deselect / cancel connection / close any modal | `Esc` |
 | Show Shortcuts Reference popover | `?` |
 
 ---
@@ -370,8 +379,24 @@ Click **Library** in the top navigation bar to open the full-page **Markdown Lib
 2. **AI Agents (`.md`)**:
    - Edit agent prompts and YAML frontmatter with real-time validation against both **OpenCode** (`mode`, `description`, `model`, `tools`, `permission`) and **GitHub Copilot / Claude Code** (`name`, `description`, `tools`, `model`) specifications.
    - Use **Source / Split / Preview** view inside the Definition Modal to verify formatting as you write.
-3. **Skills (`SKILL.md`)**:
+3. **Skills (`SKILL.md`, `.zip` Packages & Attached Binary Files)**:
    - Author procedural skills with validated kebab-case `name` and concise `description` frontmatter.
+   - **Packaged Skill Uploads** (available on the **Skills** tab dropzone and the **Upload** button):
+     - **Single `.zip` package**: Upload a `.zip` archive containing **exactly one `SKILL.md`** plus optional binary/reference files (up to **50 files**, **10 MB per file**, **50 MB uncompressed total**). Subfolders inside the ZIP (e.g., `scripts/check.py`, `templates/report.json`) are preserved as each attachment's relative path inside the skill folder.
+     - **One `.md` + binary files (multi-file drag-and-drop)**: Drag or select **one** skill Markdown file together with one or more binary/reference files to create a new Skill with those files automatically uploaded to the Files library and attached to the Skill.
+     - **Batch `.md` uploads**: Uploading multiple standalone `.md` files (with no binaries or `.zip` archives) creates one Skill per Markdown file.
+     - **Strict format validation**: PipeSpec displays a clear inline error and blocks the upload if a `.zip` is missing `SKILL.md`, contains multiple `SKILL.md` files, mixes `.zip` archives with other files, mixes multiple `.md` files with binary attachments, contains unsafe/traversal paths (`..` or dotfiles), or exceeds size/count limits.
+
+   ![Library Skills tab showing packaged .zip or .md + binary upload dropzone and attached file badges](./images/library-skills.png)
+
+   - **Managing Attached Files Inside the Edit Skill Modal**:
+     - Open any Skill you own in the **Edit Skill** modal to view and manage its **Attached Files** (`N / 50`) right alongside the Markdown editor.
+     - **Drag and drop** new files from your desktop—or drag existing files from the Library Files list—directly onto the **Attached Files** dropzone (or anywhere on the Edit Skill modal) to upload and attach them immediately.
+     - Click **`Upload Files`** to pick files from disk, click **`Attach from Library`** to link existing shared binary files without re-uploading, edit any attachment's relative subfolder path (e.g., `scripts/lint.sh`), or detach files individually.
+     - All files uploaded with a Skill also appear in the general **Files** library so they can be reused across skills, stations, workflows, and Workspaces.
+
+   ![Edit Skill modal displaying the Attached Files section with relative paths and attachment count](./images/skill-modal-attachments.png)
+
    - You can also import community or internal skills directly from external HTTPS catalogs via **Settings → Skills catalog** (see [Chapter 10](#10-settings-security-skills-catalog--api-sync)).
 4. **Workflow Policies (`.md`)**:
    - Define cross-cutting engineering standards (e.g., *Security Review*, *Zero-PII Logging*, *Air-Gapped Execution*).
@@ -381,9 +406,16 @@ Click **Library** in the top navigation bar to open the full-page **Markdown Lib
      - **OpenCode (`opencode.json`) tab**: Supports `local` (`command` array + `environment`) and `remote` (`url` + `headers`) entries.
      - **GitHub / VS Code / Claude (`.vscode/mcp.json` / `.mcp.json`) tab**: Supports `stdio` (`command`, `args`, `env`) and `http` / `sse` (`url`, `headers`) entries.
    - Built-in starter templates and live schema validation prevent malformed JSON configs from ever entering your exports.
+   - The Library **MCP** tab focuses cleanly on catalog authoring, inspection, and deletion. To assign MCP servers to a workflow, use the **Editor** (Library sidebar or Workflow Settings) or attach them Workspace-wide in **Workspaces**.
+
+   ![Library MCP tab displaying clean catalog table without workflow assignment column](./images/library-mcp.png)
+
 6. **Binary Files (`Files` tab)**:
-   - Upload any file up to **10 MB** (PDFs, architecture PNGs/SVGs, JSON schemas, sample fixtures, spreadsheets).
-   - Files are stored in PostgreSQL and automatically downloaded and packaged into `files/` whenever you export a workflow or Workspace `.zip` bundle.
+   - Upload any file up to **10 MB** (PDFs, architecture PNGs/SVGs, JSON schemas, sample fixtures, helper scripts, spreadsheets).
+   - Files are stored in PostgreSQL and automatically downloaded and packaged into `files/` (or inside the skill's folder when linked to a Skill) whenever you export a workflow or Workspace `.zip` bundle.
+   - Like MCP Servers, the Library **Files** tab focuses on managing shared catalog assets. Assign files to stations or globally to a workflow from the **Editor**, attach them to a Skill in the **Edit Skill** modal, or attach them Workspace-wide in **Workspaces**.
+
+   ![Library Files tab displaying clean catalog table for uploading, downloading, editing, and deleting shared binary assets](./images/library-files.png)
 
 ---
 
@@ -457,10 +489,10 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
 ![Export Bundle modal showing Target Harness presets, frontmatter validation status, Archive Contents file tree, and live preview](./images/export-bundle-modal.png)
 
 1. **Choose a Target Harness**:
-   - **PipeSpec** (`Generic`): Standard root-level layout (`WORKFLOW.md`, `agents/`, `skills/`, `stations/`, `policies/`, `files/`, `pipeline.json`).
-   - **OpenCode**: Native `.opencode/` structure (`.opencode/agents/<slug>.md`, `.opencode/skills/<slug>/SKILL.md`, `opencode.json` with MCP servers + air-gapped permissions, `WORKFLOW.md`).
-   - **Claude Code**: Native `.claude/` structure (`.claude/agents/<slug>.md`, `.claude/skills/<slug>/SKILL.md`, `.mcp.json`, `WORKFLOW.md`).
-   - **GitHub Copilot**: Native `.github/` structure (`.github/agents/<slug>.agent.md`, `.github/skills/<slug>/SKILL.md`, `.vscode/mcp.json`, `WORKFLOW.md`).
+   - **PipeSpec** (`Generic`): Standard root-level layout (`WORKFLOW.md`, `agents/`, `skills/<slug>/SKILL.md` + attached skill files, `stations/`, `policies/`, `files/`, `pipeline.json`).
+   - **OpenCode**: Native `.opencode/` structure (`.opencode/agents/<slug>.md`, `.opencode/skills/<slug>/SKILL.md` + attached skill files under `.opencode/skills/<slug>/<relativePath>`, `opencode.json` with MCP servers + air-gapped permissions, `WORKFLOW.md`).
+   - **Claude Code**: Native `.claude/` structure (`.claude/agents/<slug>.md`, `.claude/skills/<slug>/SKILL.md` + attached skill files under `.claude/skills/<slug>/<relativePath>`, `.mcp.json`, `WORKFLOW.md`).
+   - **GitHub Copilot**: Native `.github/` structure (`.github/agents/<slug>.agent.md`, `.github/skills/<slug>/SKILL.md` + attached skill files under `.github/skills/<slug>/<relativePath>`, `.vscode/mcp.json`, `WORKFLOW.md`).
 2. **Check the Validation Banner**: Directly under the harness buttons, PipeSpec displays real-time frontmatter compliance (e.g., `✓ 7/7 agents & skills valid for OpenCode`) so you know before downloading whether every exported file satisfies the target harness's schema.
 3. **Configure Export Options**:
    - **`Include unused library files`**: Bundles compatible catalog items even if they are not currently placed on the canvas.
@@ -470,7 +502,7 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
 4. **Inspect Archive Contents**: Click any file in the left **Archive Contents** tree (complete with byte sizes) to preview its exact generated contents in the right pane before downloading.
 5. **Download**:
    - Click **`WORKFLOW.md`** to download just the compiled workflow specification.
-   - Click **`Download <Harness> (.zip)`** to download the complete repository-ready archive, including all attached binary files under `files/`.
+   - Click **`Download <Harness> (.zip)`** to download the complete repository-ready archive, including all workflow/station binary files under `files/` and every assigned Skill's attached binary files nested inside its skill folder (preserving original ZIP subfolders).
 
 ### Running an Exported Bundle in Your Repository
 
@@ -533,6 +565,10 @@ Open **Settings → Security** to manage PipeSpec's browser-local **Air-gapped n
     - For `HTTP` / `HTTPS`: Select any combination of `GET`, `HEAD`, `POST`, `PUT`, `PATCH`, `DELETE`, `OPTIONS`.
     - For `TCP`: `CONNECT`.
     - For `UDP`: `SEND`.
+- **Disabling the Air-Gapped Policy**: Unchecking **Air-gapped network policy** disables both the **Allowed destinations** controls (`Remove` buttons) and the **Add allowed destination** form while preserving your saved destination list in browser storage. Because allowed destinations are only emitted into `WORKFLOW.md` and `opencode.json` when the policy is enabled, re-enabling the checkbox restores full editing and export immediately.
+
+![Settings Security view when Air-gapped network policy is disabled, preserving saved destinations while disabling edit and add controls](./images/settings-security-disabled.png)
+
 - **Inspecting Synthesized OpenCode Permissions**: Expand **`OpenCode permissions`** to preview the exact `permission` block synthesized into `opencode.json` (`webfetch`, `websearch`, `browser`, and `execute` denied by default; exact `webfetch` URLs allowed for HTTP/HTTPS destinations that include `GET`).
 - **Important Security Boundary**: This policy is **advisory** (embedded in `WORKFLOW.md` and `opencode.json`) and stored locally in your browser (`pipespec_shared_network_policy_v1`). Always enforce hard egress rules in your container, firewall, or CI runner as well.
 

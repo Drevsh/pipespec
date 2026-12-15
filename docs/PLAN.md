@@ -28,7 +28,7 @@ This living plan tracks the creation of comprehensive technical documentation an
 - [x] **4. Capabilities, Compilation & Validation Engine** (`/docs/capabilities.md`)
   - Target AI harness presets & adapters (`opencode`, `github-copilot`, `claude-code`, `generic`) and exported repository layouts
   - Markdown & YAML frontmatter validation (OpenCode vs. GitHub Copilot / Claude Code rules, station upload review)
-  - Pipeline Linter (all 15 diagnostic rules, severities, and quick-fix/navigation targets)
+  - Pipeline Linter (all 16 diagnostic rules including `missing-skill-file`, severities, and quick-fix/navigation targets)
   - Artifact Contract analysis (`inputs` / `outputs` matching across upstream/downstream stations)
   - Execution orchestration spec: topological stage sorting, branching conditions (`default`, `on-pass`, `on-fail`, `retry`), approval gates, bounded retries, optional stations, and `.pipespec/runs/<workflow-id>.json` recovery checkpoints
   - Workflow variables (`{{var}}`), workflow policies (including mandatory policies), advisory air-gapped network policies, MCP server format conversion, and ZIP/JSON/Markdown bundle importer
@@ -41,10 +41,10 @@ This living plan tracks the creation of comprehensive technical documentation an
   - **Getting Started**: Anonymous exploration vs. signed-in collaboration, drafts vs. publishing, and the 10-step Interactive Editor Tour
   - **Visual Pipeline Editor**: Canvas navigation (pan, zoom, snap, auto-layout), stations, optional stations, drag-and-drop resource assignment, connecting edges/gates/retries, resizing, context menu, undo/redo, keyboard shortcuts, `Ctrl+K` Command Palette, and live Diagnostics
   - **Inspector & Live Preview**: Station Inspector, read-only preview modal for attached agents/skills, Edge Inspector, Workflow Settings, and live `WORKFLOW.md` preview with variable substitution
-  - **Library Management**: Creating, editing, filtering, and bulk-uploading Stations, AI Agents, Skills, Policies (including mandatory policies), MCP Servers, and Binary Files (up to 10 MB)
+  - **Library Management**: Creating, editing, filtering, and bulk-uploading Stations, AI Agents, Skills (including packaged `.zip` / `.md + binaries` uploads and Edit Skill modal drag-and-drop attachments), Policies (including mandatory policies), MCP Servers, and Binary Files (up to 10 MB; workflow assignment via Editor/Workspaces)
   - **Workflows & Workspaces**: Managing saved workflows, building Workspaces via the 3-step creation wizard, editing Workspaces in the 6-tab editor (`Workflows`, `Agents`, `MCP servers`, `Files`, `Skills`, `Settings`), global vs. workflow-scoped resources, and `?collection=<slug>` shareable links
-  - **Importing & Exporting**: Single-workflow vs. multi-workflow/workspace ZIP & `WORKFLOW.md` export across harness presets, and importing existing bundles or Markdown specs
-  - **Settings**: Security (advisory air-gapped network policy), HTTP Skills Catalogs, and API & Sync key management
+  - **Importing & Exporting**: Single-workflow vs. multi-workflow/workspace ZIP & `WORKFLOW.md` export across harness presets (including skill-attached files nested inside skill folders), and importing existing bundles or Markdown specs
+  - **Settings**: Security (advisory air-gapped network policy with disabled destination controls when policy is off), HTTP Skills Catalogs, and API & Sync key management
 
 ---
 

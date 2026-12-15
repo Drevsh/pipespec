@@ -1,15 +1,37 @@
+import { lazy, Suspense } from 'react';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
-import { BinaryFileModal } from './BinaryFileModal';
-import { CommandPaletteModal } from './CommandPaletteModal';
-import { DefinitionModal } from './DefinitionModal';
-import { ExportModal } from './ExportModal';
-import { ImportModal } from './ImportModal';
-import { McpServerModal } from './McpServerModal';
-import { NewWorkflowModal } from './NewWorkflowModal';
-import { StationUploadReviewModal } from './StationUploadReviewModal';
 
-export function AppModals({ onBeforeNavigate }: { onBeforeNavigate: () => boolean }) {
+const BinaryFileModal = lazy(() =>
+  import('./BinaryFileModal').then((m) => ({ default: m.BinaryFileModal })),
+);
+const CommandPaletteModal = lazy(() =>
+  import('./CommandPaletteModal').then((m) => ({ default: m.CommandPaletteModal })),
+);
+const DefinitionModal = lazy(() =>
+  import('./DefinitionModal').then((m) => ({ default: m.DefinitionModal })),
+);
+const ExportModal = lazy(() =>
+  import('./ExportModal').then((m) => ({ default: m.ExportModal })),
+);
+const ImportModal = lazy(() =>
+  import('./ImportModal').then((m) => ({ default: m.ImportModal })),
+);
+const McpServerModal = lazy(() =>
+  import('./McpServerModal').then((m) => ({ default: m.McpServerModal })),
+);
+const NewWorkflowModal = lazy(() =>
+  import('./NewWorkflowModal').then((m) => ({ default: m.NewWorkflowModal })),
+);
+const StationUploadReviewModal = lazy(() =>
+  import('./StationUploadReviewModal').then((m) => ({ default: m.StationUploadReviewModal })),
+);
+
+export function AppModals({
+  onBeforeNavigate,
+}: {
+  onBeforeNavigate: (onProceed?: () => void) => boolean;
+}) {
   const { signInWithGoogle } = useAuth();
   const {
     workspace,
@@ -32,6 +54,7 @@ export function AppModals({ onBeforeNavigate }: { onBeforeNavigate: () => boolea
     handleSaveMcpServer,
     handleDeleteMcpServer,
     handleUploadBinaryFile,
+    handleUploadFileForSkill,
     handleUpdateBinaryFile,
     handleDeleteBinaryFile,
     handleUpdateWorkflow,
@@ -77,6 +100,7 @@ export function AppModals({ onBeforeNavigate }: { onBeforeNavigate: () => boolea
 
   return (
     <>
+      <Suspense fallback={null}>
       {modal?.type === 'new-workflow' && (
         <NewWorkflowModal
           definitions={state.definitions}
@@ -106,6 +130,8 @@ export function AppModals({ onBeforeNavigate }: { onBeforeNavigate: () => boolea
           initialMarkdownView={modal.initialMarkdownView}
           previewOnly={modal.previewOnly}
           workflowHarness={activeWorkflowHarness}
+          binaryFiles={state.binaryFiles || []}
+          onUploadBinaryFileForSkill={canContribute ? handleUploadFileForSkill : undefined}
           readOnly={defReadOnly}
           readOnlyReason={
             !canContribute
@@ -206,12 +232,13 @@ export function AppModals({ onBeforeNavigate }: { onBeforeNavigate: () => boolea
             const leavingPage = action.type === 'navigate'
               ? action.view !== ui.activeView || (action.view === 'workspaces' && ui.workspacePage.kind !== 'list')
               : ['switch-workflow', 'place-station', 'toggle-station-def', 'auto-layout', 'fit-view'].includes(action.type);
-            if (leavingPage && !onBeforeNavigate()) return;
+            if (leavingPage && !onBeforeNavigate(() => handleExecuteCommand(action))) return;
             handleExecuteCommand(action);
           }}
           onClose={closeModal}
         />
       )}
+      </Suspense>
 
       {/* Touch drag preview ghost */}
       {touchDrag && (

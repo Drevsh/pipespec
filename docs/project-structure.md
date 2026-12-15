@@ -72,9 +72,6 @@ PipeSpec authors, validates, and compiles declarative AI agentic pipeline specif
 ├── .env.example                     # Required runtime & database environment variables
 ├── security_spec.md                 # Authoritative security & functional invariants
 ├── firebase-applet-config.json      # Public Firebase Web SDK config (Auth)
-├── firebase-blueprint.json          # Legacy Firestore blueprint (historical reference)
-├── firestore.rules                  # Legacy Firestore rules (retired)
-├── storage.rules / storage-cors.json# Legacy storage rules (retired)
 ├── drizzle/                         # Generated Drizzle SQL migrations & metadata journal
 │   ├── 0000_workspace_schema.sql
 │   ├── 0001_workspace_agents.sql
@@ -108,7 +105,7 @@ PipeSpec authors, validates, and compiles declarative AI agentic pipeline specif
 | --- | --- |
 | `server.ts` | Boots Express on port `3000` (or Cloud Run `PORT`), mounts all `/api/*` routers, returns JSON `404` for unknown `/api/*` paths, attaches Vite middleware in dev (`NODE_ENV !== 'production'`), and serves `dist/` with SPA fallback in production. |
 | `src/main.tsx` | Mounts React into `#root` wrapped in `<ErrorBoundary>`, `<AuthProvider>`, and `<WorkspaceProvider>`. |
-| `src/App.tsx` | Orchestrates top-level navigation (`editor`, `markdown`, `library`, `workflows`, `workspaces`, `security`), deep-linking via `?collection=<slug>`, unsaved-changes guard on `WorkspaceEditor`, the 10-step `EditorTour`, and global `AppModals`. |
+| `src/App.tsx` | Orchestrates top-level navigation (`editor`, `markdown`, `library`, `workflows`, `workspaces`, `security`) with `React.lazy` + `Suspense` code splitting for secondary views, deep-linking via `?collection=<slug>`, unsaved-changes guard on `WorkspaceEditor`, the 10-step `EditorTour`, and global `AppModals`. |
 
 ### 2. Frontend Components (`src/components/`)
 
@@ -123,7 +120,7 @@ Top-level views, drawers, modals, and reusable UI chrome:
   - `LibraryManagerView.tsx` — Full-page catalog browser, uploader, and editor for all library resource kinds
   - `WorkflowsView.tsx` — Gallery of saved workflows and Workspaces list/detail shell
   - `WorkspaceEditor.tsx` — 3-step Workspace creation wizard and 6-tab Workspace detail editor
-- **Modals & Overlays**: `AppModals.tsx`, `DefinitionModal.tsx` (supports full edit mode and read-only preview mode), `McpServerModal.tsx`, `BinaryFileModal.tsx`, `NewWorkflowModal.tsx`, `StationUploadReviewModal.tsx`, `ExportModal.tsx`, `ImportModal.tsx`, `CommandPaletteModal.tsx`, `DiagnosticsPopover.tsx`, `ShortcutsPopover.tsx`, `AddToCollectionPopover.tsx`, `MarkdownPreview.tsx`, `EditorTour.tsx`
+- **Modals & Overlays**: `AppModals.tsx` (lazy-loads heavy modals on demand via `React.lazy` + `Suspense`), `DefinitionModal.tsx` (supports full edit mode and read-only preview mode), `McpServerModal.tsx`, `BinaryFileModal.tsx`, `NewWorkflowModal.tsx`, `StationUploadReviewModal.tsx`, `ExportModal.tsx`, `ImportModal.tsx`, `CommandPaletteModal.tsx`, `DiagnosticsPopover.tsx`, `ShortcutsPopover.tsx`, `AddToCollectionPopover.tsx`, `MarkdownPreview.tsx`, `EditorTour.tsx` — all modals support `Escape`-to-close.
 
 ### 3. Domain Feature Modules (`src/features/`)
 
@@ -131,9 +128,12 @@ Feature-sliced sub-modules that keep domain logic and focused sub-components coh
 
 | Directory | Contents & Responsibility |
 | --- | --- |
-| `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasToolbar.tsx`, `CanvasContextMenu.tsx`, `canvasGeometry.ts` (node dimensions, port anchor math, orthogonal/bezier paths, hit testing). |
+| `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasToolbar.tsx`, `CanvasContextMenu.tsx`, `QuickAddStationPopover.tsx`, `CanvasMinimap.tsx`, `useCanvasViewport.ts`, `useCanvasMarquee.ts`, `canvasGeometry.ts` (node dimensions, port anchor math, obstacle-aware inter-row edge routing, hit testing), `alignmentGuides.ts` (magnetic snap math), `canvasClipboard.ts` (subgraph copy/paste preserving internal edges). |
+| `src/features/editor/` | `SidebarMcpSection.tsx`, `SidebarFilesSection.tsx` — modular left-sidebar drawers for MCP servers and binary files. |
 | `src/features/inspector/` | `StationInspectorView.tsx`, `EdgeInspectorView.tsx`, `WorkflowSettingsView.tsx`, `WorkflowPreviewPane.tsx`. |
-| `src/features/library/` | `McpServersSection.tsx`, `BinaryFilesSection.tsx`. |
+| `src/features/library/` | `McpServersSection.tsx`, `BinaryFilesSection.tsx`, `DefinitionPreviewModal.tsx`, `SkillAttachmentsPanel.tsx`. |
+| `src/features/workflows/` | `WorkspacesListView.tsx`, `MergedExportPreviewModal.tsx` — workspace directory cards and merged bundle export preview. |
+| `src/features/workspaces/` | `WorkspaceWizardView.tsx`, `WorkspaceSettingsTab.tsx` — modular Workspace creation wizard and settings controls. |
 | `src/features/mcp/` | `mcpCompatibility.ts`, `mcpHelpers.ts`, `mcpSerializer.ts`, `mcpTemplates.ts`, `mcpValidation.ts` — dual-format MCP JSON parsing, validation, and conversion across OpenCode, VS Code / GitHub Copilot, and Claude Code. |
 | `src/features/security/` | `NetworkPolicySettings.tsx` — browser-local advisory air-gapped network allowlist configuration. |
 | `src/features/skillCatalog/` | `SkillCatalogSettings.tsx`, `skillCatalog.ts`, `skillCatalogStore.ts` — external HTTP skill catalog registration, discovery, and one-click import. |
@@ -146,7 +146,7 @@ PipeSpec separates authentication, domain state, undo/redo history, UI chrome st
 | Module | Role |
 | --- | --- |
 | `src/state/AuthContext.tsx` | Subscribes to Firebase `onAuthStateChanged`, exposes `user`, `authReady`, `authBusy`, `authError`, `signInWithGoogle()`, and `signOutUser()`. |
-| `src/state/WorkspaceContext.tsx` | Central domain provider combining local working draft (`historyReducer` over `PipelineState`), shared PostgreSQL catalog hydration (`useCloudWorkspaceSync`), derived selectors (`lintReport`, `generatedMarkdown`, `paletteCommands`, `exportState`), and all mutation callbacks. |
+| `src/state/WorkspaceContext.tsx` | Central domain provider composing `useLibraryHandlers.ts`, `useCanvasHandlers.ts`, and `useWorkflowCollectionHandlers.ts`, exposing narrow hooks (`useUiChrome`, `useCatalog`, `useEditorGraph`) alongside the `useWorkspace` facade, with cached selectors (`lintReport`, `generatedMarkdown`). |
 | `src/state/uiReducer.ts` | Pure reducer for transient UI state: `activeView`, `workspacePage` (`list \| detail \| create`), `panelLayout`, `selectedStationId`, `selectedEdgeId`, `activeDrawer`, `activeModal`, `activePopover`, `snapToGridEnabled`, `resolveVariables`, `focusRequest`, `zoomCommand`, and toast `notice`. |
 | `src/utils/historyReducer.ts` | Pure immutable undo/redo stack (`past`, `present`, `future`) with transaction batching (`beginHistoryTransaction` / `updateHistoryTransaction` / `endHistoryTransaction`) so continuous drags and keyboard nudges collapse into a single undo entry. |
 | `src/hooks/useWorkspacePersistence.ts` | Persists the active local draft workflow, theme (`light`/`dark`), selected export harness, and panel layout to `localStorage`. |
@@ -159,9 +159,9 @@ PipeSpec separates authentication, domain state, undo/redo history, UI chrome st
 Most domain logic is framework-agnostic TypeScript with co-located `*.test.ts` unit test suites:
 
 - **Compilers & Exporters**: `workflowGenerator.ts`, `harnessPresets.ts`, `harnessRegistry.ts`, `multiWorkflowExporter.ts`, `zipExporter.ts`
-- **Validators & Analyzers**: `pipelineLinter.ts`, `frontmatterValidator.ts`, `stationFrontmatter.ts`, `artifactContracts.ts`, `workflowVariables.ts`, `workflowPolicies.ts`, `networkPolicy.ts`, `mcpConfig.ts`, `binaryFiles.ts`
-- **Importers & Migrations**: `bundleImporter.ts`, `markdownParser.ts`, `workspaceMigrations.ts`, `workspaceStore.ts`, `firestoreSerializer.ts` *(legacy filename; pure wire-format validator/serializer used by PostgreSQL & backups)*
-- **Editor Helpers**: `bulkStations.ts`, `commandPalette.ts`, `droppedBinaryFiles.ts`, `collectionLink.ts`, `workflowCollectionFilters.ts`, `workflowDefaults.ts`, `tagColors.ts`
+- **Validators & Analyzers**: `pipelineLinter.ts`, `frontmatterValidator.ts`, `stationFrontmatter.ts`, `artifactContracts.ts`, `workflowVariables.ts`, `workflowPolicies.ts`, `networkPolicy.ts`, `mcpConfig.ts`, `binaryFiles.ts`, `skillAttachments.ts`
+- **Importers & Migrations**: `bundleImporter.ts`, `skillPackageUpload.ts`, `markdownParser.ts`, `workspaceMigrations.ts`, `workspaceStore.ts`, `catalogSerializer.ts` *(pure wire-format validator/serializer used by PostgreSQL & backups)*
+- **Editor Helpers**: `bulkStations.ts`, `workflowDirtyState.ts` *(deterministic unpublished-changes diffing against published snapshots)*, `commandPalette.ts`, `droppedBinaryFiles.ts`, `collectionLink.ts`, `workflowCollectionFilters.ts`, `workflowDefaults.ts`, `tagColors.ts`, `tourStorage.ts`
 - **HTTP API Clients**: `catalogApiClient.ts`, `binaryFileApiClient.ts`, `apiKeyClient.ts`
 
 ### 6. Backend Server & Database (`src/server/`, `src/middleware/`, `src/db/`, `src/lib/`)
@@ -170,14 +170,14 @@ Most domain logic is framework-agnostic TypeScript with co-located `*.test.ts` u
 | --- | --- |
 | `src/lib/firebase-admin.ts` | Initializes `firebase-admin` `adminAuth` (reads `FIREBASE_PROJECT_ID` or `firebase-applet-config.json`) for server-side ID token verification. |
 | `src/middleware/auth.ts` | Provides `verifyOptionalReadAuth`, `requirePrincipal({ scope, firebaseOnly })`, and `requireAuth`. Validates either `ps_live_*` SHA-256 API keys or Firebase ID tokens (`email_verified === true`), auto-provisions rows in `users`, and stamps `last_used_at` on API keys. |
-| `src/server/catalogV1Routes.ts` | Full `/api/v1/*` router for catalog reads, sync manifest/changes, CRUD on definitions, MCP servers, workflows, workspaces/collections, skill catalogs, and server-side compiled JSON/ZIP bundle downloads. |
+| `src/server/catalogV1Routes.ts` & `src/server/routes/*` | Composes the `/api/v1/*` router from domain sub-routers (`syncRoutes.ts`, `definitionsRoutes.ts`, `mcpServersRoutes.ts`, `workflowsRoutes.ts`, `collectionsRoutes.ts`, `skillCatalogsRoutes.ts`, `routeHelpers.ts`). |
 | `src/server/binaryFileRoutes.ts` | Multipart binary uploads (`multer`, 10 MB memory limit), metadata patching, deletion, and sandboxed raw downloads (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`). |
 | `src/server/apiKeyRoutes.ts` | Firebase-only routes (`GET`, `POST`, `DELETE`) for personal scoped API keys. |
 | `src/server/demoSkillCatalog.ts` | Dev-only CORS-enabled mock HTTP skill catalog at `/api/demo-skill-catalog/` for testing the Skills Catalog feature locally. |
 | `src/server/*Helpers.ts` | Pure helper modules (`catalogApiHelpers.ts`, `apiKeysHelpers.ts`, `binaryFileApiHelpers.ts`) isolated for unit testing. |
 | `src/db/index.ts` | Singleton `pg.Pool` + Drizzle ORM `db` instance (`max: 10`, `connectionTimeoutMillis: 15000`). |
 | `src/db/schema.ts` | Authoritative Drizzle PostgreSQL schema defining all 9 tables and relations. |
-| `src/db/catalog.ts`, `src/db/binaryFiles.ts`, `src/db/apiKeys.ts`, `src/db/users.ts` | Data-access repositories, canonical `content_hash` calculation, and transactional `sync_events` logging. |
+| `src/db/catalog.ts`, `src/db/repos/*`, `src/db/binaryFiles.ts`, `src/db/apiKeys.ts`, `src/db/users.ts` | Domain data-access repositories (`definitions.ts`, `mcpServers.ts`, `workflows.ts`, `collections.ts`, `skillCatalogs.ts`, `syncEvents.ts`, `snapshot.ts`, `shared.ts`) re-exported through `src/db/catalog.ts`, with canonical `content_hash` calculation and transactional `sync_events` logging. |
 | `src/db/drizzle.config.ts` | Drizzle Kit configuration pointing to `src/db/schema.ts`. |
 
 ---

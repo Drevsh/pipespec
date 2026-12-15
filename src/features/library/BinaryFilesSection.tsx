@@ -1,28 +1,24 @@
-import { Download, Eye, Globe, Paperclip, Pencil, Trash2 } from 'lucide-react';
+import { Download, Eye, Paperclip, Pencil, Trash2 } from 'lucide-react';
 import type { BinaryFileAsset } from '../../types/pipeline';
 import { formatBinaryFileSize, hasSafeDownloadUrl } from '../../utils/binaryFiles';
 import { getTagColors } from '../../utils/tagColors';
 
 interface BinaryFilesSectionProps {
   files: BinaryFileAsset[];
-  globalBinaryFileIds: string[];
   selectedTag: string | null;
   canEditBinaryFile?: (fileId: string) => boolean;
   canDeleteBinaryFile?: (fileId: string) => boolean;
   onToggleTag: (tag: string) => void;
-  onToggleWorkflowBinaryFile?: (fileId: string) => void;
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onDeleteBinaryFile?: (file: BinaryFileAsset) => void;
 }
 
 export function BinaryFilesSection({
   files,
-  globalBinaryFileIds,
   selectedTag,
   canEditBinaryFile,
   canDeleteBinaryFile,
   onToggleTag,
-  onToggleWorkflowBinaryFile,
   onEditBinaryFile,
   onDeleteBinaryFile,
 }: BinaryFilesSectionProps) {
@@ -39,7 +35,6 @@ export function BinaryFilesSection({
           </div>
         ) : (
           files.map((file) => {
-            const assignedGlobally = globalBinaryFileIds.includes(file.id);
             const canEdit = !canEditBinaryFile || canEditBinaryFile(file.id);
             const canDelete = !canDeleteBinaryFile || canDeleteBinaryFile(file.id);
             const safeUrl = hasSafeDownloadUrl(file.downloadUrl) ? file.downloadUrl : null;
@@ -92,26 +87,7 @@ export function BinaryFilesSection({
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                  {onToggleWorkflowBinaryFile ? (
-                    <button
-                      type="button"
-                      aria-pressed={assignedGlobally}
-                      onClick={() => onToggleWorkflowBinaryFile(file.id)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border transition-colors ${
-                        assignedGlobally
-                          ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
-                          : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                      {assignedGlobally ? 'Workflow ✓' : '+ Workflow'}
-                    </button>
-                  ) : (
-                    <span />
-                  )}
-
-                  <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
                     {safeUrl && (
                       <a
                         href={safeUrl}
@@ -152,7 +128,6 @@ export function BinaryFilesSection({
                         <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
-                  </div>
                 </div>
               </div>
             );
@@ -171,20 +146,18 @@ export function BinaryFilesSection({
               <th className="py-2.5 px-4">File, Description &amp; Tags</th>
               <th className="py-2.5 px-4">Type &amp; Size</th>
               <th className="py-2.5 px-4">Export Path</th>
-              <th className="py-2.5 px-4">Active Workflow</th>
               <th className="py-2.5 px-4 text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
             {files.length === 0 ? (
               <tr>
-                <td colSpan={5} className="py-10 text-center text-slate-400 dark:text-slate-500">
+                <td colSpan={4} className="py-10 text-center text-slate-400 dark:text-slate-500">
                   No uploaded files match your current filter.
                 </td>
               </tr>
             ) : (
               files.map((file) => {
-                const assignedGlobally = globalBinaryFileIds.includes(file.id);
                 const canEdit = !canEditBinaryFile || canEditBinaryFile(file.id);
                 const canDelete = !canDeleteBinaryFile || canDeleteBinaryFile(file.id);
                 const safeUrl = hasSafeDownloadUrl(file.downloadUrl) ? file.downloadUrl : null;
@@ -242,23 +215,6 @@ export function BinaryFilesSection({
                     </td>
                     <td className="py-3 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 whitespace-nowrap">
                       files/{file.filename}
-                    </td>
-                    <td className="py-3 px-4 whitespace-nowrap">
-                      {onToggleWorkflowBinaryFile && (
-                        <button
-                          type="button"
-                          aria-pressed={assignedGlobally}
-                          onClick={() => onToggleWorkflowBinaryFile(file.id)}
-                          className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded border transition-colors ${
-                            assignedGlobally
-                              ? 'bg-blue-50 dark:bg-blue-950/60 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300'
-                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
-                          }`}
-                        >
-                          <Globe className="w-3 h-3" aria-hidden="true" />
-                          {assignedGlobally ? 'Attached ✓' : '+ Attach'}
-                        </button>
-                      )}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">

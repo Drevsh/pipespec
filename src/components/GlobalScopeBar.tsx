@@ -35,6 +35,7 @@ import {
   checkMcpServerHarnessCompatibility,
   evaluateMcpServer,
 } from '../utils/mcpConfig';
+import { resolveSkillLinkedFilesForSkillIds } from '../utils/skillAttachments';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
 import { AddToCollectionPopover } from './AddToCollectionPopover';
 import { WorkspaceSwitcherPopover } from './WorkspaceSwitcherPopover';
@@ -54,6 +55,7 @@ interface GlobalScopeBarProps {
   activeWorkflowId: string;
   canContribute?: boolean;
   isActiveWorkflowPublished?: boolean;
+  hasUnpublishedChanges?: boolean;
   canEditActiveWorkflow?: boolean;
   onPublishActiveWorkflow?: () => Promise<void>;
   onRequestSignIn?: () => void;
@@ -70,6 +72,9 @@ interface GlobalScopeBarProps {
   onDragEndDefinition?: () => void;
   onAssignGlobal: (defId: string, kind: DefinitionKind) => void;
   onRemoveGlobal: (defId: string, kind: DefinitionKind) => void;
+  onInspectDefinition?: (def: MarkdownDefinition) => void;
+  onEditMcpServer?: (server: McpServerConfig) => void;
+  onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onToggleWorkflowBinaryFile?: (fileId: string) => void;
   onDropBinaryFiles?: (files: File[]) => void;
   onUploadBinaryFile?: () => void;
@@ -100,6 +105,7 @@ export function GlobalScopeBar({
   activeWorkflowId,
   canContribute = false,
   isActiveWorkflowPublished = false,
+  hasUnpublishedChanges = false,
   canEditActiveWorkflow = false,
   onPublishActiveWorkflow,
   onRequestSignIn,
@@ -112,6 +118,9 @@ export function GlobalScopeBar({
   onDragEndDefinition,
   onAssignGlobal,
   onRemoveGlobal,
+  onInspectDefinition,
+  onEditMcpServer,
+  onEditBinaryFile,
   onToggleWorkflowBinaryFile,
   onDropBinaryFiles,
   onUploadBinaryFile,
@@ -179,6 +188,11 @@ export function GlobalScopeBar({
   const assignedBinaryFiles = globalBinaryFileIds
     .map((id) => binaryMap.get(id))
     .filter((f): f is BinaryFileAsset => Boolean(f));
+  const globalSkillLinkedFiles = resolveSkillLinkedFilesForSkillIds(
+    globalSkillIds,
+    definitions,
+    binaryFiles,
+  );
   const unassignedBinaryFiles = binaryFiles.filter(
     (f) => !globalBinaryFileIds.includes(f.id),
   );
@@ -191,6 +205,27 @@ export function GlobalScopeBar({
 
   const totalGlobalCount =
     attachedGlobalItems.length + assignedMcpServers.length + assignedBinaryFiles.length;
+
+  const globalBreakdownParts = [
+    globalAgents.length > 0
+      ? `${globalAgents.length} ${globalAgents.length === 1 ? 'agent' : 'agents'}`
+      : null,
+    globalSkills.length > 0
+      ? `${globalSkills.length} ${globalSkills.length === 1 ? 'skill' : 'skills'}`
+      : null,
+    workflowPolicies.length > 0
+      ? `${workflowPolicies.length} ${workflowPolicies.length === 1 ? 'policy' : 'policies'}`
+      : null,
+    assignedMcpServers.length > 0 ? `${assignedMcpServers.length} MCP` : null,
+    assignedBinaryFiles.length > 0
+      ? `${assignedBinaryFiles.length} ${assignedBinaryFiles.length === 1 ? 'file' : 'files'}`
+      : null,
+  ].filter(Boolean);
+
+  const globalBreakdownTooltip =
+    globalBreakdownParts.length > 0
+      ? `Workflow-wide scope: ${globalBreakdownParts.join(' · ')}`
+      : 'Manage workflow-wide agents, skills, policies, MCP servers, and files';
 
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
@@ -404,6 +439,17 @@ export function GlobalScopeBar({
                   )}
                 </span>
 
+                {isActiveWorkflowPublished && hasUnpublishedChanges && (
+                  <span
+                    data-testid="unpublished-changes-indicator"
+                    title="Local edits differ from the published workflow in PostgreSQL"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap"
+                  >
+                    <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                    Unpublished changes
+                  </span>
+                )}
+
                 {canContribute ? (
                   <button
                     type="button"
@@ -419,10 +465,16 @@ export function GlobalScopeBar({
                     }}
                     title={
                       isActiveWorkflowPublished && canEditActiveWorkflow
-                        ? 'Update this workflow in the shared database'
+                        ? hasUnpublishedChanges
+                          ? 'Push your unpublished local edits to the shared database'
+                          : 'Update this workflow in the shared database'
                         : 'Save this workflow to the shared database'
                     }
-                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded transition-colors disabled:opacity-50 whitespace-nowrap"
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-medium rounded transition-colors disabled:opacity-50 whitespace-nowrap ${
+                      isActiveWorkflowPublished && hasUnpublishedChanges && canEditActiveWorkflow
+                        ? 'text-amber-800 dark:text-amber-200 bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-950'
+                        : 'text-blue-700 dark:text-blue-300 hover:bg-blue-50 dark:hover:bg-blue-950/60'
+                    }`}
                   >
                     <CloudUpload className="w-3 h-3" aria-hidden="true" />
                     {publishing
@@ -537,6 +589,7 @@ export function GlobalScopeBar({
             <button
               type="button"
               data-testid="assign-global-button"
+              title={globalBreakdownTooltip}
               onClick={() => {
                 setSwitcherOpen(false);
                 setCollectionPopoverOpen(false);
@@ -584,15 +637,36 @@ export function GlobalScopeBar({
                           key={`pop-${kind}-${def.id}`}
                           className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-50 dark:bg-slate-800/70 text-xs"
                         >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            {renderItemIcon(kind)}
-                            <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                              {def.name}
+                          {onInspectDefinition ? (
+                            <button
+                              type="button"
+                              data-testid={`global-popover-inspect-${kind}-${def.id}`}
+                              onClick={() => {
+                                setScopePopoverOpen(false);
+                                onInspectDefinition(def);
+                              }}
+                              title={`Inspect ${def.name}`}
+                              className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-blue-700 dark:hover:text-blue-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                            >
+                              {renderItemIcon(kind)}
+                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                {def.name}
+                              </span>
+                              <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
+                                {kind}
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              {renderItemIcon(kind)}
+                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                {def.name}
+                              </span>
+                              <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
+                                {kind}
+                              </span>
                             </span>
-                            <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
-                              {kind}
-                            </span>
-                          </span>
+                          )}
                           <button
                             type="button"
                             disabled={kind === 'workflow' && def.mandatory}
@@ -615,31 +689,68 @@ export function GlobalScopeBar({
                                 : 'bg-blue-50/60 dark:bg-blue-950/40'
                             }`}
                           >
-                            <span className="inline-flex items-center gap-1.5 min-w-0">
-                              {!compat.supported ? (
-                                <AlertTriangle
-                                  className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <Server
-                                  className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0"
-                                  aria-hidden="true"
-                                />
-                              )}
-                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                {server.name}
-                              </span>
-                              <span
-                                className={`font-mono text-[10px] shrink-0 ${
-                                  !compat.supported
-                                    ? 'text-amber-700 dark:text-amber-300'
-                                    : 'text-blue-700/80 dark:text-blue-300/80'
-                                }`}
+                            {onEditMcpServer ? (
+                              <button
+                                type="button"
+                                data-testid={`global-popover-inspect-mcp-${server.id}`}
+                                onClick={() => {
+                                  setScopePopoverOpen(false);
+                                  onEditMcpServer(server);
+                                }}
+                                title={`Inspect MCP server ${server.name}`}
+                                className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-blue-700 dark:hover:text-blue-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
                               >
-                                {!compat.supported ? 'Unsupported' : 'MCP'}
+                                {!compat.supported ? (
+                                  <AlertTriangle
+                                    className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Server
+                                    className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                  {server.name}
+                                </span>
+                                <span
+                                  className={`font-mono text-[10px] shrink-0 ${
+                                    !compat.supported
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : 'text-blue-700/80 dark:text-blue-300/80'
+                                  }`}
+                                >
+                                  {!compat.supported ? 'Unsupported' : 'MCP'}
+                                </span>
+                              </button>
+                            ) : (
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                {!compat.supported ? (
+                                  <AlertTriangle
+                                    className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                ) : (
+                                  <Server
+                                    className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                  {server.name}
+                                </span>
+                                <span
+                                  className={`font-mono text-[10px] shrink-0 ${
+                                    !compat.supported
+                                      ? 'text-amber-700 dark:text-amber-300'
+                                      : 'text-blue-700/80 dark:text-blue-300/80'
+                                  }`}
+                                >
+                                  {!compat.supported ? 'Unsupported' : 'MCP'}
+                                </span>
                               </span>
-                            </span>
+                            )}
                             {onToggleWorkflowMcp && (
                               <button
                                 type="button"
@@ -658,18 +769,42 @@ export function GlobalScopeBar({
                           key={`pop-file-${asset.id}`}
                           className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-emerald-50/70 dark:bg-emerald-950/35 text-xs"
                         >
-                          <span className="inline-flex items-center gap-1.5 min-w-0">
-                            <Paperclip
-                              className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
-                              aria-hidden="true"
-                            />
-                            <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                              {asset.name}
+                          {onEditBinaryFile ? (
+                            <button
+                              type="button"
+                              data-testid={`global-popover-inspect-file-${asset.id}`}
+                              onClick={() => {
+                                setScopePopoverOpen(false);
+                                onEditBinaryFile(asset);
+                              }}
+                              title={`Inspect file ${asset.name}`}
+                              className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-emerald-800 dark:hover:text-emerald-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
+                            >
+                              <Paperclip
+                                className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                {asset.name}
+                              </span>
+                              <span className="font-mono text-[10px] text-emerald-700/80 dark:text-emerald-300/80 shrink-0">
+                                File
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              <Paperclip
+                                className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                {asset.name}
+                              </span>
+                              <span className="font-mono text-[10px] text-emerald-700/80 dark:text-emerald-300/80 shrink-0">
+                                File
+                              </span>
                             </span>
-                            <span className="font-mono text-[10px] text-emerald-700/80 dark:text-emerald-300/80 shrink-0">
-                              File
-                            </span>
-                          </span>
+                          )}
                           {onToggleWorkflowBinaryFile && (
                             <button
                               type="button"
@@ -680,6 +815,45 @@ export function GlobalScopeBar({
                               <X className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                           )}
+                        </li>
+                      ))}
+                      {globalSkillLinkedFiles.map((link) => (
+                        <li
+                          key={`pop-skill-file-${link.skill.id}-${link.binaryFileId}`}
+                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 text-xs"
+                          title={`Linked via skill ${link.skill.name} (${link.relativePath})`}
+                        >
+                          {link.file && onEditBinaryFile ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setScopePopoverOpen(false);
+                                onEditBinaryFile(link.file!);
+                              }}
+                              className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+                            >
+                              <Paperclip
+                                className="w-3 h-3 text-emerald-700/80 dark:text-emerald-400/80 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                {link.file.name}
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 min-w-0">
+                              <Paperclip
+                                className="w-3 h-3 text-emerald-700/80 dark:text-emerald-400/80 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
+                                {link.file ? link.file.name : `Unavailable (${link.binaryFileId})`}
+                              </span>
+                            </span>
+                          )}
+                          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[110px] shrink-0">
+                            via {link.skill.name}
+                          </span>
                         </li>
                       ))}
                     </ul>

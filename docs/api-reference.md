@@ -172,8 +172,8 @@ Returns an ordered page of `sync_events` occurring strictly after `sinceRevision
 
 - **`GET /api/v1/definitions`** — Supports optional `?kind=station|agent|skill|workflow` and `?updatedAfter=<ISO-8601>` filters.
 - **`GET /api/v1/definitions/:id`** — Returns `{ "definition": { ... } }` or `404`.
-- **`POST /api/v1/definitions`** — Body: `{ "definition": MarkdownDefinition }` (or fields at top level). Validates via `serializeDefinition` and upserts (rejects with `403` if an existing ID belongs to another user). Returns `201 Created` (or `200 OK`) with `{ "definition", "revision" }`.
-- **`PUT /api/v1/definitions/:id`** — Owner-only update. Returns `{ "definition", "revision" }`.
+- **`POST /api/v1/definitions`** — Body: `{ "definition": MarkdownDefinition }` (or fields at top level). Validates via `serializeDefinition` (including sanitized `attachedFiles` links on `kind: 'skill'` definitions) and upserts (rejects with `403` if an existing ID belongs to another user). Returns `201 Created` (or `200 OK`) with `{ "definition", "revision" }`.
+- **`PUT /api/v1/definitions/:id`** — Owner-only update (supports updating `attachedFiles` on skills). Returns `{ "definition", "revision" }`.
 - **`POST /api/v1/definitions/batch`** — Body: `{ "definitions": MarkdownDefinition[] }`. Upserts all definitions owned by the caller in a single batch.
 - **`POST /api/v1/definitions/import-catalog-skills`** — Body: `{ "definitions": MarkdownDefinition[] }`. Imports skills fetched from external HTTP skill catalogs, returning `{ "definitions": [...saved], "skipped": [...conflictingIds], "revision" }`.
 - **`DELETE /api/v1/definitions/:id`** — Owner-only delete. Returns `{ "deleted": true, "id", "revision" }`.
@@ -212,7 +212,7 @@ Returns an ordered page of `sync_events` occurring strictly after `sinceRevision
       ]
     }
     ```
-  - **`format=zip` response**: Binary `application/zip` stream with `Content-Disposition: attachment; filename="<slug>-<harness>.zip"` containing all generated Markdown/JSON files **plus** raw bytes of referenced PostgreSQL binary files embedded under `files/<filename>`. Returns `409 Conflict` if a referenced binary file is missing from PostgreSQL.
+  - **`format=zip` response**: Binary `application/zip` stream with `Content-Disposition: attachment; filename="<slug>-<harness>.zip"` containing all generated Markdown/JSON files **plus** raw bytes of referenced PostgreSQL binary files embedded under `files/<filename>` and any skill-attached binary files nested inside each skill's folder (e.g. `.opencode/skills/<slug>/<relativePath>`). Returns `409 Conflict` if a referenced binary file is missing from PostgreSQL.
 
 ---
 
@@ -226,7 +226,7 @@ Returns an ordered page of `sync_events` occurring strictly after `sinceRevision
 - **`GET /api/v1/collections/:id/bundle`** — Compiles an entire Workspace (all member workflows plus global Workspace agents, skills, MCP servers, and files) into a unified multi-workflow repository bundle.
   - **Query Parameters**: `harness` (`'opencode' | 'github-copilot' | 'claude-code' | 'generic'`; defaults to `collection.preferredHarness` or auto-detected), `format` (`'json' | 'zip'`).
   - **Validation**: Returns `409 Conflict` with `{ "error": "...", "missing": { ... } }` if any referenced workflow, agent, skill, MCP server, or binary file has been deleted or is unavailable.
-  - **ZIP output**: Embeds all workflows under `workflows/<slug>/WORKFLOW.md`, shared `agents/`, `skills/`, `stations/`, `files/`, merged MCP configs, and root `WORKFLOW.md` + `pipelines.json`.
+  - **ZIP output**: Embeds all workflows under `workflows/<slug>/WORKFLOW.md`, shared `agents/`, `skills/` (including attached binary files nested inside each skill folder), `stations/`, `files/`, merged MCP configs, and root `WORKFLOW.md` + `pipelines.json`.
 
 ---
 

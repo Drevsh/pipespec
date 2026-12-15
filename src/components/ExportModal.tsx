@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -64,6 +64,17 @@ export function ExportModal({
   const [isExporting, setIsExporting] = useState(false);
   const [compatExpanded, setCompatExpanded] = useState(false);
   const [mcpCompatUserToggled, setMcpCompatUserToggled] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isExporting) {
+        event.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isExporting, onClose]);
 
   const harnessMeta = getHarnessPresetMeta(harness);
   const mcpServersToExport = useMemo(() => {

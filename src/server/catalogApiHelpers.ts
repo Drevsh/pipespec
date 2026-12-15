@@ -17,9 +17,10 @@ import {
   serializeMcpServerForFirestore,
   serializeWorkflowCollectionForFirestore,
   serializeWorkflowForFirestore,
-} from '../utils/firestoreSerializer.ts';
+} from '../utils/catalogSerializer.ts';
 import { parseNetworkPolicy } from '../utils/networkPolicy.ts';
 import { slugify } from '../utils/markdownParser.ts';
+import { sanitizeSkillAttachedFiles } from '../utils/skillAttachments.ts';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore.ts';
 
 export const SYNC_RESOURCE_TYPES = [
@@ -194,6 +195,10 @@ export function normalizeDefinitionWriteInput(
     inputs: Array.isArray(body.inputs) ? (body.inputs as string[]) : undefined,
     outputs: Array.isArray(body.outputs) ? (body.outputs as string[]) : undefined,
     mandatory: kind === 'workflow' ? body.mandatory === true : undefined,
+    attachedFiles:
+      kind === 'skill' && Array.isArray(body.attachedFiles)
+        ? sanitizeSkillAttachedFiles(body.attachedFiles)
+        : undefined,
   };
 
   return serializeDefinitionForFirestore(def, ownerId);

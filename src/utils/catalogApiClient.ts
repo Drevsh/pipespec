@@ -9,7 +9,7 @@ import {
   deserializeDefinitionFromFirestore,
   mergeCatalogWithStarters,
   sanitizeFirestoreId,
-} from './firestoreSerializer';
+} from './catalogSerializer';
 import { STARTER_MCP_SERVERS } from './mcpConfig';
 import type { SavedWorkflowRecord } from './workspaceStore';
 

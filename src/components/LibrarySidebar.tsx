@@ -12,11 +12,9 @@ import {
   GripVertical,
   Layers,
   PanelLeftClose,
-  Paperclip,
   Pencil,
   Plus,
   Search,
-  Server,
   Sparkles,
   Upload,
   X,
@@ -29,19 +27,16 @@ import type {
   McpServerConfig,
   WorkflowHarness,
 } from '../types/pipeline';
-import { formatBinaryFileSize } from '../utils/binaryFiles';
-import {
-  checkMcpServerHarnessCompatibility,
-  evaluateMcpServer,
-  summarizeMcpServerTarget,
-} from '../utils/mcpConfig';
+import { summarizeMcpServerTarget } from '../utils/mcpConfig';
 import {
   getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
   validateDefinitionFrontmatter,
 } from '../utils/frontmatterValidator';
 import { getTagColors } from '../utils/tagColors';
-import { hasNativeFileDrag } from '../utils/droppedBinaryFiles';
+import { getSkillAttachedFiles } from '../utils/skillAttachments';
+import { SidebarMcpSection } from '../features/editor/SidebarMcpSection';
+import { SidebarFilesSection } from '../features/editor/SidebarFilesSection';
 
 interface LibrarySidebarProps {
   definitions: MarkdownDefinition[];
@@ -64,6 +59,8 @@ interface LibrarySidebarProps {
   onClearSelectedStation?: () => void;
   onCollapseSidebar?: () => void;
   onCloseDrawer?: () => void;
+  skillUploadError?: string | null;
+  onDismissSkillUploadError?: () => void;
   onUploadFiles: (files: FileList | File[], forcedKind: DefinitionKind) => void;
   onCreateNew: (inferredKind: DefinitionKind) => void;
   onEditDefinition: (def: MarkdownDefinition) => void;
@@ -165,6 +162,8 @@ export function LibrarySidebar({
   onClearSelectedStation,
   onCollapseSidebar,
   onCloseDrawer,
+  skillUploadError,
+  onDismissSkillUploadError,
   onUploadFiles,
   onCreateNew,
   onEditDefinition,
@@ -472,9 +471,13 @@ export function LibrarySidebar({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".md,.markdown,.txt"
+          accept={uploadKind === 'skill' ? undefined : '.md,.markdown,.txt'}
           multiple
-          aria-label="Upload markdown file input"
+          aria-label={
+            uploadKind === 'skill'
+              ? 'Upload skill files (.md, .zip, or .md with companion files)'
+              : 'Upload markdown file input'
+          }
           className="hidden"
           onChange={(e) => {
             if (e.target.files && e.target.files.length > 0) {
@@ -547,7 +550,10 @@ export function LibrarySidebar({
                   key={section.kind}
                   data-testid={`library-section-${section.kind}`}
                   onDragOver={(e) => {
-                    if (canContribute && Array.from(e.dataTransfer.types).includes('Files')) {
+                    if (
+                      (canContribute || section.kind === 'skill') &&
+                      Array.from(e.dataTransfer.types).includes('Files')
+                    ) {
                       e.preventDefault();
                       setDropSectionKind(section.kind);
                     }
@@ -602,11 +608,19 @@ export function LibrarySidebar({
                       <button
                         type="button"
                         onClick={() => triggerUploadForKind(section.kind)}
-                        aria-label={`Upload ${section.singular.toLowerCase()} markdown files`}
+                        aria-label={
+                          section.kind === 'skill'
+                            ? 'Upload skill (.md, .zip, or .md with files)'
+                            : `Upload ${section.singular.toLowerCase()} markdown files`
+                        }
                         title={
-                          canContribute
-                            ? `Upload ${section.singular} .md`
-                            : `Sign in with Google to upload ${section.singular} .md`
+                          section.kind === 'skill'
+                            ? canContribute
+                              ? 'Upload Skill (.md, .zip, or .md + files)'
+                              : 'Sign in with Google to upload Skill (.md, .zip, or .md + files)'
+                            : canContribute
+                              ? `Upload ${section.singular} .md`
+                              : `Sign in with Google to upload ${section.singular} .md`
                         }
                         className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
                           canContribute
@@ -635,6 +649,32 @@ export function LibrarySidebar({
                       </button>
                     </div>
                   </div>
+
+                  {section.kind === 'skill' && skillUploadError && (
+                    <div
+                      role="alert"
+                      data-testid="skill-upload-error"
+                      className="px-2.5 py-2 bg-red-50 dark:bg-red-950/50 border-b border-red-200 dark:border-red-900/80 flex items-start justify-between gap-2 text-[11px] text-red-700 dark:text-red-300"
+                    >
+                      <span className="inline-flex items-start gap-1.5 min-w-0">
+                        <AlertTriangle
+                          className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-600 dark:text-red-400"
+                          aria-hidden="true"
+                        />
+                        <span className="leading-snug">{skillUploadError}</span>
+                      </span>
+                      {onDismissSkillUploadError && (
+                        <button
+                          type="button"
+                          onClick={onDismissSkillUploadError}
+                          aria-label="Dismiss skill upload error"
+                          className="p-0.5 text-red-500 hover:text-red-800 dark:text-red-400 dark:hover:text-red-200 rounded shrink-0"
+                        >
+                          <X className="w-3 h-3" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   {/* Section Compact Rows */}
                   {isExpanded && (
@@ -769,8 +809,14 @@ export function LibrarySidebar({
                                     </div>
                                   ) : (
                                     <>
-                                      <div className="mt-0.5 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                                      <div className="mt-0.5 font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
                                         {def.filename}
+                                        {def.kind === 'skill' && getSkillAttachedFiles(def).length > 0 && (
+                                          <span>
+                                            {' '}· {getSkillAttachedFiles(def).length}{' '}
+                                            {getSkillAttachedFiles(def).length === 1 ? 'file' : 'files'}
+                                          </span>
+                                        )}
                                       </div>
                                       <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
                                         {canQuickAssignStation && (
@@ -874,495 +920,47 @@ export function LibrarySidebar({
 
             {/* MCP Servers Section */}
             {(!isFiltering || filteredMcpServers.length > 0) && (
-              <section data-testid="library-section-mcp">
-                <div className="sticky top-0 z-10 h-8 px-2.5 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1">
-                  <button
-                    type="button"
-                    data-testid="toggle-section-mcp"
-                    aria-expanded={isGroupExpanded('mcp')}
-                    onClick={() => toggleGroup('mcp')}
-                    className="flex items-center gap-1.5 min-w-0 flex-1 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-                  >
-                    {isGroupExpanded('mcp') ? (
-                      <ChevronDown
-                        className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <ChevronRight
-                        className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="font-display text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                      MCP Servers
-                    </span>
-                    <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
-                      {filteredMcpServers.length}
-                    </span>
-                  </button>
-
-                  {onCreateMcpServer && (
-                    <button
-                      type="button"
-                      data-testid="add-mcp-server-button"
-                      onClick={onCreateMcpServer}
-                      aria-label="Add MCP server"
-                      title={
-                        canContribute
-                          ? 'Add MCP server'
-                          : 'Sign in with Google to add an MCP server'
-                      }
-                      className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0 ${
-                        canContribute
-                          ? 'text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60'
-                          : 'text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400'
-                      }`}
-                    >
-                      <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-
-                {isGroupExpanded('mcp') && (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {filteredMcpServers.length === 0 ? (
-                      <div className="px-3.5 py-3 text-[11px] text-slate-400 dark:text-slate-500">
-                        No MCP servers configured. Click + to add one.
-                      </div>
-                    ) : (
-                      filteredMcpServers.map((server) => {
-                        const assigned = workflowMcpServerIds.includes(server.id);
-                        const evalRes = evaluateMcpServer(server);
-                        const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
-                        const unsupportedAssigned = assigned && !compat.supported;
-                        const unsupportedUnassigned = !assigned && !compat.supported;
-                        const targetSummary =
-                          evalRes.supportsOpenCode && evalRes.supportsGithub
-                            ? 'OC · GH'
-                            : evalRes.supportsOpenCode
-                              ? 'OC only'
-                              : evalRes.supportsGithub
-                                ? 'GH only'
-                                : 'no cfg';
-                        const hasAnyWarning = unsupportedAssigned || compat.hasSchemaWarnings;
-
-                        return (
-                          <div
-                            key={server.id}
-                            data-testid={`library-mcp-${server.id}`}
-                            className={`group px-2.5 py-2 transition-colors ${
-                              unsupportedAssigned
-                                ? 'bg-amber-50/70 dark:bg-amber-950/25 hover:bg-amber-50 dark:hover:bg-amber-950/40'
-                                : 'hover:bg-slate-50/90 dark:hover:bg-slate-800/50'
-                            }`}
-                          >
-                            <div className="flex items-start gap-1.5">
-                              <Server
-                                className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${
-                                  unsupportedAssigned
-                                    ? 'text-amber-600 dark:text-amber-400'
-                                    : assigned
-                                      ? 'text-blue-700 dark:text-blue-400'
-                                      : 'text-slate-400 dark:text-slate-500'
-                                }`}
-                                aria-hidden="true"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <div className="flex items-center gap-1 min-w-0">
-                                    <span className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                                      {server.name}
-                                    </span>
-                                    {hasAnyWarning && (
-                                      <button
-                                        type="button"
-                                        data-testid={`mcp-warning-icon-${server.id}`}
-                                        onClick={() => onEditMcpServer?.(server)}
-                                        title={compat.warnings[0] || `MCP warning for ${harnessLabel}`}
-                                        aria-label={`MCP warning for ${server.name}: ${compat.warnings[0] || 'Check JSON schema'}`}
-                                        className="text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 shrink-0"
-                                      >
-                                        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                                      </button>
-                                    )}
-                                  </div>
-                                  {onEditMcpServer && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onEditMcpServer(server)}
-                                      aria-label={
-                                        !canEditMcpServer || canEditMcpServer(server.id)
-                                          ? `Edit MCP server ${server.name}`
-                                          : `View MCP server ${server.name}`
-                                      }
-                                      title={
-                                        !canEditMcpServer || canEditMcpServer(server.id)
-                                          ? `Edit ${server.key}`
-                                          : `Inspect ${server.key}`
-                                      }
-                                      className="p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 rounded transition-colors opacity-70 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0"
-                                    >
-                                      {!canEditMcpServer || canEditMcpServer(server.id) ? (
-                                        <Pencil className="w-3 h-3" aria-hidden="true" />
-                                      ) : (
-                                        <Eye className="w-3 h-3" aria-hidden="true" />
-                                      )}
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="mt-1 flex items-center justify-between gap-2">
-                                  <span
-                                    title={`${server.key} · ${summarizeMcpServerTarget(server)}`}
-                                    className="min-w-0 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate"
-                                  >
-                                    {targetSummary} · {server.key}
-                                  </span>
-
-                                  {onToggleWorkflowMcpServer && (
-                                    <button
-                                      type="button"
-                                      data-testid={`toggle-workflow-mcp-${server.id}`}
-                                      aria-pressed={assigned}
-                                      disabled={unsupportedUnassigned}
-                                      onClick={() => onToggleWorkflowMcpServer(server.id)}
-                                      title={
-                                        unsupportedUnassigned
-                                          ? `Missing ${harnessLabel} JSON configuration — click edit to add one`
-                                          : unsupportedAssigned
-                                            ? `Assigned but missing ${harnessLabel} JSON configuration — click to remove`
-                                            : undefined
-                                      }
-                                      aria-label={
-                                        assigned
-                                          ? `Remove MCP server ${server.name} from workflow`
-                                          : unsupportedUnassigned
-                                            ? `${server.name} does not support ${harnessLabel}`
-                                            : `Assign MCP server ${server.name} to workflow`
-                                      }
-                                      className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                                        unsupportedAssigned
-                                          ? 'text-amber-800 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-900/50 hover:bg-amber-200/70 dark:hover:bg-amber-900/70'
-                                          : unsupportedUnassigned
-                                            ? 'text-slate-400 dark:text-slate-600 cursor-not-allowed'
-                                            : assigned
-                                              ? 'text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/70'
-                                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
-                                      }`}
-                                    >
-                                      {unsupportedAssigned ? (
-                                        <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                                      ) : (
-                                        <Globe className="w-3 h-3" aria-hidden="true" />
-                                      )}
-                                      <span>
-                                        {unsupportedAssigned
-                                          ? 'Unsupported'
-                                          : unsupportedUnassigned
-                                            ? `No ${targetHarness === 'opencode' ? 'OC' : 'GH'} cfg`
-                                            : assigned
-                                              ? 'Workflow ✓'
-                                              : '+ Workflow'}
-                                      </span>
-                                    </button>
-                                  )}
-                                </div>
-
-                                {server.tags && server.tags.length > 0 && (
-                                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                    {server.tags.map((tag) => {
-                                      const isActive = selectedTag === tag;
-                                      return (
-                                        <button
-                                          key={tag}
-                                          type="button"
-                                          aria-pressed={isActive}
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedTag((curr) =>
-                                              curr === tag ? null : tag,
-                                            );
-                                          }}
-                                          className={`font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:underline ${
-                                            isActive
-                                              ? 'font-semibold text-blue-700 dark:text-blue-300 underline underline-offset-2'
-                                              : 'text-slate-400 dark:text-slate-500 hover:text-blue-700 dark:hover:text-blue-400'
-                                          }`}
-                                        >
-                                          #{tag}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </section>
+              <SidebarMcpSection
+                mcpServers={filteredMcpServers}
+                workflowMcpServerIds={workflowMcpServerIds}
+                targetHarness={targetHarness}
+                harnessLabel={harnessLabel}
+                isExpanded={isGroupExpanded('mcp')}
+                onToggleExpand={() => toggleGroup('mcp')}
+                canContribute={canContribute}
+                canEditMcpServer={canEditMcpServer}
+                selectedTag={selectedTag}
+                onToggleTag={(tag) => setSelectedTag((curr) => (curr === tag ? null : tag))}
+                onCreateMcpServer={onCreateMcpServer}
+                onEditMcpServer={onEditMcpServer}
+                onToggleWorkflowMcpServer={onToggleWorkflowMcpServer}
+              />
             )}
 
             {/* Binary / Attached Files Section */}
             {(!isFiltering || filteredBinaryFiles.length > 0) && (
-              <section
-                data-testid="library-section-files"
-                onDragOver={(e) => {
-                  if (hasNativeFileDrag(e.dataTransfer)) {
-                    e.preventDefault();
-                    setDropSectionKind('files');
-                  }
-                }}
-                onDragLeave={(e) => {
-                  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                    setDropSectionKind((curr) => (curr === 'files' ? null : curr));
-                  }
-                }}
-                onDrop={(e) => {
-                  if (hasNativeFileDrag(e.dataTransfer)) {
-                    e.preventDefault();
-                    setDropSectionKind(null);
-                    onDropBinaryFiles?.(Array.from(e.dataTransfer.files));
-                  }
-                }}
-                className={
-                  dropSectionKind === 'files'
-                    ? 'bg-blue-50/50 dark:bg-blue-950/30 ring-1 ring-inset ring-blue-500'
-                    : ''
+              <SidebarFilesSection
+                binaryFiles={filteredBinaryFiles}
+                globalBinaryFileIds={globalBinaryFileIds}
+                selectedStation={selectedStation}
+                isExpanded={isGroupExpanded('files')}
+                isDropTarget={dropSectionKind === 'files'}
+                onToggleExpand={() => toggleGroup('files')}
+                onSetDropTarget={(active) =>
+                  setDropSectionKind((curr) =>
+                    active ? 'files' : curr === 'files' ? null : curr,
+                  )
                 }
-              >
-                <div className="sticky top-0 z-10 h-8 px-2.5 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-xs border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1">
-                  <button
-                    type="button"
-                    data-testid="toggle-section-files"
-                    aria-expanded={isGroupExpanded('files')}
-                    onClick={() => toggleGroup('files')}
-                    className="flex items-center gap-1.5 min-w-0 flex-1 py-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-                  >
-                    {isGroupExpanded('files') ? (
-                      <ChevronDown
-                        className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <ChevronRight
-                        className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 shrink-0"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="font-display text-xs font-semibold text-slate-800 dark:text-slate-200 truncate">
-                      Files
-                    </span>
-                    <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
-                      {filteredBinaryFiles.length}
-                    </span>
-                  </button>
-
-                  {onUploadBinaryFile && (
-                    <button
-                      type="button"
-                      data-testid="upload-binary-file-button"
-                      onClick={() => onUploadBinaryFile()}
-                      aria-label="Upload file (up to 10 MB)"
-                      title={
-                        canContribute
-                          ? 'Upload any file (up to 10 MB)'
-                          : 'Sign in with Google to upload files'
-                      }
-                      className={`inline-flex items-center justify-center w-6 h-6 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0 ${
-                        canContribute
-                          ? 'text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/60'
-                          : 'text-slate-300 dark:text-slate-600 hover:text-slate-500 dark:hover:text-slate-400'
-                      }`}
-                    >
-                      <Upload className="w-3 h-3" aria-hidden="true" />
-                    </button>
-                  )}
-                </div>
-
-                {isGroupExpanded('files') && (
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                    {filteredBinaryFiles.length === 0 ? (
-                      <div className="px-3.5 py-3 text-[11px] text-slate-400 dark:text-slate-500">
-                        No files uploaded yet. Drop any file here or click Upload (max 10 MB).
-                      </div>
-                    ) : (
-                      filteredBinaryFiles.map((file) => {
-                        const globalActive = globalBinaryFileIds.includes(file.id);
-                        const stationAssigned = Boolean(
-                          selectedStation &&
-                            (selectedStation.binaryFileIds || []).includes(file.id),
-                        );
-                        const canQuickAssignStation = Boolean(
-                          selectedStation && onToggleStationBinaryFile,
-                        );
-
-                        return (
-                          <div
-                            key={file.id}
-                            draggable
-                            onDragStart={(e) => {
-                              e.dataTransfer.setData(
-                                'application/x-pipespec-file',
-                                JSON.stringify({ id: file.id }),
-                              );
-                              e.dataTransfer.setData('text/plain', `pipespec:file:${file.id}`);
-                              e.dataTransfer.effectAllowed = 'copy';
-                            }}
-                            data-testid={`library-file-${file.id}`}
-                            className="group px-2.5 py-2 hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition-colors cursor-grab active:cursor-grabbing"
-                          >
-                            <div className="flex items-start gap-1.5">
-                              <GripVertical
-                                className="w-3 h-3 text-slate-300 dark:text-slate-600 group-hover:text-slate-500 dark:group-hover:text-slate-400 mt-0.5 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <div className="min-w-0 flex-1">
-                                <div className="flex items-center justify-between gap-1.5">
-                                  <div className="flex items-center gap-1.5 min-w-0">
-                                    <Paperclip
-                                      className={`w-3.5 h-3.5 shrink-0 ${
-                                        globalActive || stationAssigned
-                                          ? 'text-blue-700 dark:text-blue-400'
-                                          : 'text-slate-500 dark:text-slate-400'
-                                      }`}
-                                      aria-hidden="true"
-                                    />
-                                    <span
-                                      className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate"
-                                      title={file.description || file.filename}
-                                    >
-                                      {file.name}
-                                    </span>
-                                  </div>
-
-                                  {onEditBinaryFile && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onEditBinaryFile(file)}
-                                      aria-label={
-                                        !canEditBinaryFile || canEditBinaryFile(file.id)
-                                          ? `Edit file ${file.name}`
-                                          : `Inspect file ${file.name}`
-                                      }
-                                      title={
-                                        !canEditBinaryFile || canEditBinaryFile(file.id)
-                                          ? `Edit ${file.filename}`
-                                          : `Inspect ${file.filename}`
-                                      }
-                                      className="p-0.5 text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 rounded transition-colors opacity-70 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 shrink-0"
-                                    >
-                                      {!canEditBinaryFile || canEditBinaryFile(file.id) ? (
-                                        <Pencil className="w-3 h-3" aria-hidden="true" />
-                                      ) : (
-                                        <Eye className="w-3 h-3" aria-hidden="true" />
-                                      )}
-                                    </button>
-                                  )}
-                                </div>
-
-                                <div className="mt-0.5 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
-                                  {file.filename} · {formatBinaryFileSize(file.sizeBytes)}
-                                </div>
-
-                                {file.description && (
-                                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                                    {file.description}
-                                  </p>
-                                )}
-
-                                <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                                  {canQuickAssignStation && (
-                                    <button
-                                      type="button"
-                                      data-testid={`quick-assign-file-${file.id}`}
-                                      aria-pressed={stationAssigned}
-                                      onClick={() => onToggleStationBinaryFile?.(file.id)}
-                                      aria-label={
-                                        stationAssigned
-                                          ? `Detach ${file.name} from ${selectedStation?.label}`
-                                          : `Attach ${file.name} to ${selectedStation?.label}`
-                                      }
-                                      className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                                        stationAssigned
-                                          ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
-                                          : 'text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50'
-                                      }`}
-                                    >
-                                      {stationAssigned ? (
-                                        <>
-                                          <Check className="w-3 h-3" aria-hidden="true" />
-                                          <span>Assigned</span>
-                                        </>
-                                      ) : (
-                                        <span>+ Station</span>
-                                      )}
-                                    </button>
-                                  )}
-                                  {onToggleWorkflowBinaryFile && (
-                                    <button
-                                      type="button"
-                                      data-testid={`toggle-workflow-file-${file.id}`}
-                                      onClick={() => onToggleWorkflowBinaryFile(file.id)}
-                                      aria-pressed={globalActive}
-                                      title={
-                                        globalActive
-                                          ? 'Attached globally to workflow — click to detach'
-                                          : 'Attach to entire workflow'
-                                      }
-                                      aria-label={`${globalActive ? 'Detach' : 'Attach'} ${file.name} ${globalActive ? 'from' : 'to'} whole workflow`}
-                                      className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                                        globalActive
-                                          ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800'
-                                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
-                                      }`}
-                                    >
-                                      <Globe className="w-3 h-3" aria-hidden="true" />
-                                      <span>{globalActive ? 'Global ✓' : 'Global'}</span>
-                                    </button>
-                                  )}
-                                </div>
-
-                                {file.tags && file.tags.length > 0 && (
-                                  <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                    {file.tags.map((tag) => {
-                                      const isActive = selectedTag === tag;
-                                      return (
-                                        <button
-                                          key={tag}
-                                          type="button"
-                                          aria-pressed={isActive}
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedTag((curr) =>
-                                              curr === tag ? null : tag,
-                                            );
-                                          }}
-                                          className={`font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:underline ${
-                                            isActive
-                                              ? 'font-semibold text-blue-700 dark:text-blue-300 underline underline-offset-2'
-                                              : 'text-slate-400 dark:text-slate-500 hover:text-blue-700 dark:hover:text-blue-400'
-                                          }`}
-                                        >
-                                          #{tag}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </section>
+                canContribute={canContribute}
+                canEditBinaryFile={canEditBinaryFile}
+                selectedTag={selectedTag}
+                onToggleTag={(tag) => setSelectedTag((curr) => (curr === tag ? null : tag))}
+                onUploadBinaryFile={onUploadBinaryFile}
+                onDropBinaryFiles={onDropBinaryFiles}
+                onEditBinaryFile={onEditBinaryFile}
+                onToggleStationBinaryFile={onToggleStationBinaryFile}
+                onToggleWorkflowBinaryFile={onToggleWorkflowBinaryFile}
+              />
             )}
           </div>
         )}

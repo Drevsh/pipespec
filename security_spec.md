@@ -4,7 +4,7 @@
 
 Firebase is used only for Google sign-in and server-side ID-token verification. All shared catalog data, workspaces, skill catalogs, workflows, MCP configurations, and file contents are stored in PostgreSQL through the REST API. There is no Firestore storage fallback.
 
-The legacy-named `firestoreSerializer` module is a pure shared wire-format serializer used by the PostgreSQL API; it does not connect to Firestore.
+The `catalogSerializer` module is a pure shared wire-format serializer used by the PostgreSQL API; it does not connect to Firestore.
 
 ## Workflow execution and recovery
 

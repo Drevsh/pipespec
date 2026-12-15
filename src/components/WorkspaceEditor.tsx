@@ -3,7 +3,6 @@ import {
   ChevronDown,
   ChevronRight,
   HardDrive,
-  Layers,
   Search,
   Server,
   Wrench,
@@ -19,7 +18,6 @@ import type {
   WorkflowCollection,
 } from '../types/pipeline';
 import { getWorkflowHarnessLabel } from '../utils/frontmatterValidator';
-import { HARNESS_PRESETS } from '../utils/harnessPresets';
 import { slugify } from '../utils/markdownParser';
 import {
   computeBulkSelectUpdate,
@@ -29,6 +27,11 @@ import {
   type WorkflowSortOption,
 } from '../utils/workflowCollectionFilters';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
+import { WorkspaceSettingsTab } from '../features/workspaces/WorkspaceSettingsTab';
+import {
+  WorkspaceWizardHeader,
+  WorkspaceWizardReview,
+} from '../features/workspaces/WorkspaceWizardView';
 
 export interface WorkflowCollectionInput {
   id?: string;
@@ -197,12 +200,20 @@ export function WorkspaceEditor({
     return () => window.removeEventListener('beforeunload', beforeUnload);
   }, [dirty]);
 
-  const confirmLeave = () => !dirty || window.confirm('Discard unsaved workspace changes?');
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<(() => void) | null>(null);
+  const runOrConfirmLeave = (action: () => void) => {
+    if (!dirty) {
+      action();
+      return;
+    }
+    setPendingLeaveAction(() => action);
+  };
   const requestClose = () => {
-    if (!isSaving && confirmLeave()) {
+    if (isSaving) return;
+    runOrConfirmLeave(() => {
       onDirtyChange?.(false);
       onClose();
-    }
+    });
   };
   const nextStep = () => {
     if (!name.trim()) {
@@ -400,109 +411,26 @@ export function WorkspaceEditor({
       <div
         className="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg"
       >
-        {!isEditing && <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 space-y-4">
-          <div className="flex items-center gap-2 min-w-0">
-            <Layers
-              className="w-4 h-4 text-blue-700 dark:text-blue-400 shrink-0"
-              aria-hidden="true"
-            />
-            <h2
-              className="font-display text-base font-semibold text-slate-900 dark:text-slate-100 truncate"
-            >
-              {isDuplicating ? 'Duplicate Workspace' : 'New Workspace'}
-            </h2>
-          </div>
-          <ol aria-label="Workspace creation steps" className="flex gap-3 text-sm">
-            {['Details', 'Resources', 'Review'].map((label, index) => (
-              <li key={label} aria-current={step === index ? 'step' : undefined} className={`flex-1 border-b-2 pb-2 ${step === index ? 'border-blue-600 font-semibold text-blue-700 dark:text-blue-400' : 'border-slate-200 dark:border-slate-700 text-slate-500'}`}>
-                {index + 1}. {label}
-              </li>
-            ))}
-          </ol>
-        </div>}
+        {!isEditing && <WorkspaceWizardHeader isDuplicating={isDuplicating} step={step} />}
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
             {isEditing && resourceTabs}
-            <div hidden={!showDetails} role={isEditing ? 'tabpanel' : undefined} id={isEditing ? 'workspace-editor-panel-settings' : undefined} aria-labelledby={isEditing ? 'workspace-editor-tab-settings' : undefined} className="space-y-4">
-            {/* Name & Default Export Layout */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label
-                    htmlFor="collection-name-input"
-                    className="text-xs font-medium text-slate-700 dark:text-slate-300"
-                  >
-                    Workspace Name <span className="text-red-600 dark:text-red-400">*</span>
-                  </label>
-                  <span className="font-mono text-[11px] text-slate-400 dark:text-slate-500 truncate">
-                    {slugPreview}.zip
-                  </span>
-                </div>
-                <input
-                  ref={nameInputRef}
-                  id="collection-name-input"
-                  data-testid="collection-name-input"
-                  type="text"
-                  maxLength={200}
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  placeholder="e.g. Core Engineering Starter Pack"
-                  className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="collection-harness-select"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-                >
-                  Default Export Layout
-                </label>
-                <select
-                  id="collection-harness-select"
-                  data-testid="collection-harness-select"
-                  value={preferredHarness}
-                  onChange={(e) =>
-                    setPreferredHarness(e.target.value as CollectionHarnessPreference)
-                  }
-                  className="w-full px-2.5 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600 h-[38px]"
-                >
-                  <option value="auto">Auto (match workflows)</option>
-                  {HARNESS_PRESETS.map((preset) => (
-                    <option key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            {/* Description */}
-            <div>
-              <label
-                htmlFor="collection-description-input"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-              >
-                Description <span className="text-slate-400 font-normal">(optional)</span>
-              </label>
-              <textarea
-                id="collection-description-input"
-                data-testid="collection-description-input"
-                rows={2}
-                maxLength={2000}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Brief summary for teammates downloading this bundle"
-                className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 focus:outline-none focus:border-blue-600 resize-none"
-              />
-            </div>
-
-            {isEditing && <p className="text-xs text-slate-500 dark:text-slate-400">Workflows retain their own harness settings. Network policy remains controlled by Settings → Security.</p>}
-            </div>
+            <WorkspaceSettingsTab
+              hidden={!showDetails}
+              isEditing={isEditing}
+              nameInputRef={nameInputRef}
+              name={name}
+              slugPreview={slugPreview}
+              description={description}
+              preferredHarness={preferredHarness}
+              onNameChange={(next) => {
+                setName(next);
+                if (error) setError(null);
+              }}
+              onDescriptionChange={setDescription}
+              onPreferredHarnessChange={setPreferredHarness}
+            />
             <div hidden={!showResources} className="space-y-4">
             {!isEditing && resourceTabs}
 
@@ -543,7 +471,7 @@ export function WorkspaceEditor({
                 </div>
               ))}
               {onCreateWorkflow && (
-                <button type="button" onClick={() => { if (confirmLeave()) onCreateWorkflow(); }} className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400">
+                <button type="button" onClick={() => runOrConfirmLeave(onCreateWorkflow)} className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400">
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Create workflow
                 </button>
               )}
@@ -597,7 +525,7 @@ export function WorkspaceEditor({
                       >
                         <span className="truncate">{label}</span>
                         {onOpenWorkflow && (
-                          <button type="button" onClick={() => { if (confirmLeave()) onOpenWorkflow(rec.id); }} aria-label={`Open workflow ${label}`} className="text-blue-700 dark:text-blue-400 hover:underline">
+                          <button type="button" onClick={() => runOrConfirmLeave(() => onOpenWorkflow(rec.id))} aria-label={`Open workflow ${label}`} className="text-blue-700 dark:text-blue-400 hover:underline">
                             Open
                           </button>
                         )}
@@ -1008,24 +936,21 @@ export function WorkspaceEditor({
             </div>
 
             {!isEditing && step === 2 && (
-              <section aria-label="Workspace review" className="space-y-4">
-                <h3 className="font-semibold">{name.trim()}</h3>
-                {description.trim() && <p className="text-sm text-slate-600 dark:text-slate-400">{description.trim()}</p>}
-                <p className="text-sm">Default export layout: {preferredHarness === 'auto' ? 'Auto (match workflows)' : HARNESS_PRESETS.find((preset) => preset.id === preferredHarness)?.label}</p>
-                {([
-                  ['Workflows', selectedIds.map((id) => workflowById.get(id)?.state.workflow.title || `Unavailable workflow (${id})`)],
-                  ['Agents', extraAgentIds.map((id) => availableAgents.find((agent) => agent.id === id)?.name || `Unavailable agent (${id})`)],
-                  ['MCP servers', extraMcpIds.map((id) => availableMcpServers.find((server) => server.id === id)?.name || `Unavailable MCP server (${id})`)],
-                  ['Files', selectedFileIds.map((id) => availableFiles.find((file) => file.id === id)?.name || `Unavailable file (${id})`)],
-                  ['Skills', extraSkillIds.map((id) => availableSkills.find((skill) => skill.id === id)?.name || `Unavailable skill (${id})`)],
-                ] as const).map(([label, names]) => (
-                  <div key={label}>
-                    <h4 className="text-sm font-medium">{label} ({names.length})</h4>
-                    {names.length ? <ul className="mt-1 list-disc pl-5 text-sm text-slate-600 dark:text-slate-400">{names.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p className="text-sm text-slate-500">None selected</p>}
-                  </div>
-                ))}
-                {!selectedIds.length && !selectedFileIds.length && !extraMcpIds.length && !extraSkillIds.length && !extraAgentIds.length && <p className="text-sm text-slate-500">You can add resources after creating this workspace.</p>}
-              </section>
+              <WorkspaceWizardReview
+                name={name}
+                description={description}
+                preferredHarness={preferredHarness}
+                selectedIds={selectedIds}
+                extraAgentIds={extraAgentIds}
+                extraMcpIds={extraMcpIds}
+                selectedFileIds={selectedFileIds}
+                extraSkillIds={extraSkillIds}
+                workflowById={workflowById}
+                availableAgents={availableAgents}
+                availableMcpServers={availableMcpServers}
+                availableFiles={availableFiles}
+                availableSkills={availableSkills}
+              />
             )}
 
             {error && (
@@ -1077,6 +1002,53 @@ export function WorkspaceEditor({
           </div>
         </form>
       </div>
+
+      {pendingLeaveAction && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="workspace-discard-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4"
+          onClick={() => setPendingLeaveAction(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2
+                id="workspace-discard-title"
+                className="font-display text-sm font-semibold text-slate-900 dark:text-slate-100"
+              >
+                Discard unsaved workspace changes?
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                You have unsaved edits in this workspace. Leaving now will discard them.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingLeaveAction(null)}
+                className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md"
+              >
+                Keep editing
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingLeaveAction;
+                  setPendingLeaveAction(null);
+                  action();
+                }}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-md"
+              >
+                Discard changes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

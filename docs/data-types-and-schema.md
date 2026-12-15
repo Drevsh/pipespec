@@ -15,15 +15,20 @@ PipeSpec uses a unified TypeScript domain model (`src/types/pipeline.ts`) shared
 | `ExportHarnessPreset` | `'generic' \| 'opencode' \| 'claude-code' \| 'github-copilot'` | Output repository layout target when compiling a `WORKFLOW.md` or ZIP bundle. |
 | `CollectionHarnessPreference` | `'auto' \| ExportHarnessPreset` | Preferred harness for exporting a Workspace (`'auto'` infers from member workflows). |
 | `EdgeConditionType` | `'default' \| 'on-pass' \| 'on-fail' \| 'retry'` | Controls conditional routing along a directed pipeline edge. |
-| `NetworkProtocol` | `'http' \| 'https' \| 'tcp'` | Protocol allowed in an advisory air-gapped network destination rule. |
+| `NetworkProtocol` | `'http' \| 'https' \| 'tcp' \| 'udp'` | Protocol allowed in an advisory air-gapped network destination rule. |
 
 ---
 
-### `MarkdownDefinition`
+### `MarkdownDefinition` & `SkillAttachedFile`
 
-Represents a reusable Station, AI Agent, Skill, or Workflow Policy stored in the shared catalog.
+Represents a reusable Station, AI Agent, Skill, or Workflow Policy stored in the shared catalog. Skills (`kind: 'skill'`) may optionally attach up to **50** shared binary files via `attachedFiles`, preserving relative subfolders inside the exported skill directory.
 
 ```ts
+export interface SkillAttachedFile {
+  binaryFileId: string;          // References BinaryFileAsset.id in binary_files
+  relativePath?: string;         // Optional sanitized POSIX path inside skill folder (e.g. 'scripts/check.py')
+}
+
 export interface MarkdownDefinition {
   id: string;
   kind: DefinitionKind;          // 'station' | 'agent' | 'skill' | 'workflow'
@@ -35,6 +40,7 @@ export interface MarkdownDefinition {
   inputs?: string[];             // Station-only artifact contracts (e.g. ['docs/spec.md'])
   outputs?: string[];            // Station-only artifact contracts (e.g. ['src/**'])
   mandatory?: boolean;           // Policy-only ('workflow' kind): auto-attached to all workflows
+  attachedFiles?: SkillAttachedFile[]; // Skill-only ('skill' kind): dynamically linked binary files
 }
 ```
 
@@ -53,7 +59,7 @@ export interface BinaryFileAsset {
   storagePath: string;           // Reference path (e.g. 'binary-files/<id>/<filename>')
   downloadUrl: string;           // Relative API endpoint ('/api/binary-files/<id>/content')
   tags: string[];
-  uploadedAt: string;            // ISO-8601 timestamp
+  updatedAt?: string;            // ISO-8601 timestamp
 }
 ```
 
@@ -115,13 +121,11 @@ export interface WorkflowVariable {
 }
 
 export interface NetworkDestination {
-  id: string;
-  protocol: 'http' | 'https' | 'tcp';
   host: string;
   port?: number;
-  path: string;                  // Required for http/https (e.g. '/v1/**')
-  operations: string[];          // e.g. ['GET', 'POST']
-  note: string;
+  protocol: 'http' | 'https' | 'tcp' | 'udp';
+  operations: string[];          // e.g. ['GET', 'POST'] | ['CONNECT'] | ['SEND']
+  path?: string;                 // Exact path for http/https (e.g. '/v1/packages')
 }
 
 export interface WorkflowNetworkPolicy {
@@ -201,7 +205,7 @@ export interface ExportFileEntry {
 
 ## Validation Limits & Canonical Hashing
 
-Wire payloads passed through `src/utils/firestoreSerializer.ts` (note: filename is legacy from the retired Firestore era; it now acts as a pure validator/serializer for PostgreSQL and backup JSON) enforce strict volumetric limits:
+Wire payloads passed through `src/utils/catalogSerializer.ts` (a pure validator/serializer for PostgreSQL REST API responses and backup JSON) enforce strict volumetric limits:
 
 | Limit Constant | Value | Applies To |
 | --- | --- | --- |
@@ -218,7 +222,10 @@ Wire payloads passed through `src/utils/firestoreSerializer.ts` (note: filename 
 | `maxVariables` | `100` | Workflow variables |
 | `maxStations` / `maxEdges` | `200` / `400` | Pipeline graph size |
 | `MAX_NETWORK_DESTINATIONS` | `50` | Network allowlist destinations |
-| `MAX_BINARY_FILE_BYTES` | `10,485,760` (10 MB) | Uploaded binary files |
+| `MAX_BINARY_FILE_BYTES` | `10,485,760` (10 MB) | Individual uploaded binary files |
+| `MAX_SKILL_ATTACHED_FILES` | `50` | Attached binary files per Skill definition |
+| `MAX_SKILL_RELATIVE_PATH_LENGTH` | `240` chars | Normalized relative POSIX path inside a skill folder |
+| `MAX_SKILL_PACKAGE_TOTAL_BYTES` | `52,428,800` (50 MB) | Total uncompressed byte budget for a packaged Skill `.zip` upload |
 
 Every mutable catalog entity (`definitions`, `mcp_servers`, `workflows`, `workflow_collections`) stores a deterministic SHA-256 `content_hash` computed over its canonicalized JSON payload in `src/db/catalog.ts`. This hash drives sync change detection, ETag generation, and no-op update suppression.
 
@@ -232,7 +239,7 @@ All shared data is stored in PostgreSQL (Cloud SQL) using Drizzle ORM. All resou
 
 ```text
 users (uid PK-unique)
-  ├──< definitions          (id PK, kind, content, inputs, outputs, mandatory, content_hash)
+  ├──< definitions          (id PK, kind, content, inputs, outputs, mandatory, attached_files, content_hash)
   ├──< mcp_servers          (id PK, key, opencode_json, github_json, content_hash)
   ├──< binary_files         (id PK, filename, mime_type, size_bytes, content bytea)
   ├──< workflows            (id PK, slug, target_harness, stations jsonb, edges jsonb, content_hash)
@@ -271,6 +278,7 @@ Stores Stations, AI Agents, Skills, and Workflow Policies.
 | `inputs` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` (station inputs) |
 | `outputs` | `jsonb` | `DEFAULT '[]' NOT NULL` | `string[]` (station outputs) |
 | `mandatory` | `boolean` | `DEFAULT false NOT NULL` | Auto-attached when `kind = 'workflow'` |
+| `attached_files` | `jsonb` | `DEFAULT '[]' NOT NULL` | `SkillAttachedFile[]` (dynamically linked binary assets when `kind = 'skill'`) |
 | `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
 | `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Audit timestamps |
 
@@ -414,7 +422,7 @@ Browser storage intentionally holds **only** the user's active unsaved working d
 | `pipespec_export_harness` | `useWorkspacePersistence.ts` | Last selected `ExportHarnessPreset` (defaults to `'opencode'`). |
 | `pipespec_panel_layout_v1` | `useWorkspacePersistence.ts` | `{ left: boolean, right: boolean }` sidebar visibility flags. |
 | `pipespec_shared_network_policy_v1` | `networkPolicy.ts` | Browser-local advisory air-gapped `WorkflowNetworkPolicy` (defaults to `{ enabled: true, destinations: [] }`). Synchronized across tabs via `window` `storage` events. |
-| `pipespec_editor_tour_v1` | `EditorTour.tsx` | Completion/dismissal marker for the 10-step Interactive Editor Tour. |
+| `pipespec_editor_tour_v1` | `tourStorage.ts` | Completion/dismissal marker for the 10-step Interactive Editor Tour. |
 | `pipespec_workspace_v2` / `pipespec_pipeline_state_v1` | `workspaceMigrations.ts` | Legacy keys automatically migrated on startup into `pipespec_current_workflow_v3` and removed after save. |
 
 ---

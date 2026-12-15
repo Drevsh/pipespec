@@ -4,19 +4,19 @@ import { createInitialPipelineState, STARTER_DEFINITIONS } from '../data/starter
 import { STARTER_MCP_SERVERS } from './mcpConfig';
 import { createInitialWorkspace } from './workspaceStore';
 import {
+  CATALOG_LIMITS,
   deserializeBinaryFileFromFirestore,
   deserializeDefinitionFromFirestore,
   deserializeWorkflowCollectionFromFirestore,
   deserializeWorkflowFromFirestore,
-  FIRESTORE_LIMITS,
   mergeCatalogWithStarters,
-  sanitizeFirestoreId,
+  sanitizeCatalogId,
   serializeBinaryFileForFirestore,
   serializeDefinitionForFirestore,
   serializeMcpServerForFirestore,
   serializeWorkflowCollectionForFirestore,
   serializeWorkflowForFirestore,
-} from './firestoreSerializer';
+} from './catalogSerializer';
 
 test('catalog round trips mandatory policy metadata and multiple assignments', () => {
   const state = createInitialPipelineState();
@@ -38,7 +38,7 @@ test('catalog round trips mandatory policy metadata and multiple assignments', (
   assert.throws(() => serializeWorkflowForFirestore(record, 'owner'), /more than 100 policies/);
 });
 
-test('station widths survive Firestore round trips while legacy widths remain optional', () => {
+test('station widths survive catalog round trips while legacy widths remain optional', () => {
   const workspace = createInitialWorkspace(createInitialPipelineState());
   const record = workspace.workflows[0];
   record.state.stations[0].width = 480;
@@ -55,7 +55,7 @@ test('station widths survive Firestore round trips while legacy widths remain op
   assert.equal(bounded.stations[0].width, 720);
 });
 
-test('optional station settings survive Firestore round trips without changing legacy stations', () => {
+test('optional station settings survive catalog round trips without changing legacy stations', () => {
   const record = createInitialWorkspace(createInitialPipelineState()).workflows[0];
   record.state.stations[0].optional = true;
   record.state.stations[1].optional = false;
@@ -99,14 +99,14 @@ test('invalid published network policies do not prevent other workflows loading'
   }
 });
 
-test('sanitizeFirestoreId strips unsafe characters and respects 128-char limit', () => {
-  assert.equal(sanitizeFirestoreId('my workflow / id!@#'), 'my-workflow-id');
-  assert.equal(sanitizeFirestoreId('valid_id-123'), 'valid_id-123');
+test('sanitizeCatalogId strips unsafe characters and respects 128-char limit', () => {
+  assert.equal(sanitizeCatalogId('my workflow / id!@#'), 'my-workflow-id');
+  assert.equal(sanitizeCatalogId('valid_id-123'), 'valid_id-123');
   const huge = 'a'.repeat(300);
-  const clamped = sanitizeFirestoreId(huge);
-  assert.equal(clamped.length, FIRESTORE_LIMITS.maxIdLength);
-  assert.ok(FIRESTORE_LIMITS.idPattern.test(clamped));
-  assert.ok(sanitizeFirestoreId('!!!', 'wf').startsWith('wf-'));
+  const clamped = sanitizeCatalogId(huge);
+  assert.equal(clamped.length, CATALOG_LIMITS.maxIdLength);
+  assert.ok(CATALOG_LIMITS.idPattern.test(clamped));
+  assert.ok(sanitizeCatalogId('!!!', 'wf').startsWith('wf-'));
 });
 
 test('serialization sets public visibility and clamps oversized strings and arrays', () => {
@@ -125,16 +125,16 @@ test('serialization sets public visibility and clamps oversized strings and arra
     'user-123',
   );
 
-  assert.ok(FIRESTORE_LIMITS.idPattern.test(def.id));
+  assert.ok(CATALOG_LIMITS.idPattern.test(def.id));
   assert.equal(def.ownerId, 'user-123');
   assert.equal(def.visibility, 'public');
-  assert.equal(def.name.length, FIRESTORE_LIMITS.maxNameLength);
-  assert.equal(def.filename.length, FIRESTORE_LIMITS.maxFilenameLength);
-  assert.equal(def.description.length, FIRESTORE_LIMITS.maxDescriptionLength);
-  assert.equal(def.content.length, FIRESTORE_LIMITS.maxContentLength);
-  assert.equal(def.tags.length, FIRESTORE_LIMITS.maxTags);
-  assert.equal(def.inputs.length, FIRESTORE_LIMITS.maxInputsOutputs);
-  assert.equal(def.outputs.length, FIRESTORE_LIMITS.maxInputsOutputs);
+  assert.equal(def.name.length, CATALOG_LIMITS.maxNameLength);
+  assert.equal(def.filename.length, CATALOG_LIMITS.maxFilenameLength);
+  assert.equal(def.description.length, CATALOG_LIMITS.maxDescriptionLength);
+  assert.equal(def.content.length, CATALOG_LIMITS.maxContentLength);
+  assert.equal(def.tags.length, CATALOG_LIMITS.maxTags);
+  assert.equal(def.inputs.length, CATALOG_LIMITS.maxInputsOutputs);
+  assert.equal(def.outputs.length, CATALOG_LIMITS.maxInputsOutputs);
 });
 
 test('workflow collection serializer enforces schema bounds and round-trips cleanly', () => {

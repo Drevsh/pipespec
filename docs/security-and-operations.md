@@ -22,8 +22,9 @@ The authoritative security invariants live in `/security_spec.md`. Key boundarie
   - Maximum **25 active keys per user**, with optional expiration (`expiresInDays`) and instant soft-revocation (`revoked_at`).
   - `read:catalog` keys cannot call any write route (`403 Forbidden`).
 
-### Binary File Sandboxing
-- Uploads are bounded to **10 MB** in `multer.memoryStorage()` and stored in PostgreSQL `bytea`.
+### Binary File Sandboxing & Packaged Skill Safeguards
+- Uploads are bounded to **10 MB** per file in `multer.memoryStorage()` and stored in PostgreSQL `bytea`.
+- Packaged Skill `.zip` uploads additionally enforce a **50-file** limit and **50 MB uncompressed total** byte budget (`MAX_SKILL_PACKAGE_TOTAL_BYTES`), rejecting ZIP bombs, path traversal (`..`), absolute paths, drive letters, hidden dotfile segments, and collisions with `SKILL.md` (`sanitizeSkillRelativePath`).
 - Filenames are sanitized against path traversal and unsafe characters before storage and export.
 - Downloads (`GET /api/v1/binary-files/:id/content` and `/api/binary-files/:id/content`) always send:
   - `Content-Disposition: attachment; filename="..."`
@@ -36,7 +37,7 @@ The authoritative security invariants live in `/security_spec.md`. Key boundarie
 - **Run Checkpoints** (`.pipespec/runs/<workflow-id>.json`) are declarative execution instructions emitted into `WORKFLOW.md`; PipeSpec itself does not execute pipelines or access external runtime filesystems.
 
 ### Retired Cloud Firestore Notice
-Cloud Firestore and Firebase Storage are **retired** for application data. Legacy files (`firestore.rules`, `firebase-blueprint.json`, `storage.rules`, `storage-cors.json`) remain in the repository only for historical reference.
+Cloud Firestore and Firebase Storage are **retired** for application data and their legacy rule/blueprint files have been removed from the repository. All shared catalog records and binary blobs live in PostgreSQL.
 
 ---
 
@@ -83,17 +84,18 @@ PipeSpec has extensive co-located unit and component tests (`*.test.ts` and `*.t
 npx --yes tsx --test src/utils/*.test.ts src/server/*.test.ts src/db/*.test.ts
 
 # Run specific feature tests
-npx --yes tsx --test src/features/canvas/canvasGeometry.test.ts \
+npx --yes tsx --test src/features/canvas/*.test.ts \
                      src/features/skillCatalog/skillCatalog.test.ts \
                      src/state/uiReducer.test.ts
 ```
 
 Key covered areas:
-- **Compilers & Exporters**: `workflowGenerator.test.ts`, `harnessPresets.test.ts`, `harnessRegistry.test.ts`, `multiWorkflowExporter.test.ts`
+- **Canvas & Editor Logic**: `canvasGeometry.test.ts`, `alignmentGuides.test.ts`, `canvasClipboard.test.ts`, `workflowDirtyState.test.ts`, `uiReducer.test.ts`
+- **Compilers & Exporters**: `workflowGenerator.test.ts`, `harnessPresets.test.ts`, `harnessRegistry.test.ts`, `multiWorkflowExporter.test.ts`, `skillAttachmentsExport.test.ts`
 - **Validators & Linters**: `pipelineLinter.test.ts`, `frontmatterValidator.test.ts`, `stationFrontmatter.test.ts`, `artifactContracts.test.ts`, `mcpConfig.test.ts`, `networkPolicy.test.ts`, `workflowVariables.test.ts`, `binaryFiles.test.ts`
-- **Importers & Serialization**: `bundleImporter.test.ts`, `markdownParser.test.ts`, `firestoreSerializer.test.ts`, `workspaceMigrations.test.ts`, `workspaceStore.test.ts`
+- **Importers & Serialization**: `bundleImporter.test.ts`, `skillPackageUpload.test.ts`, `markdownParser.test.ts`, `catalogSerializer.test.ts`, `workspaceMigrations.test.ts`, `workspaceStore.test.ts`
 - **Backend & Sync**: `catalogApiHelpers.test.ts`, `apiKeysHelpers.test.ts`, `binaryFileApiHelpers.test.ts`, `demoSkillCatalog.test.ts`, `catalog.test.ts`
-- **UI & Components**: `EditorTour.test.tsx`, `WorkspaceEditor.test.tsx`, `WorkflowsView.test.tsx`, `LibraryManagerView.test.tsx`, `InspectorAssignments.test.tsx`, `NetworkPolicySettings.test.tsx`, `MarkdownPreview.test.tsx`, `ResizableLibraryPanel.test.tsx`
+- **UI & Components**: `EditorTour.test.tsx`, `WorkspaceEditor.test.tsx`, `WorkflowsView.test.tsx`, `LibraryManagerView.test.tsx`, `DefinitionModal.test.tsx`, `InspectorAssignments.test.tsx`, `NetworkPolicySettings.test.tsx`, `MarkdownPreview.test.tsx`, `ResizableLibraryPanel.test.tsx`
 
 ---
 

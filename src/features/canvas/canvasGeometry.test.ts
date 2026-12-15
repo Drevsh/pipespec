@@ -8,7 +8,7 @@ import { StationNodeCard } from './StationNodeCard';
 import { PipelineCanvas } from '../../components/PipelineCanvas';
 import { createInitialPipelineState } from '../../data/starterLibrary';
 import { lintPipeline } from '../../utils/pipelineLinter';
-import { boundsIntersect, getStationWidth, selectionBounds, translateStationPositions, zoomAtPoint } from './canvasGeometry';
+import { boundsIntersect, buildEdgeGeometry, getStationWidth, selectionBounds, translateStationPositions, zoomAtPoint } from './canvasGeometry';
 import type { CanvasStation } from '../../types/pipeline';
 
 test('resized stations move outgoing edge origins and legacy stations retain their width', () => {
@@ -195,3 +195,23 @@ test('wheel zoom respects both limits without moving the canvas at a limit', () 
   assert.equal(zoomAtPoint(1, pan, point, -10000).zoom, 1.5);
   assert.equal(zoomAtPoint(1, pan, point, 10000).zoom, 0.35);
 });
+
+test('wrap-around multi-row edge routes through the clear inter-row gutter below upper cards', () => {
+  const upperLeft = { id: 'st-1', left: 48, top: 72, right: 284, bottom: 292 };
+  const upperRight = { id: 'st-2', left: 392, top: 72, right: 628, bottom: 298 };
+  const lowerLeft = { id: 'st-3', left: 48, top: 360, right: 284, bottom: 580 };
+  const geom = buildEdgeGeometry(628, 128, 48, 416, {
+    sourceBox: upperRight,
+    targetBox: lowerLeft,
+    obstacles: [upperLeft, upperRight, lowerLeft],
+  });
+
+  // Label must sit cleanly in the gutter between upperRight.bottom (298) and lowerLeft.top (360)
+  assert.ok(
+    geom.labelY >= upperRight.bottom && geom.labelY <= lowerLeft.top,
+    `Expected labelY (${geom.labelY}) inside gutter [${upperRight.bottom}, ${lowerLeft.top}]`,
+  );
+  // Path uses rounded polyline corners rather than S-curve dipping into cards
+  assert.match(geom.path, /Q /);
+});
+

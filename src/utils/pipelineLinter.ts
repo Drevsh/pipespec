@@ -12,6 +12,7 @@ import {
   checkMcpServerHarnessCompatibility,
   type McpConfigTarget,
 } from './mcpConfig';
+import { getSkillAttachedFiles } from './skillAttachments';
 import { collectReferencedDefinitions, computeTopologicalStages } from './workflowGenerator';
 import { findUndefinedVariables } from './workflowVariables';
 
@@ -32,7 +33,8 @@ export type LintRuleCode =
   | 'empty-pipeline'
   | 'missing-artifact-input'
   | 'unbounded-retry'
-  | 'undefined-variable';
+  | 'undefined-variable'
+  | 'missing-skill-file';
 
 export type LintTarget =
   | { kind: 'station'; stationId: string }
@@ -349,6 +351,25 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
         subjectName: def.name,
         target: { kind: 'definition', definitionId: def.id },
       });
+    }
+  }
+
+  // 6b. Referenced skill binary attachments: warn if any linked binary file is missing from library
+  const binaryFileIds = new Set((state.binaryFiles || []).map((f) => f.id));
+  for (const def of referencedDefs) {
+    if (def.kind !== 'skill') continue;
+    for (const attachment of getSkillAttachedFiles(def)) {
+      if (!binaryFileIds.has(attachment.binaryFileId)) {
+        diagnostics.push({
+          id: `missing-skill-file-${def.id}-${attachment.binaryFileId}`,
+          severity: 'warning',
+          code: 'missing-skill-file',
+          title: 'Missing file attached to skill',
+          detail: `Skill "${def.name}" references attached file "${attachment.relativePath || attachment.binaryFileId}" (${attachment.binaryFileId}), which is unavailable in the Files library.`,
+          subjectName: def.name,
+          target: { kind: 'definition', definitionId: def.id },
+        });
+      }
     }
   }
 

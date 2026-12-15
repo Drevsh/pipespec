@@ -41,6 +41,7 @@ function loadPanelWidths(
 
 export function EditorWorkspace() {
   const [multiSelection, setMultiSelection] = useState<string[]>([]);
+  const [openWorkflowTabNonce, setOpenWorkflowTabNonce] = useState<number>(0);
   const handleMultiSelectionChange = useCallback((ids: string[]) => setMultiSelection(ids), []);
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1024 : window.innerWidth,
@@ -89,6 +90,7 @@ export function EditorWorkspace() {
     historyCanRedo,
     undoLabel,
     redoLabel,
+    hasUnpublishedChanges,
     draggingDefinition,
     setDraggingDefinition,
     touchDrag,
@@ -97,9 +99,13 @@ export function EditorWorkspace() {
     toggleSnapToGrid,
     handleUndo,
     handleRedo,
+    skillUploadError,
+    clearSkillUploadError,
     handleUploadFiles,
     handleAddStationToCanvas,
     handleDropNewStation,
+    handleAddStationAndConnect,
+    handlePasteSubgraph,
     handleBeginStationDrag,
     handleMoveStation,
     handleEndStationDrag,
@@ -209,6 +215,8 @@ export function EditorWorkspace() {
     onToggleStationAssignment: handleToggleSelectedStationDefinition,
     onToggleStationBinaryFile: handleToggleSelectedStationBinaryFile,
     onClearSelectedStation: () => dispatchUi({ type: 'SELECT_STATION', stationId: null }),
+    skillUploadError,
+    onDismissSkillUploadError: clearSkillUploadError,
     onUploadFiles: handleUploadFiles,
     onCreateNew: handleGuardedCreateNew,
     onEditDefinition: (
@@ -280,6 +288,7 @@ export function EditorWorkspace() {
     onCreateMcpServer: handleGuardedCreateMcpServer,
     onEditMcpServer: (server: McpServerConfig) =>
       openModal({ type: 'mcp', server }),
+    openWorkflowTabNonce,
   };
 
   const activeWorkflowPublished = isWorkflowPublished(workspace.activeWorkflowId);
@@ -321,6 +330,7 @@ export function EditorWorkspace() {
           activeWorkflowId={workspace.activeWorkflowId}
           canContribute={canContribute}
           isActiveWorkflowPublished={activeWorkflowPublished}
+          hasUnpublishedChanges={hasUnpublishedChanges}
           canEditActiveWorkflow={canEditActiveWorkflow}
           onPublishActiveWorkflow={() => handlePublishWorkflow(workspace.activeWorkflowId)}
           onRequestSignIn={() => void signInWithGoogle()}
@@ -338,6 +348,17 @@ export function EditorWorkspace() {
           onDragEndDefinition={() => setDraggingDefinition(null)}
           onAssignGlobal={handleAssignGlobal}
           onRemoveGlobal={handleRemoveGlobal}
+          onInspectDefinition={(definition) =>
+            openModal({
+              type: 'definition',
+              definition,
+              defaultKind: definition.kind,
+              initialMarkdownView: 'preview',
+              previewOnly: true,
+            })
+          }
+          onEditMcpServer={(server) => openModal({ type: 'mcp', server })}
+          onEditBinaryFile={(file) => openModal({ type: 'binary-file', file })}
           onToggleWorkflowBinaryFile={handleToggleWorkflowBinaryFile}
           onDropBinaryFiles={(files) => void handleDropBinaryFiles(files, { kind: 'workflow' })}
           onUploadBinaryFile={() =>
@@ -347,7 +368,7 @@ export function EditorWorkspace() {
           onCreateMcpServer={handleGuardedCreateMcpServer}
           onOpenCommandPalette={() => openModal({ type: 'command-palette' })}
           onSelectWorkflowSettings={() => {
-            dispatchUi({ type: 'CLEAR_SELECTION' });
+            setOpenWorkflowTabNonce((n) => n + 1);
             if (typeof window !== 'undefined' && window.innerWidth < 1280) {
               dispatchUi({ type: 'SET_DRAWER', drawer: 'inspector' });
             } else {
@@ -387,8 +408,13 @@ export function EditorWorkspace() {
           onBeginStationDrag={handleBeginStationDrag}
           onMoveStation={handleMoveStation}
           onResizeStation={(stationId, width) => handleUpdateStation(stationId, { width })}
+          onRenameStation={(stationId, label) => handleUpdateStation(stationId, { label })}
           onEndStationDrag={handleEndStationDrag}
           onDropNewStation={handleDropNewStation}
+          onAddStationAndConnect={handleAddStationAndConnect}
+          onPasteSubgraph={handlePasteSubgraph}
+          onCreateNewStationTemplate={() => handleGuardedCreateNew('station')}
+          onShowNotice={showNotice}
           onAssignToStation={handleAssignToStation}
           onRemoveFromStation={handleRemoveFromStation}
           onAssignBinaryFileToStation={handleAssignBinaryFileToStation}

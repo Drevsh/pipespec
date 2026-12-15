@@ -16,6 +16,10 @@ import {
 } from '../../utils/mcpConfig';
 import { getWorkflowHarnessLabel } from '../../utils/frontmatterValidator';
 import { slugify } from '../../utils/markdownParser';
+import {
+  getSkillAttachedFiles,
+  resolveSkillLinkedFilesForSkillIds,
+} from '../../utils/skillAttachments';
 import { sanitizeVariableKey } from '../../utils/workflowVariables';
 import { getWorkflowPolicyIds } from '../../utils/workflowPolicies';
 
@@ -67,6 +71,12 @@ export function WorkflowSettingsView({
 
   const workflowVariables = workflow.variables || [];
   const globalBinaryFileIds = workflow.globalBinaryFileIds || [];
+  const globalSkillLinkedFiles = resolveSkillLinkedFilesForSkillIds(
+    workflow.globalSkillIds || [],
+    Array.from(defMap.values()),
+    Array.from(binaryFileMap.values()),
+  );
+  const totalGlobalFileCount = globalBinaryFileIds.length + globalSkillLinkedFiles.length;
 
   const handleAddVariable = () => {
     const cleanKey = sanitizeVariableKey(newVarKey);
@@ -532,8 +542,14 @@ export function WorkflowSettingsView({
                         {skill.description}
                       </span>
                     )}
-                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                    <span className="mt-1 block font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
                       skills/{skill.filename}
+                      {getSkillAttachedFiles(skill).length > 0 && (
+                        <span>
+                          {' '}· {getSkillAttachedFiles(skill).length}{' '}
+                          {getSkillAttachedFiles(skill).length === 1 ? 'file' : 'files'}
+                        </span>
+                      )}
                     </span>
                   </span>
                   {onEditDefinition && (
@@ -570,9 +586,9 @@ export function WorkflowSettingsView({
             </button>
           )}
         </div>
-        {globalBinaryFileIds.length === 0 ? (
+        {totalGlobalFileCount === 0 ? (
           <p className="text-xs text-slate-400 dark:text-slate-500">
-            No workflow-wide files attached. Assign files from the library.
+            No workflow-wide files attached. Assign files or skills with attachments from the library.
           </p>
         ) : (
           <div className="space-y-1.5">
@@ -619,8 +635,61 @@ export function WorkflowSettingsView({
                         {asset.description}
                       </span>
                     )}
-                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                    <span className="mt-1 block font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
                       files/{asset.filename} · {formatBinaryFileSize(asset.sizeBytes)}
+                    </span>
+                  </span>
+                  {onEditBinaryFile && (
+                    <Eye
+                      className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+
+            {globalSkillLinkedFiles.map((link) => {
+              const key = `global-skill-file-${link.skill.id}-${link.binaryFileId}`;
+              if (link.missing || !link.file) {
+                return (
+                  <div
+                    key={key}
+                    data-testid={`inspect-global-skill-file-${link.skill.id}-${link.binaryFileId}`}
+                    className="p-2.5 rounded-md border border-dashed border-amber-300 dark:border-amber-800 bg-amber-50/50 dark:bg-amber-950/20"
+                  >
+                    <div className="flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-300">
+                      <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">Unavailable file ({link.binaryFileId})</span>
+                    </div>
+                    <div className="mt-0.5 font-mono text-[10.5px] text-amber-700/80 dark:text-amber-400/80 truncate">
+                      via {link.skill.name} · {link.relativePath}
+                    </div>
+                  </div>
+                );
+              }
+              const asset = link.file;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  data-testid={`inspect-global-skill-file-${link.skill.id}-${asset.id}`}
+                  onClick={() => onEditBinaryFile?.(asset)}
+                  disabled={!onEditBinaryFile}
+                  title={`Inspect ${asset.name} (linked via skill ${link.skill.name})`}
+                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 disabled:hover:border-slate-200 dark:disabled:hover:border-slate-800 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                >
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                      {asset.name}
+                    </span>
+                    {asset.description && (
+                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                        {asset.description}
+                      </span>
+                    )}
+                    <span className="mt-1 block font-mono tabular-nums text-[10.5px] text-slate-500 dark:text-slate-400 truncate">
+                      via {link.skill.name} · {link.relativePath} · {formatBinaryFileSize(asset.sizeBytes)}
                     </span>
                   </span>
                   {onEditBinaryFile && (
