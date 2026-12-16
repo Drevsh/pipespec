@@ -18,6 +18,7 @@ export type WorkspaceView = 'editor' | 'markdown' | 'library' | 'workflows' | 'w
 
 interface TopBarProps {
   activeView: WorkspaceView;
+  hasActiveEditorTab?: boolean;
   isDark: boolean;
   onToggleTheme: () => void;
   onSelectView: (view: WorkspaceView) => void;
@@ -47,6 +48,7 @@ const NAV_ITEMS: {
 
 export function TopBar({
   activeView,
+  hasActiveEditorTab = false,
   isDark,
   onToggleTheme,
   onSelectView,
@@ -74,7 +76,9 @@ export function TopBar({
       {/* Zone 2: Clean single-line navigation links (tablet & desktop) */}
       <nav aria-label="Workspace views" className="hidden md:flex items-center gap-3 lg:gap-6 h-full">
         {NAV_ITEMS.map((item) => {
-          const isActive = activeView === item.id || (activeView === 'markdown' && item.id === 'workflows');
+          const isActive =
+            !hasActiveEditorTab &&
+            (activeView === item.id || (activeView === 'markdown' && item.id === 'workflows'));
           return (
             <button
               key={item.id}
@@ -162,17 +166,24 @@ export function TopBar({
 
 interface MobileBottomNavProps {
   activeView: WorkspaceView;
+  hasActiveEditorTab?: boolean;
   onSelectView: (view: WorkspaceView) => void;
 }
 
-export function MobileBottomNav({ activeView, onSelectView }: MobileBottomNavProps) {
+export function MobileBottomNav({
+  activeView,
+  hasActiveEditorTab = false,
+  onSelectView,
+}: MobileBottomNavProps) {
   return (
     <nav
       aria-label="Mobile workspace navigation"
       className="md:hidden shrink-0 h-14 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-5 items-center px-1"
     >
       {NAV_ITEMS.map(({ id, mobileLabel, Icon }) => {
-        const isActive = activeView === id || (activeView === 'markdown' && id === 'workflows');
+        const isActive =
+          !hasActiveEditorTab &&
+          (activeView === id || (activeView === 'markdown' && id === 'workflows'));
         return (
           <button
             key={id}

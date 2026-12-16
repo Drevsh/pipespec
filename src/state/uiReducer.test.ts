@@ -64,3 +64,48 @@ test('editorUiReducer keeps station and edge selection mutually exclusive and to
   state = editorUiReducer(state, { type: 'TOGGLE_POPOVER', popover: 'shortcuts' });
   assert.equal(state.activePopover, null);
 });
+
+test('editorUiReducer opens, switches, syncs, and closes definition editor tabs cleanly', () => {
+  let state = createInitialEditorUiState({
+    initialStationId: 'st-1',
+    initialPanelLayout: { left: true, right: true },
+  });
+
+  state = editorUiReducer(state, { type: 'OPEN_MODAL', modal: { type: 'export' } });
+  state = editorUiReducer(state, {
+    type: 'OPEN_EDITOR_TAB',
+    definition: {
+      id: 'skill-1',
+      kind: 'skill',
+      name: 'OWASP Audit',
+      filename: 'owasp-audit.md',
+      description: 'Audit',
+      content: '---\nname: owasp-audit\ndescription: Audit\n---\n',
+      tags: [],
+    },
+    kind: 'skill',
+  });
+
+  assert.equal(state.activeModal, null);
+  assert.equal(state.openEditorTabs.length, 1);
+  assert.equal(state.activeEditorTabId, 'def:skill-1');
+
+  // Navigating to Library keeps the tab open in the strip while deactivating it
+  state = editorUiReducer(state, { type: 'SET_VIEW', view: 'library' });
+  assert.equal(state.activeView, 'library');
+  assert.equal(state.activeEditorTabId, null);
+  assert.equal(state.openEditorTabs.length, 1);
+
+  // Re-activating the tab restores focus
+  state = editorUiReducer(state, { type: 'ACTIVATE_EDITOR_TAB', tabId: 'def:skill-1' });
+  assert.equal(state.activeEditorTabId, 'def:skill-1');
+
+  // Deleting the definition removes its open tab
+  state = editorUiReducer(state, {
+    type: 'REMOVE_EDITOR_TABS_FOR_DEFINITION',
+    definitionId: 'skill-1',
+  });
+  assert.equal(state.openEditorTabs.length, 0);
+  assert.equal(state.activeEditorTabId, null);
+});
+

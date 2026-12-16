@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react';
+import { isTabEditableKind } from '../features/definitionEditors/editorTabs';
 import { useAuth } from '../state/AuthContext';
 import { useWorkspace } from '../state/WorkspaceContext';
 
@@ -46,6 +47,7 @@ export function AppModals({
     touchDrag,
     openModal,
     closeModal,
+    openDefinitionEditor,
     handleCreateNewWorkflow,
     handleLoadPreset,
     handleCommitStationUploads,
@@ -138,8 +140,22 @@ export function AppModals({
               ? 'Read-only — sign in to edit your own items.'
               : 'Read-only — only the contributor can edit this item.'
           }
-          onSave={handleSaveDefinition}
+          onSave={(def, isNew) => {
+            void handleSaveDefinition(def, isNew);
+          }}
           onDelete={defCanDelete ? handleDeleteDefinition : undefined}
+          onOpenInEditor={
+            modal.previewOnly &&
+            modal.definition &&
+            isTabEditableKind(modal.definition.kind)
+              ? () => {
+                  const def = modal.definition!;
+                  if (isTabEditableKind(def.kind)) {
+                    openDefinitionEditor(def, def.kind);
+                  }
+                }
+              : undefined
+          }
           onClose={closeModal}
         />
       )}

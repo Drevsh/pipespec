@@ -56,6 +56,7 @@ interface DefinitionModalProps {
   readOnlyReason?: string;
   onSave: (def: MarkdownDefinition, isNew: boolean) => void;
   onDelete?: (defId: string) => void;
+  onOpenInEditor?: () => void;
   onClose: () => void;
 }
 
@@ -149,6 +150,7 @@ export function DefinitionModal({
   readOnlyReason,
   onSave,
   onDelete,
+  onOpenInEditor,
   onClose,
 }: DefinitionModalProps) {
   const isNew = !initialDefinition;
@@ -468,6 +470,7 @@ export function DefinitionModal({
         definition={initialDefinition}
         kindDisplay={KIND_DISPLAY[kind]}
         binaryFileById={binaryFileById}
+        onOpenInEditor={onOpenInEditor}
         onClose={onClose}
       />
     );

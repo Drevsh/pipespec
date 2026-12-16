@@ -3,6 +3,11 @@ import { AppModals } from './components/AppModals';
 import { EditorWorkspace } from './components/EditorWorkspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { MobileBottomNav, TopBar, type WorkspaceView } from './components/TopBar';
+import {
+  isTabEditableKind,
+  type OpenEditorTab,
+} from './features/definitionEditors/editorTabs';
+import { OpenEditorTabsBar } from './features/definitionEditors/OpenEditorTabsBar';
 import { AuthProvider, useAuth } from './state/AuthContext';
 import type { WorkspacePage } from './state/uiReducer';
 import { useWorkspace, WorkspaceProvider } from './state/WorkspaceContext';
@@ -11,6 +16,12 @@ import {
   stripCollectionQueryParam,
 } from './utils/collectionLink';
 import { readTourSeen, saveTourSeen } from './utils/tourStorage';
+
+const DefinitionEditorWorkspace = lazy(() =>
+  import('./features/definitionEditors/DefinitionEditorWorkspace').then((m) => ({
+    default: m.DefinitionEditorWorkspace,
+  })),
+);
 
 const EditorTour = lazy(() =>
   import('./components/EditorTour').then((m) => ({ default: m.EditorTour })),
@@ -64,6 +75,9 @@ function AppShell() {
     activeWorkflowHarness,
     generatedMarkdown,
     openModal,
+    openDefinitionEditor,
+    activateEditorTab,
+    closeEditorTab,
     showNotice,
     skillUploadError,
     clearSkillUploadError,
@@ -129,26 +143,49 @@ function AppShell() {
     setPendingNavAction(null);
     action?.();
   }, [pendingNavAction]);
+  const [pendingCloseTab, setPendingCloseTab] = useState<OpenEditorTab | null>(null);
+  const handleRequestCloseTab = useCallback(
+    (tab: OpenEditorTab) => {
+      if (tab.isDirty) {
+        setPendingCloseTab(tab);
+        return;
+      }
+      closeEditorTab(tab.tabId);
+    },
+    [closeEditorTab],
+  );
+  const handleConfirmDiscardTab = useCallback(() => {
+    if (!pendingCloseTab) return;
+    closeEditorTab(pendingCloseTab.tabId);
+    setPendingCloseTab(null);
+  }, [pendingCloseTab, closeEditorTab]);
+
   const handleSelectView = useCallback((view: WorkspaceView) => {
     if (view === 'workspaces') {
-      if (ui.activeView === 'workspaces' && ui.workspacePage.kind === 'list') return;
+      if (
+        ui.activeView === 'workspaces' &&
+        ui.workspacePage.kind === 'list' &&
+        ui.activeEditorTabId === null
+      ) {
+        return;
+      }
       runWithUnsavedGuard(() => {
         dispatchUi({ type: 'SET_WORKSPACE_PAGE', page: { kind: 'list' } });
       });
       return;
     }
-    if (view === ui.activeView) return;
+    if (view === ui.activeView && ui.activeEditorTabId === null) return;
     runWithUnsavedGuard(() => {
       dispatchUi({ type: 'SET_VIEW', view });
     });
-  }, [ui.activeView, ui.workspacePage, runWithUnsavedGuard, dispatchUi]);
+  }, [ui.activeView, ui.workspacePage, ui.activeEditorTabId, runWithUnsavedGuard, dispatchUi]);
   const handleWorkspacePageChange = useCallback((page: WorkspacePage) => {
     runWithUnsavedGuard(() => {
       dispatchUi({ type: 'SET_WORKSPACE_PAGE', page });
     });
   }, [runWithUnsavedGuard, dispatchUi]);
   const handleOpenTour = useCallback(() => {
-    if (ui.activeView !== 'editor') {
+    if (ui.activeView !== 'editor' || ui.activeEditorTabId !== null) {
       runWithUnsavedGuard(() => {
         dispatchUi({ type: 'SET_VIEW', view: 'editor' });
         setTourOpen(true);
@@ -156,7 +193,7 @@ function AppShell() {
       return;
     }
     setTourOpen(true);
-  }, [ui.activeView, runWithUnsavedGuard, dispatchUi]);
+  }, [ui.activeView, ui.activeEditorTabId, runWithUnsavedGuard, dispatchUi]);
   const handleCloseTour = useCallback(() => {
     saveTourSeen();
     setHasSeenTour(true);
@@ -184,10 +221,39 @@ function AppShell() {
     window.history.replaceState(null, '', cleaned);
   }, []);
 
+  const [pendingEditParam, setPendingEditParam] = useState<string | null>(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('edit');
+    } catch {
+      return null;
+    }
+  });
+
+  // Deep-link ?edit=<definitionId> directly into its dedicated editor tab once loaded
+  useEffect(() => {
+    if (!pendingEditParam) return;
+    const match = state.definitions.find((def) => def.id === pendingEditParam);
+    if (!match || !isTabEditableKind(match.kind)) return;
+    openDefinitionEditor(match, match.kind);
+    setPendingEditParam(null);
+    try {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('edit');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    } catch {
+      // ignore history update errors
+    }
+  }, [pendingEditParam, state.definitions, openDefinitionEditor]);
+
+  const hasActiveEditorTab = ui.activeEditorTabId !== null;
+
   return (
     <div className="h-[100dvh] w-full overflow-hidden flex flex-col bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
       <TopBar
         activeView={ui.activeView}
+        hasActiveEditorTab={hasActiveEditorTab}
         isDark={theme === 'dark'}
         onToggleTheme={toggleTheme}
         onSelectView={handleSelectView}
@@ -202,6 +268,28 @@ function AppShell() {
         onReloadCatalog={handleReloadCatalog}
       />
 
+      <OpenEditorTabsBar
+        activeView={ui.activeView}
+        tabs={ui.openEditorTabs}
+        activeTabId={ui.activeEditorTabId}
+        onSelectWorkspaceView={() => activateEditorTab(null)}
+        onSelectTab={activateEditorTab}
+        onRequestCloseTab={handleRequestCloseTab}
+      />
+
+      {ui.openEditorTabs.length > 0 && (
+        <Suspense fallback={hasActiveEditorTab ? <ViewLoadingFallback /> : null}>
+          <DefinitionEditorWorkspace onRequestCloseTab={handleRequestCloseTab} />
+        </Suspense>
+      )}
+
+      <div
+        className={
+          hasActiveEditorTab
+            ? 'hidden'
+            : 'flex-1 min-h-0 flex flex-col overflow-hidden'
+        }
+      >
       {ui.activeView === 'editor' && <EditorWorkspace />}
 
       {ui.activeView === 'security' && (
@@ -358,8 +446,11 @@ function AppShell() {
         </Suspense>
       )}
 
+      </div>
+
       <MobileBottomNav
         activeView={ui.activeView}
+        hasActiveEditorTab={hasActiveEditorTab}
         onSelectView={handleSelectView}
       />
 
@@ -404,6 +495,44 @@ function AppShell() {
                 className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
               >
                 Discard &amp; Leave
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {pendingCloseTab && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="discard-editor-tab-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+        >
+          <div className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-5 space-y-4">
+            <div className="space-y-1.5">
+              <h2
+                id="discard-editor-tab-title"
+                className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+              >
+                Discard unsaved changes?
+              </h2>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                &ldquo;{pendingCloseTab.title}&rdquo; has unsaved edits. Closing this tab will discard them.
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingCloseTab(null)}
+                className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+              >
+                Keep Editing
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmDiscardTab}
+                className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+              >
+                Discard &amp; Close
               </button>
             </div>
           </div>

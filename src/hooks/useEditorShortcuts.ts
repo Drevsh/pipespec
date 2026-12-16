@@ -5,6 +5,7 @@ import { CANVAS_GRID_SIZE } from '../utils/workflowGenerator';
 
 interface UseEditorShortcutsParams {
   activeView: WorkspaceView;
+  hasActiveEditorTab?: boolean;
   activeModal: ActiveModal;
   activePopover: ActivePopover;
   selectedStationId: string | null;
@@ -29,6 +30,7 @@ interface UseEditorShortcutsParams {
 
 export function useEditorShortcuts({
   activeView,
+  hasActiveEditorTab = false,
   activeModal,
   activePopover,
   selectedStationId,
@@ -67,6 +69,7 @@ export function useEditorShortcuts({
       }
 
       if (activeModal?.type === 'command-palette') return;
+      if (hasActiveEditorTab) return;
 
       const target = e.target as HTMLElement | null;
       if (
@@ -183,6 +186,7 @@ export function useEditorShortcuts({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
     activeView,
+    hasActiveEditorTab,
     activeModal,
     activePopover,
     selectedEdgeId,

@@ -75,6 +75,11 @@ import {
 } from '../utils/networkPolicy';
 import { hasWorkflowUnpublishedChanges } from '../utils/workflowDirtyState';
 import {
+  isTabEditableKind,
+  type EditableDefinitionKind,
+  type OpenEditorTab,
+} from '../features/definitionEditors/editorTabs';
+import {
   createInitialEditorUiState,
   editorUiReducer,
   type ActiveModal,
@@ -99,6 +104,21 @@ export interface UiChromeContextValue {
   showNotice: (message: string) => void;
   openModal: (modal: Exclude<ActiveModal, null>) => void;
   closeModal: () => void;
+  openDefinitionEditor: (
+    definition: MarkdownDefinition | null,
+    kind: EditableDefinitionKind,
+    options?: { initialMarkdownView?: 'source' | 'preview' },
+  ) => void;
+  activateEditorTab: (tabId: string | null) => void;
+  closeEditorTab: (tabId: string) => void;
+  updateEditorTab: (
+    tabId: string,
+    patch: Partial<Pick<OpenEditorTab, 'title' | 'isDirty'>>,
+  ) => void;
+  syncSavedEditorTab: (
+    tabId: string,
+    definition: Pick<MarkdownDefinition, 'id' | 'name'>,
+  ) => void;
   toggleSnapToGrid: () => void;
 }
 
@@ -158,7 +178,11 @@ export interface WorkspaceContextValue
     files: CatalogFileUpload[],
   ) => Promise<{ saved: number; skipped: string[]; files: number } | null>;
   handleCommitStationUploads: (definitions: MarkdownDefinition[]) => void;
-  handleSaveDefinition: (def: MarkdownDefinition, isNew: boolean) => void;
+  handleSaveDefinition: (
+    def: MarkdownDefinition,
+    isNew: boolean,
+    options?: { keepModalOpen?: boolean },
+  ) => Promise<boolean>;
   handleDeleteDefinition: (defId: string) => void;
   handleSaveMcpServer: (
     server: McpServerConfig,
@@ -367,7 +391,57 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }, 3200);
   }, []);
 
+  const openDefinitionEditor = useCallback(
+    (
+      definition: MarkdownDefinition | null,
+      kind: EditableDefinitionKind,
+      options?: { initialMarkdownView?: 'source' | 'preview' },
+    ) => {
+      dispatchUi({
+        type: 'OPEN_EDITOR_TAB',
+        definition,
+        kind,
+        initialMarkdownView: options?.initialMarkdownView,
+      });
+    },
+    [],
+  );
+
+  const activateEditorTab = useCallback((tabId: string | null) => {
+    dispatchUi({ type: 'ACTIVATE_EDITOR_TAB', tabId });
+  }, []);
+
+  const closeEditorTab = useCallback((tabId: string) => {
+    dispatchUi({ type: 'CLOSE_EDITOR_TAB', tabId });
+  }, []);
+
+  const updateEditorTab = useCallback(
+    (tabId: string, patch: Partial<Pick<OpenEditorTab, 'title' | 'isDirty'>>) => {
+      dispatchUi({ type: 'UPDATE_EDITOR_TAB', tabId, patch });
+    },
+    [],
+  );
+
+  const syncSavedEditorTab = useCallback(
+    (tabId: string, definition: Pick<MarkdownDefinition, 'id' | 'name'>) => {
+      dispatchUi({ type: 'SYNC_SAVED_EDITOR_TAB', tabId, definition });
+    },
+    [],
+  );
+
   const openModal = useCallback((modal: Exclude<ActiveModal, null>) => {
+    if (modal.type === 'definition' && !modal.previewOnly) {
+      const targetKind = modal.definition?.kind ?? modal.defaultKind;
+      if (isTabEditableKind(targetKind)) {
+        dispatchUi({
+          type: 'OPEN_EDITOR_TAB',
+          definition: modal.definition,
+          kind: targetKind,
+          initialMarkdownView: modal.initialMarkdownView,
+        });
+        return;
+      }
+    }
     dispatchUi({ type: 'OPEN_MODAL', modal });
   }, []);
 
@@ -492,6 +566,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     openModal,
     closeModal,
     showNotice,
+    onDefinitionDeleted: (definitionId) =>
+      dispatchUi({ type: 'REMOVE_EDITOR_TABS_FOR_DEFINITION', definitionId }),
   });
 
   const canvasHandlers = useCanvasHandlers({
@@ -758,6 +834,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEditorShortcuts({
     activeView: ui.activeView,
+    hasActiveEditorTab: ui.activeEditorTabId !== null,
     activeModal: ui.activeModal,
     activePopover: ui.activePopover,
     selectedStationId: ui.selectedStationId,
@@ -797,6 +874,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       showNotice,
       openModal,
       closeModal,
+      openDefinitionEditor,
+      activateEditorTab,
+      closeEditorTab,
+      updateEditorTab,
+      syncSavedEditorTab,
       toggleSnapToGrid,
     }),
     [
@@ -811,6 +893,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       showNotice,
       openModal,
       closeModal,
+      openDefinitionEditor,
+      activateEditorTab,
+      closeEditorTab,
+      updateEditorTab,
+      syncSavedEditorTab,
       toggleSnapToGrid,
     ],
   );

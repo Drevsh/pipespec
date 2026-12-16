@@ -58,6 +58,7 @@ export interface UseLibraryHandlersDeps {
   openModal: (modal: Exclude<ActiveModal, null>) => void;
   closeModal: () => void;
   showNotice: (message: string) => void;
+  onDefinitionDeleted?: (defId: string) => void;
 }
 
 export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
@@ -86,6 +87,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
     openModal,
     closeModal,
     showNotice,
+    onDefinitionDeleted,
   } = deps;
 
   const [skillUploadError, setSkillUploadError] = useState<string | null>(null);
@@ -467,35 +469,41 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
   );
 
   const handleSaveDefinition = useCallback(
-    (def: MarkdownDefinition, isNew: boolean) => {
+    async (
+      def: MarkdownDefinition,
+      isNew: boolean,
+      options?: { keepModalOpen?: boolean },
+    ): Promise<boolean> => {
       if (!canContribute || (!isNew && !canEditDefinition(def.id))) {
         showNotice(
           !canContribute
             ? 'Sign in as admin to save or edit shared library definitions.'
             : 'Only the original contributor can edit this shared definition.',
         );
-        return;
+        return false;
       }
 
-      void persistDefinition(def).then((saved) => {
-        if (!saved) return;
-        commitState(
-          (prev) => {
-            const exists = prev.definitions.some((d) => d.id === def.id);
-            const definitions = exists
-              ? prev.definitions.map((d) => (d.id === def.id ? def : d))
-              : [def, ...prev.definitions];
-            return applyMandatoryWorkflowPolicies({ ...prev, definitions });
-          },
-          isNew ? `Add ${def.name}` : `Edit ${def.name}`,
-        );
+      const saved = await persistDefinition(def);
+      if (!saved) return false;
+      commitState(
+        (prev) => {
+          const exists = prev.definitions.some((d) => d.id === def.id);
+          const definitions = exists
+            ? prev.definitions.map((d) => (d.id === def.id ? def : d))
+            : [def, ...prev.definitions];
+          return applyMandatoryWorkflowPolicies({ ...prev, definitions });
+        },
+        isNew ? `Add ${def.name}` : `Edit ${def.name}`,
+      );
+      if (!options?.keepModalOpen) {
         closeModal();
-        showNotice(
-          isNew
-            ? `Saved ${def.name} to shared database`
-            : `Updated ${def.name} in shared database`,
-        );
-      });
+      }
+      showNotice(
+        isNew
+          ? `Saved ${def.name} to shared database`
+          : `Updated ${def.name} in shared database`,
+      );
+      return true;
     },
     [canContribute, canEditDefinition, persistDefinition, commitState, closeModal, showNotice],
   );
@@ -548,6 +556,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
           },
           targetDef ? `Delete ${targetDef.name}` : 'Delete definition',
         );
+        onDefinitionDeleted?.(defId);
         closeModal();
         showNotice('Deleted definition from shared database');
       });
@@ -558,6 +567,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
       removeDefinition,
       state.definitions,
       commitState,
+      onDefinitionDeleted,
       closeModal,
       showNotice,
     ],

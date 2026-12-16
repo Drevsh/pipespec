@@ -1,4 +1,13 @@
 import type { WorkspaceView } from '../components/TopBar';
+import {
+  closeEditorTabInList,
+  openEditorTabInList,
+  removeTabsForDefinitionInList,
+  syncSavedEditorTabInList,
+  updateEditorTabInList,
+  type EditableDefinitionKind,
+  type OpenEditorTab,
+} from '../features/definitionEditors/editorTabs';
 import type {
   BinaryFileAsset,
   DefinitionKind,
@@ -62,6 +71,9 @@ export interface ZoomCommand {
 export interface EditorUiState {
   activeView: WorkspaceView;
   workspacePage: WorkspacePage;
+  openEditorTabs: OpenEditorTab[];
+  activeEditorTabId: string | null;
+  nextEditorTabSeq: number;
   panelLayout: { left: boolean; right: boolean };
   selectedStationId: string | null;
   selectedEdgeId: string | null;
@@ -84,6 +96,25 @@ export type WorkspacePage =
 export type EditorUiAction =
   | { type: 'SET_VIEW'; view: WorkspaceView }
   | { type: 'SET_WORKSPACE_PAGE'; page: WorkspacePage }
+  | {
+      type: 'OPEN_EDITOR_TAB';
+      definition: MarkdownDefinition | null;
+      kind: EditableDefinitionKind;
+      initialMarkdownView?: 'source' | 'preview';
+    }
+  | { type: 'ACTIVATE_EDITOR_TAB'; tabId: string | null }
+  | { type: 'CLOSE_EDITOR_TAB'; tabId: string }
+  | {
+      type: 'UPDATE_EDITOR_TAB';
+      tabId: string;
+      patch: Partial<Pick<OpenEditorTab, 'title' | 'isDirty'>>;
+    }
+  | {
+      type: 'SYNC_SAVED_EDITOR_TAB';
+      tabId: string;
+      definition: Pick<MarkdownDefinition, 'id' | 'name'>;
+    }
+  | { type: 'REMOVE_EDITOR_TABS_FOR_DEFINITION'; definitionId: string }
   | { type: 'SELECT_STATION'; stationId: string | null }
   | { type: 'SELECT_EDGE'; edgeId: string | null }
   | { type: 'CLEAR_SELECTION' }
@@ -112,6 +143,9 @@ export function createInitialEditorUiState(options: {
   return {
     activeView: 'editor',
     workspacePage: { kind: 'list' },
+    openEditorTabs: [],
+    activeEditorTabId: null,
+    nextEditorTabSeq: 1,
     panelLayout: options.initialPanelLayout,
     selectedStationId: options.initialStationId,
     selectedEdgeId: null,
@@ -137,6 +171,7 @@ export function editorUiReducer(
         ...state,
         activeView: 'workspaces',
         workspacePage: action.page,
+        activeEditorTabId: null,
         activeDrawer: null,
         activePopover: null,
       };
@@ -144,9 +179,83 @@ export function editorUiReducer(
       return {
         ...state,
         activeView: action.view,
+        activeEditorTabId: null,
         activeDrawer: null,
         activePopover: null,
       };
+    case 'OPEN_EDITOR_TAB': {
+      const opened = openEditorTabInList(
+        state.openEditorTabs,
+        {
+          definition: action.definition,
+          kind: action.kind,
+          initialMarkdownView: action.initialMarkdownView,
+        },
+        state.nextEditorTabSeq,
+      );
+      return {
+        ...state,
+        openEditorTabs: opened.tabs,
+        activeEditorTabId: opened.activeTabId,
+        nextEditorTabSeq: opened.nextSequence,
+        activeModal: null,
+        activeDrawer: null,
+        activePopover: null,
+      };
+    }
+    case 'ACTIVATE_EDITOR_TAB':
+      return {
+        ...state,
+        activeEditorTabId: action.tabId,
+        activeDrawer: null,
+        activePopover: null,
+      };
+    case 'CLOSE_EDITOR_TAB': {
+      const closed = closeEditorTabInList(
+        state.openEditorTabs,
+        state.activeEditorTabId,
+        action.tabId,
+      );
+      return {
+        ...state,
+        openEditorTabs: closed.tabs,
+        activeEditorTabId: closed.activeTabId,
+      };
+    }
+    case 'UPDATE_EDITOR_TAB':
+      return {
+        ...state,
+        openEditorTabs: updateEditorTabInList(
+          state.openEditorTabs,
+          action.tabId,
+          action.patch,
+        ),
+      };
+    case 'SYNC_SAVED_EDITOR_TAB': {
+      const synced = syncSavedEditorTabInList(
+        state.openEditorTabs,
+        state.activeEditorTabId,
+        action.tabId,
+        action.definition,
+      );
+      return {
+        ...state,
+        openEditorTabs: synced.tabs,
+        activeEditorTabId: synced.activeTabId,
+      };
+    }
+    case 'REMOVE_EDITOR_TABS_FOR_DEFINITION': {
+      const removed = removeTabsForDefinitionInList(
+        state.openEditorTabs,
+        state.activeEditorTabId,
+        action.definitionId,
+      );
+      return {
+        ...state,
+        openEditorTabs: removed.tabs,
+        activeEditorTabId: removed.activeTabId,
+      };
+    }
     case 'SELECT_STATION':
       return {
         ...state,
