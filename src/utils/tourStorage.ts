@@ -16,3 +16,11 @@ export function saveTourSeen(): void {
     console.warn('Could not save editor tour status:', error);
   }
 }
+
+export function clearTourSeen(): void {
+  try {
+    localStorage.removeItem(TOUR_STORAGE_KEY);
+  } catch (error) {
+    console.warn('Could not reset editor tour status:', error);
+  }
+}

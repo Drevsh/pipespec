@@ -10,6 +10,7 @@ import {
   HardDrive,
   Layers,
   Paperclip,
+  RotateCcw,
   Search,
   Server,
   Sparkles,
@@ -51,8 +52,10 @@ interface GlobalScopeBarProps {
   canContribute?: boolean;
   isActiveWorkflowPublished?: boolean;
   hasUnpublishedChanges?: boolean;
+  hasLocalChanges?: boolean;
   canEditActiveWorkflow?: boolean;
   onPublishActiveWorkflow?: () => Promise<void>;
+  onDiscardAndReloadWorkflow?: () => Promise<void>;
   onRequestSignIn?: () => void;
   workflowCollections?: WorkflowCollection[];
   canEditCollection?: (collectionId: string) => boolean;
@@ -99,8 +102,10 @@ export function GlobalScopeBar({
   canContribute = false,
   isActiveWorkflowPublished = false,
   hasUnpublishedChanges = false,
+  hasLocalChanges = false,
   canEditActiveWorkflow = false,
   onPublishActiveWorkflow,
+  onDiscardAndReloadWorkflow,
   onRequestSignIn,
   workflowCollections = [],
   canEditCollection,
@@ -132,11 +137,35 @@ export function GlobalScopeBar({
   const [collectionPopoverOpen, setCollectionPopoverOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [reloading, setReloading] = useState(false);
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
   const scopePopoverRef = useRef<HTMLDivElement>(null);
   const activeCollectionCount = workflowCollections.filter((col) =>
     col.workflowIds.includes(activeWorkflowId),
   ).length;
+
+  useEffect(() => {
+    if (!confirmDiscardOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !reloading) {
+        setConfirmDiscardOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [confirmDiscardOpen, reloading]);
+
+  const executeDiscardAndReload = async () => {
+    if (!onDiscardAndReloadWorkflow || reloading) return;
+    setReloading(true);
+    try {
+      await onDiscardAndReloadWorkflow();
+    } finally {
+      setReloading(false);
+      setConfirmDiscardOpen(false);
+    }
+  };
 
   useEffect(() => {
     if (!scopePopoverOpen) return;
@@ -495,6 +524,58 @@ export function GlobalScopeBar({
             </button>
           )}
 
+          {onDiscardAndReloadWorkflow && (
+            <button
+              type="button"
+              data-testid="editor-discard-reload-workflow-btn"
+              disabled={reloading}
+              onClick={() => {
+                setSwitcherOpen(false);
+                setScopePopoverOpen(false);
+                setCollectionPopoverOpen(false);
+                if (hasLocalChanges) {
+                  setConfirmDiscardOpen(true);
+                } else {
+                  void executeDiscardAndReload();
+                }
+              }}
+              aria-label={
+                hasLocalChanges
+                  ? 'Discard changes and reload current workflow'
+                  : 'Reload current workflow'
+              }
+              title={
+                hasLocalChanges
+                  ? isActiveWorkflowPublished
+                    ? 'Discard local changes and reload this workflow from PostgreSQL'
+                    : 'Discard local changes and reload this workflow'
+                  : isActiveWorkflowPublished
+                    ? 'Reload the latest saved version of this workflow from PostgreSQL'
+                    : 'Reload this workflow and refresh the shared library'
+              }
+              className={`inline-flex items-center gap-1 min-h-[32px] px-2 sm:px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                hasLocalChanges
+                  ? 'text-amber-800 dark:text-amber-200 bg-amber-50/80 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 hover:bg-amber-100/80 dark:hover:bg-amber-950/70'
+                  : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
+              }`}
+            >
+              <RotateCcw
+                className={`w-3.5 h-3.5 shrink-0 ${reloading ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span className="hidden 2xl:inline">
+                {reloading
+                  ? 'Reloading...'
+                  : hasLocalChanges
+                    ? 'Discard & reload'
+                    : 'Reload'}
+              </span>
+              <span className="hidden sm:inline 2xl:hidden">
+                {reloading ? 'Reloading...' : hasLocalChanges ? 'Discard' : 'Reload'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             data-testid="new-workflow-button"
@@ -846,6 +927,57 @@ export function GlobalScopeBar({
           </div>
         </div>
       </div>
+
+      {confirmDiscardOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="discard-reload-workflow-title"
+          data-testid="discard-reload-workflow-dialog"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-xs p-4"
+          onClick={() => {
+            if (!reloading) setConfirmDiscardOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1.5">
+              <h2
+                id="discard-reload-workflow-title"
+                className="text-sm font-semibold text-slate-900 dark:text-slate-100"
+              >
+                Discard changes and reload workflow?
+              </h2>
+              <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-400">
+                {isActiveWorkflowPublished
+                  ? `Local edits to "${workflowTitle || 'Untitled AI Pipeline'}" will be discarded and the latest saved version will be reloaded from PostgreSQL.`
+                  : `Local edits to "${workflowTitle || 'Untitled AI Pipeline'}" will be discarded and the draft will revert to its initial state.`}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={reloading}
+                onClick={() => setConfirmDiscardOpen(false)}
+                className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-discard-reload-workflow-btn"
+                disabled={reloading}
+                onClick={() => void executeDiscardAndReload()}
+                className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {reloading ? 'Reloading...' : 'Discard & reload'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

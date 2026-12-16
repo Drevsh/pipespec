@@ -1,4 +1,5 @@
 import { Layers } from 'lucide-react';
+import { WorkspaceCliDownloadPanel } from '../../components/WorkspaceCliDownloadPanel';
 import type { CloudSyncStatus } from '../../hooks/useCloudWorkspaceSync';
 import type { WorkflowCollection } from '../../types/pipeline';
 
@@ -11,6 +12,7 @@ interface WorkspacesListViewProps {
   canCreate: boolean;
   onSelectWorkspace: (workspaceId: string) => void;
   onCreateWorkspace: () => void;
+  onNotify?: (message: string) => void;
 }
 
 export function WorkspacesListView({
@@ -22,6 +24,7 @@ export function WorkspacesListView({
   canCreate,
   onSelectWorkspace,
   onCreateWorkspace,
+  onNotify,
 }: WorkspacesListViewProps) {
   return (
     <section aria-label="Workspaces" className="space-y-5">
@@ -101,6 +104,9 @@ export function WorkspacesListView({
           )}
         </div>
       )}
+
+      <WorkspaceCliDownloadPanel compact onNotify={onNotify} />
     </section>
   );
 }
+

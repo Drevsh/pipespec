@@ -68,6 +68,7 @@ import {
 } from './WorkspaceEditor';
 import { WorkspacesListView } from '../features/workflows/WorkspacesListView';
 import { MergedExportPreviewModal } from '../features/workflows/MergedExportPreviewModal';
+import { WorkspaceCliDownloadPanel } from './WorkspaceCliDownloadPanel';
 
 interface WorkflowsViewProps {
   viewMode?: 'workflows' | 'workspaces';
@@ -770,7 +771,6 @@ export function WorkflowsView({
               onClick={() =>
                 onOpenNewWorkflow({
                   initialPresetId: 'blank',
-                  initialHarness: activeHarness,
                 })
               }
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
@@ -815,6 +815,7 @@ export function WorkflowsView({
               onWorkspacePageChange?.({ kind: 'detail', workspaceId })
             }
             onCreateWorkspace={() => openCreateCollection()}
+            onNotify={onNotify}
           />
         )}
         {viewMode === 'workspaces' && workspacePage.kind === 'detail' && !selectedCollection && (
@@ -1071,6 +1072,13 @@ export function WorkflowsView({
                 );
               })}
             </div>
+          <WorkspaceCliDownloadPanel
+            compact
+            workspaceSlug={selectedCollection.slug || selectedCollection.id}
+            workspaceName={selectedCollection.name}
+            harness={resolveCollectionBundle(selectedCollection).harness}
+            onNotify={onNotify}
+          />
           {canEditSelectedWorkspace && onSaveWorkflowCollection ? (
             <WorkspaceEditor
               key={selectedCollection.id}
@@ -1080,7 +1088,7 @@ export function WorkflowsView({
               availableAgents={availableAgents}
               availableMcpServers={availableMcpServers}
               availableFiles={availableFiles}
-              onCreateWorkflow={() => onOpenNewWorkflow({ initialPresetId: 'blank', initialHarness: activeHarness, workspaceId: selectedCollection.id })}
+              onCreateWorkflow={() => onOpenNewWorkflow({ initialPresetId: 'blank', workspaceId: selectedCollection.id })}
               onOpenWorkflow={onSwitchWorkflow}
               onCreateMcpServer={onCreateMcpServer}
               onUploadFile={onUploadFile}

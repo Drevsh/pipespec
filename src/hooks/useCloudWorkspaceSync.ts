@@ -70,6 +70,7 @@ export interface PublicCatalogSyncState {
   canDeleteCollection: (collectionId: string) => boolean;
   isWorkflowPublished: (workflowId: string) => boolean;
   reloadCatalog: () => Promise<void>;
+  fetchFreshCatalog: () => Promise<PublicCatalogData | null>;
   persistDefinition: (def: MarkdownDefinition) => Promise<boolean>;
   persistDefinitionsBatch: (defs: MarkdownDefinition[]) => Promise<boolean>;
   persistCatalogSkills: (defs: MarkdownDefinition[], files: CatalogFileUpload[]) => Promise<{ saved: MarkdownDefinition[]; skipped: string[]; files: BinaryFileAsset[] } | null>;
@@ -136,7 +137,7 @@ export function useCloudWorkspaceSync(params: {
   }, []);
 
   const fetchCatalog = useCallback(
-    async (announce: boolean) => {
+    async (announce: boolean): Promise<PublicCatalogData | null> => {
       setCloudSyncStatus('loading');
       setCloudError(null);
       try {
@@ -158,8 +159,10 @@ export function useCloudWorkspaceSync(params: {
             `Refreshed catalog (${data.remoteCounts.collections} collections, ${data.remoteCounts.workflows} workflows, ${data.remoteCounts.definitions} definitions, ${data.remoteCounts.binaryFiles} files)`,
           );
         }
+        return data;
       } catch (error) {
         handleError(error);
+        return null;
       }
     },
     [handleError],
@@ -172,6 +175,10 @@ export function useCloudWorkspaceSync(params: {
 
   const reloadCatalog = useCallback(async () => {
     await fetchCatalog(true);
+  }, [fetchCatalog]);
+
+  const fetchFreshCatalog = useCallback(async () => {
+    return fetchCatalog(false);
   }, [fetchCatalog]);
 
   const canEditDefinition = useCallback(
@@ -731,6 +738,7 @@ export function useCloudWorkspaceSync(params: {
     canDeleteCollection,
     isWorkflowPublished,
     reloadCatalog,
+    fetchFreshCatalog,
     persistDefinition,
     persistDefinitionsBatch,
     persistCatalogSkills,

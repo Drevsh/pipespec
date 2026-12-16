@@ -12,6 +12,7 @@ import {
   fetchSyncManifestFromApi,
   type SyncManifestSnapshot,
 } from '../../utils/catalogApiClient';
+import { WorkspaceCliDownloadPanel } from '../../components/WorkspaceCliDownloadPanel';
 
 interface ApiSyncSettingsProps {
   canContribute: boolean;
@@ -217,6 +218,9 @@ export function ApiSyncSettings({ canContribute, onRequestSignIn }: ApiSyncSetti
 
   return (
     <div className="space-y-6">
+      {/* Section 0: Served CLI Workspace Downloader Scripts */}
+      <WorkspaceCliDownloadPanel />
+
       {/* Section 1: API Keys */}
       <section
         aria-labelledby="api-keys-heading"
@@ -650,6 +654,20 @@ export function ApiSyncSettings({ canContribute, onRequestSignIn }: ApiSyncSetti
                 <td className="px-3 py-2 text-slate-600 dark:text-slate-400">GET, POST, PATCH, DELETE</td>
                 <td className="px-3 py-2 font-sans text-xs text-slate-600 dark:text-slate-400">
                   Binary attachments and raw downloads at /binary-files/:id/content
+                </td>
+              </tr>
+              <tr className="bg-white dark:bg-slate-900">
+                <td className="px-3 py-2 text-slate-900 dark:text-slate-100">/scripts/download-workspace.sh</td>
+                <td className="px-3 py-2 text-slate-600 dark:text-slate-400">GET</td>
+                <td className="px-3 py-2 font-sans text-xs text-slate-600 dark:text-slate-400">
+                  Interactive Bash script to select, download, and unzip a workspace (?download=1 for file download)
+                </td>
+              </tr>
+              <tr className="bg-white dark:bg-slate-900">
+                <td className="px-3 py-2 text-slate-900 dark:text-slate-100">/scripts/download-workspace.ps1</td>
+                <td className="px-3 py-2 text-slate-600 dark:text-slate-400">GET</td>
+                <td className="px-3 py-2 font-sans text-xs text-slate-600 dark:text-slate-400">
+                  Interactive PowerShell script (5.1+ / 7+) to select, download, and unzip a workspace (?download=1 for file download)
                 </td>
               </tr>
             </tbody>

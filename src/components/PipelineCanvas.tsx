@@ -107,6 +107,9 @@ interface PipelineCanvasProps {
   onToggleShortcuts: (open?: boolean) => void;
   snapToGridEnabled?: boolean;
   onToggleSnapToGrid?: () => void;
+  defaultShowMinimap?: boolean;
+  defaultShowArtifactLinks?: boolean;
+  defaultExpandStationIo?: boolean;
   leftSidebarCollapsed?: boolean;
   rightSidebarCollapsed?: boolean;
   onExpandLeftSidebar?: () => void;
@@ -183,6 +186,9 @@ export function PipelineCanvas({
   onToggleShortcuts,
   snapToGridEnabled = true,
   onToggleSnapToGrid,
+  defaultShowMinimap = false,
+  defaultShowArtifactLinks = false,
+  defaultExpandStationIo = false,
   leftSidebarCollapsed = false,
   rightSidebarCollapsed = false,
   onExpandLeftSidebar,
@@ -190,9 +196,11 @@ export function PipelineCanvas({
 }: PipelineCanvasProps) {
   const viewportRef = useRef<HTMLDivElement>(null);
 
-  const [showArtifactDependencies, setShowArtifactDependencies] = useState(false);
-  const [allArtifactsExpanded, setAllArtifactsExpanded] = useState(false);
-  const [minimapOpen, setMinimapOpen] = useState(false);
+  const [showArtifactDependencies, setShowArtifactDependencies] = useState(
+    defaultShowArtifactLinks,
+  );
+  const [allArtifactsExpanded, setAllArtifactsExpanded] = useState(defaultExpandStationIo);
+  const [minimapOpen, setMinimapOpen] = useState(defaultShowMinimap);
   const [alignmentGuides, setAlignmentGuides] = useState<AlignmentGuide[]>([]);
   const [quickAddState, setQuickAddState] = useState<{
     sourceId: string;
@@ -1237,6 +1245,7 @@ export function PipelineCanvas({
               lintSeverity={lintReport.stationSeverity[station.id]}
               stationDiagnostics={stationDiagnosticsById.get(station.id)}
               artifactContract={lintReport.artifactContracts[station.id]}
+              defaultArtifactsExpanded={allArtifactsExpanded}
               onTraceArtifact={(stationId, kind, name) => setArtifactTrace({ stationId, kind, name })}
               onClearArtifactTrace={() => setArtifactTrace(null)}
               onMissingArtifact={(stationId) => {

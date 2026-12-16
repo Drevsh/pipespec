@@ -77,6 +77,7 @@ export function EditorWorkspace() {
   const { requestSignIn } = useAuth();
   const {
     theme,
+    userPreferences,
     workspace,
     state,
     ui,
@@ -149,6 +150,7 @@ export function EditorWorkspace() {
     canEditCollection,
     isWorkflowPublished,
     handlePublishWorkflow,
+    handleDiscardAndReloadWorkflow,
     handleAssignWorkflowsToCollection,
   } = useWorkspace();
 
@@ -331,8 +333,10 @@ export function EditorWorkspace() {
           canContribute={canContribute}
           isActiveWorkflowPublished={activeWorkflowPublished}
           hasUnpublishedChanges={hasUnpublishedChanges}
+          hasLocalChanges={hasUnpublishedChanges || historyCanUndo}
           canEditActiveWorkflow={canEditActiveWorkflow}
           onPublishActiveWorkflow={() => handlePublishWorkflow(workspace.activeWorkflowId)}
+          onDiscardAndReloadWorkflow={handleDiscardAndReloadWorkflow}
           onRequestSignIn={requestSignIn}
           workflowCollections={workflowCollections}
           canEditCollection={canEditCollection}
@@ -374,7 +378,7 @@ export function EditorWorkspace() {
           onOpenNewWorkflow={() =>
             openModal({
               type: 'new-workflow',
-              initialHarness: activeWorkflowHarness,
+              initialHarness: userPreferences.defaultTargetHarness,
               initialPresetId: 'blank',
             })
           }
@@ -495,6 +499,9 @@ export function EditorWorkspace() {
           }}
           snapToGridEnabled={ui.snapToGridEnabled}
           onToggleSnapToGrid={toggleSnapToGrid}
+          defaultShowMinimap={userPreferences.canvasDefaults.showMinimap}
+          defaultShowArtifactLinks={userPreferences.canvasDefaults.showArtifactLinks}
+          defaultExpandStationIo={userPreferences.canvasDefaults.expandStationIo}
           leftSidebarCollapsed={!leftSidebarOpen}
           rightSidebarCollapsed={!rightSidebarOpen}
           onExpandLeftSidebar={() =>

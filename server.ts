@@ -7,6 +7,7 @@ import { createBinaryFileRouter } from './src/server/binaryFileRoutes.ts';
 import { createCatalogV1Router } from './src/server/catalogV1Routes.ts';
 import { createDemoSkillCatalogRouter } from './src/server/demoSkillCatalog.ts';
 import { createAuthRouter } from './src/server/authRoutes.ts';
+import { createWorkspaceScriptRouter } from './src/server/workspaceScriptRoutes.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -20,6 +21,11 @@ const PORT =
 async function startServer() {
   const app = express();
   const binaryFileRouter = createBinaryFileRouter();
+  const workspaceScriptRouter = createWorkspaceScriptRouter();
+
+  // Served CLI download scripts (Bash & PowerShell)
+  app.use('/scripts', workspaceScriptRouter);
+  app.use('/api/v1/scripts', workspaceScriptRouter);
 
   // API routes
   app.use('/api/auth', createAuthRouter());

@@ -436,11 +436,14 @@ Browser storage intentionally holds **only** the user's active unsaved working d
 | `localStorage` Key | Managed By | Contents |
 | --- | --- | --- |
 | `pipespec_current_workflow_v3` | `useWorkspacePersistence.ts` | Active local draft (`{ id, updatedAt, workflow, stations, edges }`), saved with a 250 ms debounce and flushed on `beforeunload`. |
-| `pipespec_theme` | `useWorkspacePersistence.ts` | `'light'` or `'dark'`. |
+| `pipespec_user_preferences_v1` | `userPreferences.ts` | Local UI preferences: `themeMode` (`'system' \| 'light' \| 'dark'`), `defaultTargetHarness` (`'opencode' \| 'github-claude'`), and `canvasDefaults` (`snapToGrid`, `showMinimap`, `showArtifactLinks`, `expandStationIo`). Automatically migrates legacy `pipespec_theme` on first load. |
+| `pipespec_theme` | `userPreferences.ts` | Legacy compatibility mirror (`'light'` or `'dark'`; removed when `themeMode === 'system'`). |
 | `pipespec_export_harness` | `useWorkspacePersistence.ts` | Last selected `ExportHarnessPreset` (defaults to `'opencode'`). |
 | `pipespec_panel_layout_v1` | `useWorkspacePersistence.ts` | `{ left: boolean, right: boolean }` sidebar visibility flags. |
+| `pipespec_library_width_v1` / `pipespec_inspector_width_v1` | `EditorWorkspace.tsx` | Custom `{ desktop: number, drawer: number }` pixel widths for resizable editor sidebars. |
+| `pipespec_sidebar_groups_v1` | `LibrarySidebar.tsx` | Expanded/collapsed flags for collapsible Library sidebar sections. |
 | `pipespec_shared_network_policy_v1` | `networkPolicy.ts` | Browser-local advisory air-gapped `WorkflowNetworkPolicy` (defaults to `{ enabled: true, destinations: [] }`). Synchronized across tabs via `window` `storage` events. |
-| `pipespec_editor_tour_v1` | `tourStorage.ts` | Completion/dismissal marker for the 10-step Interactive Editor Tour. |
+| `pipespec_editor_tour_v1` | `tourStorage.ts` | Completion/dismissal marker for the 10-step Interactive Editor Tour (cleared via **Reset local preferences & tour**). |
 | `pipespec_workspace_v2` / `pipespec_pipeline_state_v1` | `workspaceMigrations.ts` | Legacy keys automatically migrated on startup into `pipespec_current_workflow_v3` and removed after save. |
 
 ---

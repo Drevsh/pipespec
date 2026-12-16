@@ -12,11 +12,11 @@ PipeSpec authors, validates, and compiles declarative AI agentic pipeline specif
 +-------------------------------------------------------------------------+
 |                           Browser SPA (React 19)                        |
 |  TopBar | EditorWorkspace | LibraryManagerView | WorkflowsView          |
-|  WorkspaceEditor | Settings (Security / Skills Catalog / API & Sync)    |
+|  WorkspaceEditor | Settings (General / Security / Skills / API & Sync)  |
 |                                                                         |
 |  State Layer:                                                           |
 |   - AuthContext (admin password sign-in, expiring Bearer sessions)      |
-|   - WorkspaceContext (undo/redo historyReducer, uiReducer, selectors)   |
+|   - WorkspaceContext (undo/redo historyReducer, uiReducer, preferences) |
 |   - useWorkspacePersistence (localStorage draft, theme, layout, tour)   |
 |   - useCloudWorkspaceSync (PostgreSQL catalog hydration & writes)       |
 +-------------------+-----------------------------------+-----------------+
@@ -138,6 +138,7 @@ Feature-sliced sub-modules that keep domain logic and focused sub-components coh
 | `src/features/workflows/` | `WorkspacesListView.tsx`, `MergedExportPreviewModal.tsx` — workspace directory cards and merged bundle export preview. |
 | `src/features/workspaces/` | `WorkspaceWizardView.tsx`, `WorkspaceSettingsTab.tsx` — modular Workspace creation wizard and settings controls. |
 | `src/features/mcp/` | `mcpCompatibility.ts`, `mcpHelpers.ts`, `mcpSerializer.ts`, `mcpTemplates.ts`, `mcpValidation.ts` — dual-format MCP JSON parsing, validation, and conversion across OpenCode, VS Code / GitHub Copilot, and Claude Code. |
+| `src/features/settings/` | `GeneralSettings.tsx` — browser-local Appearance (`System` / `Light` / `Dark`), Default Target Harness, Canvas Defaults, and Reset Local Preferences & Tour settings. |
 | `src/features/security/` | `NetworkPolicySettings.tsx` — browser-local advisory air-gapped network allowlist configuration. |
 | `src/features/skillCatalog/` | `SkillCatalogSettings.tsx`, `skillCatalog.ts`, `skillCatalogStore.ts` — external HTTP skill catalog registration, discovery, and one-click import. |
 | `src/features/apiKeys/` | `ApiSyncSettings.tsx` — UI for minting, viewing metadata of, and revoking scoped `ps_live_*` API keys plus synchronizer examples. |
@@ -164,7 +165,7 @@ Most domain logic is framework-agnostic TypeScript with co-located `*.test.ts` u
 - **Compilers & Exporters**: `workflowGenerator.ts`, `harnessPresets.ts`, `harnessRegistry.ts`, `multiWorkflowExporter.ts`, `zipExporter.ts`
 - **Validators & Analyzers**: `pipelineLinter.ts`, `frontmatterValidator.ts`, `stationFrontmatter.ts`, `artifactContracts.ts`, `workflowVariables.ts`, `workflowPolicies.ts`, `networkPolicy.ts`, `mcpConfig.ts`, `binaryFiles.ts`, `skillAttachments.ts`
 - **Importers & Migrations**: `bundleImporter.ts`, `skillPackageUpload.ts`, `markdownParser.ts`, `workspaceMigrations.ts`, `workspaceStore.ts`, `catalogSerializer.ts` *(pure wire-format validator/serializer used by PostgreSQL & backups)*
-- **Editor Helpers**: `bulkStations.ts`, `workflowDirtyState.ts` *(deterministic unpublished-changes diffing against published snapshots)*, `commandPalette.ts`, `droppedBinaryFiles.ts`, `collectionLink.ts`, `workflowCollectionFilters.ts`, `workflowDefaults.ts`, `tagColors.ts`, `tourStorage.ts`
+- **Editor Helpers**: `bulkStations.ts`, `workflowDirtyState.ts` *(deterministic unpublished-changes diffing against published snapshots)*, `userPreferences.ts` *(theme mode, default target harness, and canvas defaults persistence)*, `commandPalette.ts`, `droppedBinaryFiles.ts`, `collectionLink.ts`, `workflowCollectionFilters.ts`, `workflowDefaults.ts`, `tagColors.ts`, `tourStorage.ts`
 - **HTTP API Clients**: `catalogApiClient.ts`, `binaryFileApiClient.ts`, `apiKeyClient.ts`
 
 ### 6. Backend Server & Database (`src/server/`, `src/middleware/`, `src/db/`)

@@ -174,9 +174,18 @@ export function loadLocalCurrentWorkflow(): SavedWorkflowRecord {
   };
 }
 
+export function clearStoredLayoutAndHarness(): void {
+  try {
+    localStorage.removeItem(PANEL_LAYOUT_STORAGE_KEY);
+    localStorage.removeItem(HARNESS_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 /**
- * Persists theme, export harness, panel layout, and ONLY the active current workflow
- * (`workflow`, `stations`, `edges`) to `localStorage` with debounce + unload flush.
+ * Persists export harness, panel layout, resolved dark-mode class, and ONLY the active
+ * current workflow (`workflow`, `stations`, `edges`) to `localStorage` with debounce + unload flush.
  */
 export function useWorkspacePersistence(params: {
   activeWorkflowId: string;
@@ -191,11 +200,6 @@ export function useWorkspacePersistence(params: {
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
-    try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
-    } catch {
-      // ignore storage quota failures
-    }
   }, [theme]);
 
   useEffect(() => {

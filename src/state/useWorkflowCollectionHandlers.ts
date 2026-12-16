@@ -2,7 +2,8 @@ import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import type { ImportCommitMode } from '../components/ImportModal';
 import type { CreateWorkflowInput } from '../components/NewWorkflowModal';
 import type { WorkflowCollectionInput } from '../components/WorkspaceEditor';
-import { PIPELINE_PRESETS } from '../data/starterLibrary';
+import { createInitialPipelineState, PIPELINE_PRESETS } from '../data/starterLibrary';
+import type { PublicCatalogData } from '../utils/catalogApiClient';
 import type {
   ExportHarnessPreset,
   MarkdownDefinition,
@@ -43,6 +44,7 @@ import type { EditorUiAction } from './uiReducer';
 
 export interface UseWorkflowCollectionHandlersDeps {
   state: PipelineState;
+  historyPast: PipelineState[];
   workspace: WorkspaceCollection;
   activeWorkflowId: string;
   setActiveWorkflowId: (id: string) => void;
@@ -59,6 +61,7 @@ export interface UseWorkflowCollectionHandlersDeps {
   canEditCollection: (collectionId: string) => boolean;
   canDeleteCollection: (collectionId: string) => boolean;
   isWorkflowPublished: (workflowId: string) => boolean;
+  fetchFreshCatalog: () => Promise<PublicCatalogData | null>;
   persistWorkflow: (record: SavedWorkflowRecord) => Promise<boolean>;
   removeWorkflow: (workflowId: string) => Promise<boolean>;
   persistWorkflowCollection: (collection: WorkflowCollection) => Promise<boolean>;
@@ -73,6 +76,7 @@ export interface UseWorkflowCollectionHandlersDeps {
 export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandlersDeps) {
   const {
     state,
+    historyPast,
     workspace,
     activeWorkflowId,
     setActiveWorkflowId,
@@ -89,6 +93,7 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
     canEditCollection,
     canDeleteCollection,
     isWorkflowPublished,
+    fetchFreshCatalog,
     persistWorkflow,
     removeWorkflow,
     persistWorkflowCollection,
@@ -932,8 +937,84 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
     ],
   );
 
+  const handleDiscardAndReloadWorkflow = useCallback(async () => {
+    const freshCatalog = await fetchFreshCatalog();
+    const definitions = freshCatalog ? freshCatalog.definitions : state.definitions;
+    const mcpServers = freshCatalog ? freshCatalog.mcpServers : state.mcpServers || [];
+    const binaryFiles = freshCatalog ? freshCatalog.binaryFiles : state.binaryFiles || [];
+
+    if (isWorkflowPublished(activeWorkflowId)) {
+      const freshRemote =
+        freshCatalog?.workflows.find((w) => w.id === activeWorkflowId) ??
+        remoteWorkflows.find((w) => w.id === activeWorkflowId);
+      if (!freshRemote) {
+        showNotice('This workflow no longer exists in the shared database; kept current draft.');
+        return;
+      }
+      const nextState = applyMandatoryWorkflowPolicies({
+        ...freshRemote.state,
+        definitions,
+        mcpServers,
+        binaryFiles,
+      });
+      setActiveUpdatedAt(freshRemote.updatedAt);
+      setHistory(createHistoryState(nextState));
+      setExportHarness(
+        getDefaultExportHarness(nextState.workflow.targetHarness || 'opencode'),
+      );
+      dispatchUi({
+        type: 'SELECT_STATION',
+        stationId: nextState.stations[0]?.id ?? null,
+      });
+      showNotice(
+        `Discarded local changes and reloaded "${nextState.workflow.title || 'Untitled AI Pipeline'}"`,
+      );
+      return;
+    }
+
+    const baseDraft =
+      historyPast.length > 0
+        ? historyPast[0]
+        : activeWorkflowId === 'wf-default'
+          ? createInitialPipelineState()
+          : state;
+    const nextState = applyMandatoryWorkflowPolicies({
+      workflow: JSON.parse(JSON.stringify(baseDraft.workflow)),
+      stations: JSON.parse(JSON.stringify(baseDraft.stations)),
+      edges: JSON.parse(JSON.stringify(baseDraft.edges)),
+      definitions,
+      mcpServers,
+      binaryFiles,
+    });
+    setActiveUpdatedAt(new Date().toISOString());
+    setHistory(createHistoryState(nextState));
+    setExportHarness(
+      getDefaultExportHarness(nextState.workflow.targetHarness || 'opencode'),
+    );
+    dispatchUi({
+      type: 'SELECT_STATION',
+      stationId: nextState.stations[0]?.id ?? null,
+    });
+    showNotice(
+      `Reloaded "${nextState.workflow.title || 'Untitled AI Pipeline'}"`,
+    );
+  }, [
+    fetchFreshCatalog,
+    state,
+    historyPast,
+    activeWorkflowId,
+    isWorkflowPublished,
+    remoteWorkflows,
+    setActiveUpdatedAt,
+    setHistory,
+    setExportHarness,
+    dispatchUi,
+    showNotice,
+  ]);
+
   return {
     handlePublishWorkflow,
+    handleDiscardAndReloadWorkflow,
     handleSaveWorkflowCollection,
     handleAssignWorkflowsToCollection,
     handleDeleteWorkflowCollection,

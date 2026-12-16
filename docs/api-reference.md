@@ -84,6 +84,8 @@ PipeSpec accepts two Bearer token types in the `Authorization: Bearer <token>` h
 | **API Keys** | `GET /api/v1/api-keys` | Admin Session | List admin's API keys (metadata only) |
 | **API Keys** | `POST /api/v1/api-keys` | Admin Session | Mint a new scoped API key (returns secret once) |
 | **API Keys** | `DELETE /api/v1/api-keys/:id` | Admin Session | Revoke an API key |
+| **CLI Scripts** | `GET /scripts/download-workspace.sh` *(alias `/api/v1/scripts/download-workspace.sh`)* | Public | Served interactive Bash script to select, download, and unzip a Workspace (`?download=1` for attachment) |
+| **CLI Scripts** | `GET /scripts/download-workspace.ps1` *(alias `/api/v1/scripts/download-workspace.ps1`)* | Public | Served interactive PowerShell (5.1+ / 7+) script to select, download, and unzip a Workspace (`?download=1` for attachment) |
 | **Dev Mock** | `GET /api/demo-skill-catalog/*` | Dev Only | Local CORS-enabled mock HTTP skill catalog (`NODE_ENV !== 'production'`) |
 
 ---
@@ -269,6 +271,38 @@ All routes require an active admin session (`API keys return 403`). Maximum **25
   ```
   Returns `201 Created` with `{ "apiKey": { ... }, "secret": "ps_live_..." }`. **The `secret` is shown once and cannot be retrieved again.**
 - **`DELETE /api/v1/api-keys/:id`** — Soft-revokes the key (`revokedAt = now()`).
+
+---
+
+### Served CLI Workspace Downloader Scripts (`/scripts/*` & `/api/v1/scripts/*`)
+
+PipeSpec serves ready-to-run **Bash** and **PowerShell** scripts with the server's validated origin URL pre-configured:
+
+- **`GET /scripts/download-workspace.sh`** (`text/x-shellscript; charset=utf-8`, alias `/api/v1/scripts/download-workspace.sh`)
+- **`GET /scripts/download-workspace.ps1`** (`text/plain; charset=utf-8`, alias `/api/v1/scripts/download-workspace.ps1`)
+- Append `?download=1` to receive `Content-Disposition: attachment` for saving the script locally.
+
+Both scripts query `GET /api/v1/collections`, interactively prompt the user to select a Workspace and export target harness (pre-selecting the Workspace's preferred harness), download `/api/v1/collections/:id/bundle?format=zip`, validate archive entries against path traversal, prompt before overwriting existing files, and unzip directly into the current directory (or `--dir` / `-OutDir`).
+
+Optional CLI flags and environment variables (`PIPESPEC_URL`, `PIPESPEC_API_KEY`, `PIPESPEC_WORKSPACE`, `PIPESPEC_HARNESS`, `PIPESPEC_DIR`) allow non-interactive use in CI/CD:
+
+```bash
+# Interactive (Bash)
+curl -fsSL 'https://your-pipespec-host/scripts/download-workspace.sh' | bash
+
+# Non-interactive (Bash)
+curl -fsSL 'https://your-pipespec-host/scripts/download-workspace.sh' | bash -s -- \
+  --workspace platform-engineering --harness opencode --force
+```
+
+```powershell
+# Interactive (PowerShell 5.1+ / 7+)
+irm 'https://your-pipespec-host/scripts/download-workspace.ps1' | iex
+
+# Non-interactive (PowerShell)
+& ([scriptblock]::Create((irm 'https://your-pipespec-host/scripts/download-workspace.ps1'))) `
+  -Workspace platform-engineering -Harness opencode -Force
+```
 
 ---
 

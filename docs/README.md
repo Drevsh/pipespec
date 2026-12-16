@@ -19,7 +19,7 @@ Welcome to the PipeSpec documentation suite. PipeSpec is a visual authoring stud
 
 | Guide | What It Covers |
 | --- | --- |
-| [PipeSpec Feature Handbook](./handbook.md) | Task-oriented walkthrough of every UI view and workflow: Editor & Canvas, Optional Stations, Multi-Select, Shortcuts & Command Palette, Inspector & Read-Only Preview, Library, Workflows, Workspaces (3-step wizard & 6-tab editor), Export/Import, and Settings. |
+| [PipeSpec Feature Handbook](./handbook.md) | Task-oriented walkthrough of every UI view and workflow: Editor & Canvas (including Discard & reload and Canvas Defaults), Optional Stations, Multi-Select, Shortcuts & Command Palette, Dedicated Editor Tabs, Inspector & Read-Only Preview, Library, Workflows, Workspaces (3-step wizard & 6-tab editor), Export/Import, and Settings (General, Security, Skills Catalog, API & Sync). |
 
 ### Part III — Security, Operations & Living Plan
 
@@ -34,5 +34,5 @@ Welcome to the PipeSpec documentation suite. PipeSpec is a visual authoring stud
 
 - **New to PipeSpec?** Start with the [Feature Handbook](./handbook.md) (Chapters 1–3) to learn the Editor, Stations, Inspector, and Export flow.
 - **Authoring Agents, Skills & Workspaces?** Read [Feature Handbook — Managing the Shared Library](./handbook.md#7-managing-the-shared-library), [Organizing Workflows & Workspaces](./handbook.md#8-organizing-workflows--workspaces), and [Capabilities — Frontmatter & Linting](./capabilities.md#3-pipeline-linter-15-diagnostic-rules).
-- **Building an External Synchronizer or CI Integration?** Jump directly to [REST API & Synchronizer Protocol](./api-reference.md#external-synchronizer-integration-guide) or [Settings: API & Sync](./handbook.md#10-settings-security-skills-catalog--api-sync).
+- **Building an External Synchronizer or CI Integration?** Jump directly to [REST API & Synchronizer Protocol](./api-reference.md#external-synchronizer-integration-guide) or [Settings: API & Sync](./handbook.md#104-api--sync--personal-api-keys--external-synchronizers).
 - **Contributing Code or Deploying PipeSpec?** Read [Project Structure & Architecture](./project-structure.md) and [Security Model, Operations & Development Guide](./security-and-operations.md).

@@ -15,7 +15,7 @@ Welcome to the **PipeSpec Feature Handbook**. This guide walks through every con
 7. [Managing the Shared Library](#7-managing-the-shared-library)
 8. [Organizing Workflows & Workspaces](#8-organizing-workflows--workspaces)
 9. [Exporting & Importing Agent-Ready Bundles](#9-exporting--importing-agent-ready-bundles)
-10. [Settings: Security, Skills Catalog & API Sync](#10-settings-security-skills-catalog--api-sync)
+10. [Settings: General, Security, Skills Catalog & API Sync](#10-settings-general-security-skills-catalog--api-sync)
 11. [End-to-End Walkthrough & Troubleshooting FAQ](#11-end-to-end-walkthrough--troubleshooting-faq)
 
 ---
@@ -52,9 +52,9 @@ PipeSpec is organized around five primary views in the top navigation bar, plus 
 | **Library** | Full-page catalog manager for authoring, validating, uploading, and organizing all 6 resource types. |
 | **Workflows** | Browse, filter, search, duplicate, switch, publish, or organize saved workflows (both local drafts and published shared workflows). |
 | **Workspaces** | Bundle multiple workflows together with Workspace-wide Agents, Skills, MCP Servers, and Files into a single repository export with shareable links. |
-| **Settings** | Configure **Security** (air-gapped network policy), **Skills catalog** (external HTTP skill repositories), and **API & Sync** (personal API keys & `curl` sync templates). |
+| **Settings** | Configure **General** (appearance, default target harness, canvas defaults, local preferences & tour reset), **Security** (air-gapped network policy), **Skills catalog** (external HTTP skill repositories), and **API & Sync** (personal API keys & `curl` sync templates). |
 | **Tour (`?`)** | Re-open the 10-step Interactive Editor Tour at any time. |
-| **Theme Toggle (Sun / Moon)** | Switch between Light Mode and Dark Mode (persisted in your browser). |
+| **Theme Toggle (Sun / Moon)** | Quick-toggle between Light Mode and Dark Mode (synchronized with **Settings → General → Appearance**, which also supports automatic **System** mode). |
 | **Import** | Load `.zip` bundles, native `.opencode/` / `.claude/` / `.github/` folders, `pipeline.json`, MCP configs, or Markdown files. |
 | **Sign-In / Account Menu** | Sign in as `admin` with the provisioned password to publish workflows, contribute library items, create Workspaces, and mint API keys. No registration is available. |
 | **Export Bundle** | Preview the exact generated directory tree and download a compiled `.zip` bundle or standalone `WORKFLOW.md`. |
@@ -99,6 +99,8 @@ You can minimize, step backward/forward, skip, or relaunch the tour at any time 
 
 The **Editor** is PipeSpec's primary authoring environment, combining three resizable panes—**Library Sidebar** (left), **Pipeline Canvas** (center), and **Inspector Panel** (right)—separated by draggable resize handles. Press **`[`** to collapse/expand the Library sidebar and **`]`** to collapse/expand the Inspector panel.
 
+![PipeSpec Visual Pipeline Editor showing the Library sidebar, workflow sub-header with Reload and Global scope controls, expanded station I/O cards, dashed artifact dependency links, corner minimap, and Station Inspector](./images/editor-canvas-defaults.png)
+
 ### Workflow Sub-Header Bar (Above the Canvas)
 
 Directly above the canvas sits the workflow context strip:
@@ -107,9 +109,13 @@ Directly above the canvas sits the workflow context strip:
 - **Target Harness Badge** (e.g., `>_ OpenCode`): Shows the active compatibility target (`OpenCode` or `GitHub / Claude`). Clicking it jumps straight to the Inspector's **`Workflow`** tab so you can change the target harness without losing your canvas selection.
 - **Sync Status & Unpublished Changes Indicator**: Displays `Local draft` (with `Sign in to publish` when signed out, or a one-click **Publish / Update DB** control when signed in). When a published workflow has local edits that differ from its last saved PostgreSQL snapshot, an explicit **`Unpublished changes`** indicator appears right beside **`Update DB`**.
 - **`Ctrl+K` Button**: Opens the global Command Palette.
-- **`New` Button**: Opens the New Workflow modal to start from a blank canvas or a curated preset (e.g., *Feature Delivery Pipeline*, *Research & Architecture Review*, *Bug Triage & Hotfix*).
+- **`Reload` / `Discard` (`Discard & reload`) Button**: Refreshes the active workflow and shared catalog. When local edits exist (either unpublished edits to a shared workflow or session edits on a local draft), the button highlights in amber and opens a confirmation dialog before discarding your changes and reloading the latest saved version from PostgreSQL (or reverting a local draft to its initial state).
+
+![Discard changes and reload workflow confirmation dialog triggered from the Editor sub-header bar](./images/editor-discard-reload.png)
+
+- **`New` Button**: Opens the New Workflow modal pre-selected with your **Default Target Harness** (configured in **Settings → General**) to start from a blank canvas or a curated preset (e.g., *Feature Delivery Pipeline*, *Research & Architecture Review*, *Bug Triage & Hotfix*).
 - **Add to Workspace Button** (layers icon): Opens the **Add to Workspace** popover so you can immediately include the current workflow in one or more Workspaces.
-- **`Global (N)` Scope Popover**: Shows the total count of workflow-wide resources (hovering reveals a compact per-category breakdown tooltip for Global Agents, Global Skills, Workflow Policies, MCP Servers, and Global Files). Click it to open the popover, where every attached resource is clickable to inspect or edit in place (with remove controls), or drag items from the Library / files from your computer directly onto the `Global` button to attach them workflow-wide.
+- **`Global (N)` Scope Popover**: Shows the total count of workflow-wide resources (hovering reveals a compact per-category breakdown tooltip for Global Agents, Global Skills, Workflow Policies, MCP Servers, and Global Files). Click it to inspect or remove currently attached global resources. To **add** new global items, use the **Library drawer** (`Global` / `+ Workflow` controls) or drag items from the Library / files from your computer directly onto the `Global` button.
 
 ### Left Pane: The Library Sidebar
 
@@ -367,15 +373,21 @@ Click **Library** in the top navigation bar to open the full-page **Markdown Lib
 
 > **Permissions Reminder:** Anyone can view and preview every shared library item. Creating, uploading, editing, or deleting shared items requires signing in as admin. Existing shared data belongs to admin after migration.
 
-Station, agent, and skill editor tabs open in **Source** view by default; switch to **Split** or **Preview** to check formatting.
+Station, AI Agent, and Skill definitions open in dedicated full-page **Editor Tabs** listed in the **Open Editor Tabs Bar** directly below the top navigation bar (alongside **`Pipeline Editor`**), letting you work on multiple definitions without losing your place on the canvas:
+
+- **View Modes**: Switch seamlessly between **`Source`** (default), **`Split`** (side-by-side Markdown + live rendered preview), and **`Preview`**.
+- **Specialized Side Panels**: Station tabs provide structured **Artifact Contracts (`inputs` / `outputs`)** editors; Agent tabs include structured **Frontmatter & Tool/Permission** controls with live dual-harness validation; Skill tabs include **Skill Identity**, **Attached Files (`N / 50`)**, and **Harness Spec Validation**.
+- **Unsaved-Changes Protection & Deep Links**: Closing a dirty editor tab prompts for confirmation so edits are never accidentally lost, and any station, agent, or skill can be opened directly via `?edit=<definitionId>`.
+
+![Dedicated Skill Editor Tab in Split view showing the Open Editor Tabs Bar, Skill Identity, Attached Files, Harness Spec Validation, raw SKILL.md source, and live rendered preview](./images/definition-editor-tab.png)
 
 1. **Stations (`.md`)**:
-   - Click **`+ New`** to author a station with Markdown instructions, tags, and YAML frontmatter `inputs` / `outputs` artifact contracts.
+   - Click **`+ New`** to author a station in a dedicated Station editor tab with Markdown instructions, tags, and YAML frontmatter `inputs` / `outputs` artifact contracts.
    - Click **`Upload .md`** to batch-upload existing station Markdown files. If any uploaded file is missing required station frontmatter (`name`, `inputs`, `outputs`), PipeSpec automatically opens the **Station Upload Review Modal** so you can standardize metadata cleanly before saving to the shared catalog.
 2. **AI Agents (`.md`)**:
-   - Edit agent prompts and YAML frontmatter with real-time validation against both **OpenCode** (`mode`, `description`, `model`, `tools`, `permission`) and **GitHub Copilot / Claude Code** (`name`, `description`, `tools`, `model`) specifications.
+   - Edit agent prompts and YAML frontmatter in a dedicated Agent editor tab with real-time validation against both **OpenCode** (`mode`, `description`, `model`, `tools`, `permission`) and **GitHub Copilot / Claude Code** (`name`, `description`, `tools`, `model`) specifications.
 3. **Skills (`SKILL.md`, `.zip` Packages & Attached Binary Files)**:
-   - Author procedural skills with validated kebab-case `name` and concise `description` frontmatter.
+   - Author procedural skills in a dedicated Skill editor tab with validated kebab-case `name` and concise `description` frontmatter.
    - **Packaged Skill Uploads** (available on the **Skills** tab dropzone and the **Upload** button):
      - **Single `.zip` package**: Upload a `.zip` archive containing **exactly one `SKILL.md`** plus optional binary/reference files (up to **50 files**, **10 MB per file**, **50 MB uncompressed total**). Subfolders inside the ZIP (e.g., `scripts/check.py`, `templates/report.json`) are preserved as each attachment's relative path inside the skill folder.
      - **One `.md` + binary files (multi-file drag-and-drop)**: Drag or select **one** skill Markdown file together with one or more binary/reference files to create a new Skill with those files automatically uploaded to the Files library and attached to the Skill.
@@ -384,13 +396,13 @@ Station, agent, and skill editor tabs open in **Source** view by default; switch
 
    ![Library Skills tab showing packaged .zip or .md + binary upload dropzone and attached file badges](./images/library-skills.png)
 
-   - **Managing Attached Files in the Skill Editor**:
+   - **Managing Attached Files in the Skill Editor Tab**:
      - Open an editable Skill in its editor tab to manage **Attached Files** (`N / 50`) alongside the Markdown editor.
      - **Drag and drop** files from your desktop—or existing files from the Library—onto the editor or its **Attached Files** dropzone.
      - Click **`Upload file`** to choose files from disk, or use the existing-file selector to link shared files without re-uploading. Edit attachment paths (e.g., `scripts/lint.sh`) or detach files individually.
      - All files uploaded with a Skill also appear in the general **Files** library so they can be reused across skills, stations, workflows, and Workspaces.
 
-   - You can also import community or internal skills directly from external HTTPS catalogs via **Settings → Skills catalog** (see [Chapter 10](#10-settings-security-skills-catalog--api-sync)).
+   - You can also import community or internal skills directly from external HTTPS catalogs via **Settings → Skills catalog** (see [Chapter 10](#10-settings-general-security-skills-catalog--api-sync)).
 4. **Workflow Policies (`.md`)**:
    - Define cross-cutting engineering standards (e.g., *Security Review*, *Zero-PII Logging*, *Air-Gapped Execution*).
    - Toggle the **Mandatory** flag when creating or editing a policy to enforce automatic attachment on every workflow.
@@ -406,7 +418,7 @@ Station, agent, and skill editor tabs open in **Source** view by default; switch
 6. **Binary Files (`Files` tab)**:
    - Upload any file up to **10 MB** (PDFs, architecture PNGs/SVGs, JSON schemas, sample fixtures, helper scripts, spreadsheets).
    - Files are stored in PostgreSQL and automatically downloaded and packaged into `files/` (or inside the skill's folder when linked to a Skill) whenever you export a workflow or Workspace `.zip` bundle.
-   - Like MCP Servers, the Library **Files** tab focuses on managing shared catalog assets. Assign files to stations or globally to a workflow from the **Editor**, attach them to a Skill in the **Edit Skill** modal, or attach them Workspace-wide in **Workspaces**.
+   - Like MCP Servers, the Library **Files** tab focuses on managing shared catalog assets. Assign files to stations or globally to a workflow from the **Editor**, attach them to a Skill in its **Skill editor tab**, or attach them Workspace-wide in **Workspaces**.
 
    ![Library Files tab displaying clean catalog table for uploading, downloading, editing, and deleting shared binary assets](./images/library-files.png)
 
@@ -470,6 +482,13 @@ https://your-pipespec-host/?collection=platform-engineering
 ```
 
 Sending that link to a teammate opens PipeSpec directly on that Workspace's detail view, ready to browse or export.
+
+#### Downloading a Workspace from the Terminal (Bash & PowerShell)
+
+Both the **Workspaces** view (list and detail pages) and **Settings → API & Sync** include a **CLI Workspace Downloader** panel with copyable **Bash** and **PowerShell** commands and direct script download links (`/scripts/download-workspace.sh` and `/scripts/download-workspace.ps1`):
+
+- **Interactive mode**: Lists all available Workspaces, prompts you to choose one, prompts for the export target harness with the Workspace's default pre-selected, downloads the `.zip` bundle, checks for conflicts before overwriting, and unzips directly into your current directory.
+- **Non-interactive mode**: Pass `--workspace` / `-Workspace`, `--harness` / `-Harness`, `--dir` / `-OutDir`, `--force` / `-Force`, `--list` / `-List`, or `PIPESPEC_API_KEY` for scripted or CI workflows.
 
 ---
 
@@ -538,11 +557,28 @@ Before committing, PipeSpec shows a full preview of detected definitions, target
 
 ---
 
-## 10. Settings: Security, Skills Catalog & API Sync
+## 10. Settings: General, Security, Skills Catalog & API Sync
 
-Click **Settings** in the top navigation bar to configure organization-wide guardrails, remote skill discovery, and external synchronization.
+Click **Settings** in the top navigation bar to personalize your local authoring workspace and configure organization-wide guardrails, remote skill discovery, and external synchronization.
 
-### 10.1 Security — Advisory Air-Gapped Network Policy
+### 10.1 General — Appearance, Default Harness, Canvas Defaults & Local Reset
+
+Open **Settings → General** (selected by default) to customize browser-local preferences stored under `pipespec_user_preferences_v1`:
+
+![Settings General view showing Appearance theme mode, Default Target Harness, Canvas Defaults toggles, and Local Preferences & Tour reset controls](./images/settings-general.png)
+
+- **Appearance**: Choose **`System`** (automatically follows your operating system `prefers-color-scheme` in real time), **`Light`**, or **`Dark`**. Using the quick Sun/Moon toggle in the top bar stays synchronized with this setting.
+- **Default Target Harness**: Choose **`OpenCode`** or **`GitHub / Claude`** as the pre-selected harness whenever you create a new blank workflow (from the Editor, Command Palette, Workflows view, or Workspaces view). Existing workflows and cloned workflows retain their own target harness.
+- **Canvas Defaults**: Configure the initial state of editor canvas overlays and snapping whenever the Editor opens:
+  - **`Snap stations to grid`**: Align stations to the 24px grid when dragging or placing (enabled by default).
+  - **`Show minimap`**: Display the collapsible corner overview minimap by default.
+  - **`Show artifact dependency links`**: Overlay dashed upstream-to-downstream artifact arcs across stations by default.
+  - **`Expand station I/O cards`**: Open every station card's `Inputs & outputs` drawer by default so artifact contracts are immediately visible on the canvas.
+- **Local Preferences & Tour**:
+  - **`Reset local preferences & tour`**: Uses an inline two-step confirmation to restore appearance, default harness, canvas defaults, sidebar layout, export harness, and onboarding tour status to their defaults on this browser—without touching your current workflow draft or any shared PostgreSQL records.
+  - **`Start / Replay editor tour`**: Jumps straight into the Editor and launches the 10-step Interactive Editor Tour.
+
+### 10.2 Security — Advisory Air-Gapped Network Policy
 
 Open **Settings → Security** to manage PipeSpec's browser-local **Air-gapped network policy**:
 
@@ -565,7 +601,7 @@ Open **Settings → Security** to manage PipeSpec's browser-local **Air-gapped n
 - **Inspecting Synthesized OpenCode Permissions**: Expand **`OpenCode permissions`** to preview the exact `permission` block synthesized into `opencode.json` (`webfetch`, `websearch`, `browser`, and `execute` denied by default; exact `webfetch` URLs allowed for HTTP/HTTPS destinations that include `GET`).
 - **Important Security Boundary**: This policy is **advisory** (embedded in `WORKFLOW.md` and `opencode.json`) and stored locally in your browser (`pipespec_shared_network_policy_v1`). Always enforce hard egress rules in your container, firewall, or CI runner as well.
 
-### 10.2 Skills Catalog — Importing Remote `SKILL.md` Collections
+### 10.3 Skills Catalog — Importing Remote `SKILL.md` Collections
 
 Open **Settings → Skills catalog** to connect PipeSpec to external HTTP skill registries:
 
@@ -579,11 +615,15 @@ Open **Settings → Skills catalog** to connect PipeSpec to external HTTP skill 
    - Supporting files appear in the Library **Files** tab and the skill's **Attached Files** section. Reimporting updates the same skill and files; files removed from the catalog remain in the Library but are no longer attached to the imported skill.
    - Imports allow up to 200 skills, 50 supporting files per skill, 200 supporting files overall, 10 MB per supporting file, and 20 MB total. Paths must be portable relative paths without traversal or hidden segments. A missing or invalid supporting file aborts the import rather than saving an incomplete skill.
 
-### 10.3 API & Sync — Personal API Keys & External Synchronizers
+### 10.4 API & Sync — Personal API Keys & External Synchronizers
 
-Open **Settings → API & Sync** to integrate PipeSpec with CI/CD pipelines, GitOps bots, or a local synchronizer daemon:
+Open **Settings → API & Sync** to pull Workspaces from the terminal or integrate PipeSpec with CI/CD pipelines, GitOps bots, or a local synchronizer daemon:
 
 ![Settings API & Sync view showing live Base URL, Sync revision/ETag, interactive curl snippet tabs, and endpoint reference](./images/settings-api-sync.png)
+
+#### CLI Workspace Downloader (Bash & PowerShell)
+
+At the top of **Settings → API & Sync**, switch between **Bash** (`curl -fsSL ... | bash`) and **PowerShell** (`irm ... | iex`) to copy interactive or flag-driven one-liners or download the served `download-workspace.sh` / `download-workspace.ps1` script files directly.
 
 #### Live Sync Status & Copyable `curl` Templates
 

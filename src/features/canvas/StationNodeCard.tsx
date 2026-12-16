@@ -42,6 +42,7 @@ interface StationNodeCardProps {
   lintSeverity?: LintSeverity;
   stationDiagnostics?: LintDiagnostic[];
   artifactContract?: StationArtifactContract;
+  defaultArtifactsExpanded?: boolean;
   onTraceArtifact?: (stationId: string, kind: 'input' | 'output', name: string) => void;
   onClearArtifactTrace?: () => void;
   onMissingArtifact?: (stationId: string) => void;
@@ -83,6 +84,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   lintSeverity,
   stationDiagnostics = [],
   artifactContract,
+  defaultArtifactsExpanded = false,
   onTraceArtifact,
   onClearArtifactTrace,
   onMissingArtifact,
@@ -110,6 +112,13 @@ export const StationNodeCard = React.memo(function StationNodeCard({
   const [isEditingLabel, setIsEditingLabel] = useState(false);
   const [draftLabel, setDraftLabel] = useState(station.label);
   const labelInputRef = useRef<HTMLInputElement>(null);
+  const artifactsDetailsRef = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    if (defaultArtifactsExpanded && artifactsDetailsRef.current) {
+      artifactsDetailsRef.current.open = true;
+    }
+  }, [defaultArtifactsExpanded]);
 
   useEffect(() => {
     if (isEditingLabel) {
@@ -415,7 +424,12 @@ export const StationNodeCard = React.memo(function StationNodeCard({
 
       {/* Station Assignments Body */}
       <div className="px-3.5 py-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2 text-xs">
-        <details data-station-artifacts="true" className="group" onClick={(event) => event.stopPropagation()}>
+        <details
+          ref={artifactsDetailsRef}
+          data-station-artifacts="true"
+          className="group"
+          onClick={(event) => event.stopPropagation()}
+        >
           <summary
             data-testid={`station-artifacts-toggle-${station.id}`}
             className="flex items-center justify-between gap-2 cursor-pointer list-none text-[11px] font-medium text-slate-600 dark:text-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"

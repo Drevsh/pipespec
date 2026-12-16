@@ -15,7 +15,7 @@ import {
   readCollectionQueryParam,
   stripCollectionQueryParam,
 } from './utils/collectionLink';
-import { readTourSeen, saveTourSeen } from './utils/tourStorage';
+import { clearTourSeen, readTourSeen, saveTourSeen } from './utils/tourStorage';
 
 const DefinitionEditorWorkspace = lazy(() =>
   import('./features/definitionEditors/DefinitionEditorWorkspace').then((m) => ({
@@ -37,6 +37,11 @@ const WorkflowsView = lazy(() =>
 );
 const ApiSyncSettings = lazy(() =>
   import('./features/apiKeys/ApiSyncSettings').then((m) => ({ default: m.ApiSyncSettings })),
+);
+const GeneralSettings = lazy(() =>
+  import('./features/settings/GeneralSettings').then((m) => ({
+    default: m.GeneralSettings,
+  })),
 );
 const NetworkPolicySettings = lazy(() =>
   import('./features/security/NetworkPolicySettings').then((m) => ({
@@ -63,7 +68,11 @@ function ViewLoadingFallback() {
 function AppShell() {
   const {
     theme,
+    setThemeMode,
     toggleTheme,
+    userPreferences,
+    updateUserPreferences,
+    resetLocalPreferences,
     exportHarness,
     setExportHarness,
     workspace,
@@ -115,9 +124,15 @@ function AppShell() {
     handleReloadCatalog,
   } = useWorkspace();
   const { user, requestSignIn } = useAuth();
-  const [settingsTab, setSettingsTab] = useState<'security' | 'skills' | 'api'>('security');
+  const [settingsTab, setSettingsTab] = useState<'general' | 'security' | 'skills' | 'api'>('general');
   const [tourOpen, setTourOpen] = useState(false);
   const [hasSeenTour, setHasSeenTour] = useState(readTourSeen);
+  const handleResetLocalPreferences = useCallback(() => {
+    resetLocalPreferences();
+    clearTourSeen();
+    setHasSeenTour(false);
+    showNotice('Reset local preferences and editor tour');
+  }, [resetLocalPreferences, showNotice]);
   const workspaceDirtyRef = useRef(false);
   const [pendingNavAction, setPendingNavAction] = useState<(() => void) | null>(null);
   const handleWorkspaceDirtyChange = useCallback((dirty: boolean) => {
@@ -296,19 +311,61 @@ function AppShell() {
         <main className="flex-1 overflow-y-auto bg-slate-50 dark:bg-slate-950">
           <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 sm:space-y-6">
             <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">Settings</h1>
-            <nav className="flex gap-2 border-b border-slate-200 dark:border-slate-700" aria-label="Settings sections">
-              <button type="button" aria-pressed={settingsTab === 'security'}
+            <nav className="flex gap-2 border-b border-slate-200 dark:border-slate-700 overflow-x-auto" aria-label="Settings sections">
+              <button
+                type="button"
+                data-testid="settings-tab-general"
+                aria-pressed={settingsTab === 'general'}
+                onClick={() => setSettingsTab('general')}
+                className={`px-3 py-2 text-sm font-medium border-b-2 whitespace-nowrap ${settingsTab === 'general' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'}`}
+              >
+                General
+              </button>
+              <button
+                type="button"
+                data-testid="settings-tab-security"
+                aria-pressed={settingsTab === 'security'}
                 onClick={() => setSettingsTab('security')}
-                className={`px-3 py-2 text-sm font-medium border-b-2 ${settingsTab === 'security' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent'}`}>Security</button>
-              <button type="button" aria-pressed={settingsTab === 'skills'}
+                className={`px-3 py-2 text-sm font-medium border-b-2 whitespace-nowrap ${settingsTab === 'security' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'}`}
+              >
+                Security
+              </button>
+              <button
+                type="button"
+                data-testid="settings-tab-skills"
+                aria-pressed={settingsTab === 'skills'}
                 onClick={() => setSettingsTab('skills')}
-                className={`px-3 py-2 text-sm font-medium border-b-2 ${settingsTab === 'skills' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent'}`}>Skills catalog</button>
-              <button type="button" aria-pressed={settingsTab === 'api'}
+                className={`px-3 py-2 text-sm font-medium border-b-2 whitespace-nowrap ${settingsTab === 'skills' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'}`}
+              >
+                Skills catalog
+              </button>
+              <button
+                type="button"
+                data-testid="settings-tab-api"
+                aria-pressed={settingsTab === 'api'}
                 onClick={() => setSettingsTab('api')}
-                className={`px-3 py-2 text-sm font-medium border-b-2 ${settingsTab === 'api' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent'}`}>API &amp; Sync</button>
+                className={`px-3 py-2 text-sm font-medium border-b-2 whitespace-nowrap ${settingsTab === 'api' ? 'border-blue-600 text-blue-700 dark:text-blue-400' : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'}`}
+              >
+                API &amp; Sync
+              </button>
             </nav>
             <Suspense fallback={<ViewLoadingFallback />}>
-              {settingsTab === 'security' ? (
+              {settingsTab === 'general' ? (
+                <GeneralSettings
+                  preferences={userPreferences}
+                  resolvedTheme={theme}
+                  hasSeenTour={hasSeenTour}
+                  onChangeThemeMode={setThemeMode}
+                  onChangeDefaultHarness={(defaultTargetHarness) =>
+                    updateUserPreferences({ defaultTargetHarness })
+                  }
+                  onChangeCanvasDefaults={(canvasDefaults) =>
+                    updateUserPreferences({ canvasDefaults })
+                  }
+                  onResetLocalPreferences={handleResetLocalPreferences}
+                  onStartTour={handleOpenTour}
+                />
+              ) : settingsTab === 'security' ? (
                 <NetworkPolicySettings policy={sharedNetworkPolicy} onChange={updateSharedNetworkPolicy} />
               ) : settingsTab === 'skills' ? (
                 <SkillCatalogSettings userId={user?.uid ?? null} canContribute={canContribute} onImport={handleImportCatalogSkills} />
@@ -432,7 +489,7 @@ function AppShell() {
             onOpenNewWorkflow={(opts) =>
               openModal({
                 type: 'new-workflow',
-                initialHarness: opts?.initialHarness ?? activeWorkflowHarness,
+                initialHarness: opts?.initialHarness ?? userPreferences.defaultTargetHarness,
                 initialPresetId: opts?.initialPresetId ?? 'blank',
                 initialSourceWorkflowId: opts?.initialSourceWorkflowId,
                 workspaceId: opts?.workspaceId,

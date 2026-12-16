@@ -139,6 +139,7 @@ export type EditorUiAction =
 export function createInitialEditorUiState(options: {
   initialStationId: string | null;
   initialPanelLayout: { left: boolean; right: boolean };
+  initialSnapToGrid?: boolean;
 }): EditorUiState {
   return {
     activeView: 'editor',
@@ -152,7 +153,7 @@ export function createInitialEditorUiState(options: {
     activeDrawer: null,
     activeModal: null,
     activePopover: null,
-    snapToGridEnabled: true,
+    snapToGridEnabled: options.initialSnapToGrid ?? true,
     resolveVariables: false,
     highlightedStationId: null,
     focusRequest: null,

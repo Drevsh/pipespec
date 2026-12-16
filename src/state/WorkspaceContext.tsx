@@ -23,12 +23,23 @@ import {
   type CloudSyncStatus,
 } from '../hooks/useCloudWorkspaceSync';
 import {
+  clearStoredLayoutAndHarness,
   loadInitialHarness,
   loadInitialPanelLayout,
-  loadInitialTheme,
   loadLocalCurrentWorkflow,
   useWorkspacePersistence,
 } from '../hooks/useWorkspacePersistence';
+import {
+  clearStoredUserPreferences,
+  cloneDefaultPreferences,
+  loadUserPreferences,
+  nextThemeModeFromToggle,
+  resolveTheme,
+  saveUserPreferences,
+  type CanvasDefaultPreferences,
+  type ThemeMode,
+  type UserPreferences,
+} from '../utils/userPreferences';
 import type {
   BinaryFileAsset,
   CanvasStation,
@@ -92,7 +103,16 @@ import { useWorkflowCollectionHandlers } from './useWorkflowCollectionHandlers';
 
 export interface UiChromeContextValue {
   theme: 'light' | 'dark';
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
   toggleTheme: () => void;
+  userPreferences: UserPreferences;
+  updateUserPreferences: (patch: {
+    themeMode?: ThemeMode;
+    defaultTargetHarness?: WorkflowHarness;
+    canvasDefaults?: Partial<CanvasDefaultPreferences>;
+  }) => void;
+  resetLocalPreferences: () => void;
   exportHarness: ExportHarnessPreset;
   setExportHarness: (harness: ExportHarnessPreset) => void;
   ui: EditorUiState;
@@ -259,6 +279,7 @@ export interface WorkspaceContextValue
   handleFocusLintTarget: (diagnostic: LintDiagnostic) => void;
   handleExecuteCommand: (action: CommandAction) => void;
   handlePublishWorkflow: (workflowId?: string) => Promise<void>;
+  handleDiscardAndReloadWorkflow: () => Promise<void>;
   handleSaveWorkflowCollection: (input: WorkflowCollectionInput) => Promise<string | null>;
   handleAssignWorkflowsToCollection: (
     collectionId: string,
@@ -274,7 +295,25 @@ const EditorGraphContext = createContext<EditorGraphContextValue | null>(null);
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<'light' | 'dark'>(loadInitialTheme);
+  const [userPreferences, setUserPreferences] = useState<UserPreferences>(() =>
+    loadUserPreferences(typeof window !== 'undefined' ? window.localStorage : null),
+  );
+  const [systemPrefersDark, setSystemPrefersDark] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (event: MediaQueryListEvent) => setSystemPrefersDark(event.matches);
+    setSystemPrefersDark(media.matches);
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, []);
+
+  const theme = resolveTheme(userPreferences.themeMode, systemPrefersDark);
+
   const [exportHarness, setExportHarness] =
     useState<ExportHarnessPreset>(loadInitialHarness);
   const [sharedNetworkPolicy, setSharedNetworkPolicy] = useState<WorkflowNetworkPolicy>(
@@ -301,6 +340,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     createInitialEditorUiState({
       initialStationId: state.stations[0]?.id ?? null,
       initialPanelLayout: loadInitialPanelLayout(),
+      initialSnapToGrid: userPreferences.canvasDefaults.snapToGrid,
     }),
   );
 
@@ -380,8 +420,52 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     panelLayout: ui.panelLayout,
   });
 
+  const updateUserPreferences = useCallback(
+    (patch: {
+      themeMode?: ThemeMode;
+      defaultTargetHarness?: WorkflowHarness;
+      canvasDefaults?: Partial<CanvasDefaultPreferences>;
+    }) => {
+      setUserPreferences((prev) => {
+        const next: UserPreferences = {
+          themeMode: patch.themeMode ?? prev.themeMode,
+          defaultTargetHarness: patch.defaultTargetHarness ?? prev.defaultTargetHarness,
+          canvasDefaults: patch.canvasDefaults
+            ? { ...prev.canvasDefaults, ...patch.canvasDefaults }
+            : prev.canvasDefaults,
+        };
+        return saveUserPreferences(window.localStorage, next);
+      });
+      if (typeof patch.canvasDefaults?.snapToGrid === 'boolean') {
+        dispatchUi({ type: 'SET_SNAP_TO_GRID', enabled: patch.canvasDefaults.snapToGrid });
+      }
+    },
+    [],
+  );
+
+  const setThemeMode = useCallback(
+    (mode: ThemeMode) => {
+      updateUserPreferences({ themeMode: mode });
+    },
+    [updateUserPreferences],
+  );
+
   const toggleTheme = useCallback(() => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+    setUserPreferences((prev) => {
+      const resolved = resolveTheme(prev.themeMode, systemPrefersDark);
+      const nextMode = nextThemeModeFromToggle(resolved);
+      return saveUserPreferences(window.localStorage, { ...prev, themeMode: nextMode });
+    });
+  }, [systemPrefersDark]);
+
+  const resetLocalPreferences = useCallback(() => {
+    clearStoredUserPreferences(window.localStorage);
+    clearStoredLayoutAndHarness();
+    const defaults = cloneDefaultPreferences();
+    setUserPreferences(defaults);
+    setExportHarness('opencode');
+    dispatchUi({ type: 'SET_PANEL_LAYOUT', patch: { left: true, right: true } });
+    dispatchUi({ type: 'SET_SNAP_TO_GRID', enabled: defaults.canvasDefaults.snapToGrid });
   }, []);
 
   const showNotice = useCallback((message: string) => {
@@ -585,6 +669,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const workflowHandlers = useWorkflowCollectionHandlers({
     state,
+    historyPast: history.past.map((entry) => entry.state),
     workspace,
     activeWorkflowId,
     setActiveWorkflowId,
@@ -601,6 +686,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     canEditCollection: cloudSync.canEditCollection,
     canDeleteCollection: cloudSync.canDeleteCollection,
     isWorkflowPublished: cloudSync.isWorkflowPublished,
+    fetchFreshCatalog: cloudSync.fetchFreshCatalog,
     persistWorkflow: cloudSync.persistWorkflow,
     removeWorkflow: cloudSync.removeWorkflow,
     persistWorkflowCollection: cloudSync.persistWorkflowCollection,
@@ -752,7 +838,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         case 'new-workflow':
           openModal({
             type: 'new-workflow',
-            initialHarness: activeWorkflowHarness,
+            initialHarness: userPreferences.defaultTargetHarness,
             initialPresetId: 'blank',
           });
           break;
@@ -807,7 +893,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     },
     [
       state.definitions,
-      activeWorkflowHarness,
+      userPreferences.defaultTargetHarness,
       canvasHandlers,
       workflowHandlers,
       toggleTheme,
@@ -862,7 +948,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const uiChromeValue = useMemo<UiChromeContextValue>(
     () => ({
       theme,
+      themeMode: userPreferences.themeMode,
+      setThemeMode,
       toggleTheme,
+      userPreferences,
+      updateUserPreferences,
+      resetLocalPreferences,
       exportHarness,
       setExportHarness,
       ui,
@@ -883,7 +974,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }),
     [
       theme,
+      userPreferences,
+      setThemeMode,
       toggleTheme,
+      updateUserPreferences,
+      resetLocalPreferences,
       exportHarness,
       ui,
       draggingDefinition,
