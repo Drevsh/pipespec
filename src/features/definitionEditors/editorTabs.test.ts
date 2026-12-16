@@ -16,11 +16,18 @@ import {
   upsertFrontmatterScalar,
 } from './frontmatterSync.ts';
 
-test('isTabEditableKind routes stations, agents, and skills to editor tabs but excludes workflow policies', () => {
+test('isTabEditableKind routes workflow policies to editor tabs', () => {
   assert.equal(isTabEditableKind('station'), true);
   assert.equal(isTabEditableKind('agent'), true);
   assert.equal(isTabEditableKind('skill'), true);
-  assert.equal(isTabEditableKind('workflow'), false);
+  assert.equal(isTabEditableKind('workflow'), true);
+  const created = openEditorTabInList([], { definition: null, kind: 'workflow' }, 1);
+  assert.equal(created.tabs[0].title, 'New Workflow Policy');
+  const existing = openEditorTabInList(created.tabs, {
+    definition: { id: 'policy-1', name: 'Security', kind: 'workflow' },
+    kind: 'workflow',
+  }, created.nextSequence);
+  assert.equal(existing.activeTabId, 'def:policy-1');
 });
 
 test('openEditorTabInList opens a new tab and deduplicates existing definitions by id', () => {

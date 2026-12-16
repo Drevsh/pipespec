@@ -5,6 +5,7 @@ import type { OpenEditorTab } from './editorTabs';
 import { AgentEditorTab } from './AgentEditorTab';
 import { SkillEditorTab } from './SkillEditorTab';
 import { StationEditorTab } from './StationEditorTab';
+import { PolicyEditorTab } from './PolicyEditorTab';
 
 interface DefinitionEditorWorkspaceProps {
   onRequestCloseTab: (tab: OpenEditorTab) => void;
@@ -21,7 +22,6 @@ function TabPanelContainer({
 }) {
   const {
     state,
-    dispatchUi,
     activeWorkflowHarness,
     canContribute,
     canEditDefinition,
@@ -70,37 +70,9 @@ function TabPanelContainer({
     [tab.tabId, tab.title, tab.isDirty, updateEditorTab],
   );
 
-  const handleJumpToCanvasStation = useCallback(
-    (stationId: string) => {
-      dispatchUi({ type: 'SET_VIEW', view: 'editor' });
-      dispatchUi({ type: 'SELECT_STATION', stationId });
-      dispatchUi({
-        type: 'REQUEST_FOCUS',
-        focus: { stationId, nonce: Date.now() },
-      });
-    },
-    [dispatchUi],
-  );
-
   const handleClose = useCallback(() => {
     onRequestCloseTab(tab);
   }, [onRequestCloseTab, tab]);
-
-  const assignedStationsForAgent = useMemo(
-    () =>
-      initialDefinition && tab.kind === 'agent'
-        ? state.stations.filter((st) => st.agentIds.includes(initialDefinition.id))
-        : [],
-    [state.stations, initialDefinition, tab.kind],
-  );
-
-  const assignedStationsForSkill = useMemo(
-    () =>
-      initialDefinition && tab.kind === 'skill'
-        ? state.stations.filter((st) => st.skillIds.includes(initialDefinition.id))
-        : [],
-    [state.stations, initialDefinition, tab.kind],
-  );
 
   return (
     <div
@@ -116,12 +88,10 @@ function TabPanelContainer({
           isActive={isActive}
           isReadOnly={isReadOnly}
           readOnlyReason={readOnlyReason}
-          canvasStations={state.stations}
           onSave={handleSave}
           onDelete={canDelete ? handleDeleteDefinition : undefined}
           onClose={handleClose}
           onTabMetaChange={handleTabMetaChange}
-          onJumpToCanvasStation={handleJumpToCanvasStation}
         />
       )}
 
@@ -134,16 +104,10 @@ function TabPanelContainer({
           isActive={isActive}
           isReadOnly={isReadOnly}
           readOnlyReason={readOnlyReason}
-          isGloballyAssigned={
-            Boolean(initialDefinition) &&
-            state.workflow.globalAgentIds.includes(initialDefinition!.id)
-          }
-          assignedStations={assignedStationsForAgent}
           onSave={handleSave}
           onDelete={canDelete ? handleDeleteDefinition : undefined}
           onClose={handleClose}
           onTabMetaChange={handleTabMetaChange}
-          onJumpToCanvasStation={handleJumpToCanvasStation}
         />
       )}
 
@@ -158,16 +122,23 @@ function TabPanelContainer({
           isActive={isActive}
           isReadOnly={isReadOnly}
           readOnlyReason={readOnlyReason}
-          isGloballyAssigned={
-            Boolean(initialDefinition) &&
-            state.workflow.globalSkillIds.includes(initialDefinition!.id)
-          }
-          assignedStations={assignedStationsForSkill}
           onSave={handleSave}
           onDelete={canDelete ? handleDeleteDefinition : undefined}
           onClose={handleClose}
           onTabMetaChange={handleTabMetaChange}
-          onJumpToCanvasStation={handleJumpToCanvasStation}
+        />
+      )}
+      {tab.kind === 'workflow' && (
+        <PolicyEditorTab
+          initialDefinition={initialDefinition}
+          initialMarkdownView={tab.initialMarkdownView}
+          isActive={isActive}
+          isReadOnly={isReadOnly}
+          readOnlyReason={readOnlyReason}
+          onSave={handleSave}
+          onDelete={canDelete ? handleDeleteDefinition : undefined}
+          onClose={handleClose}
+          onTabMetaChange={handleTabMetaChange}
         />
       )}
     </div>

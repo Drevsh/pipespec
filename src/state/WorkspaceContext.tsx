@@ -207,7 +207,6 @@ export interface WorkspaceContextValue
   handleSaveMcpServer: (
     server: McpServerConfig,
     isNew: boolean,
-    assignToWorkflow: boolean,
   ) => void;
   handleDeleteMcpServer: (serverId: string) => void;
   handleToggleWorkflowMcp: (serverId: string) => void;

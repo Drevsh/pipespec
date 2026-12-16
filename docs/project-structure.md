@@ -131,7 +131,7 @@ Feature-sliced sub-modules that keep domain logic and focused sub-components coh
 | Directory | Contents & Responsibility |
 | --- | --- |
 | `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasToolbar.tsx`, `CanvasContextMenu.tsx`, `QuickAddStationPopover.tsx`, `CanvasMinimap.tsx`, `useCanvasViewport.ts`, `useCanvasMarquee.ts`, `canvasGeometry.ts` (node dimensions, port anchor math, obstacle-aware inter-row edge routing, hit testing), `alignmentGuides.ts` (magnetic snap math), `canvasClipboard.ts` (subgraph copy/paste preserving internal edges). |
-| `src/features/definitionEditors/` | Station, agent, and skill editor tabs, shared editor controls, tab state helpers, and the editor workspace. Tabs default to Source view unless an initial preview is requested. |
+| `src/features/definitionEditors/` | Station, agent, skill, and policy editor tabs, shared editor controls, tab state helpers, and the editor workspace. Tabs default to Source view unless an initial preview is requested. |
 | `src/features/editor/` | `SidebarMcpSection.tsx`, `SidebarFilesSection.tsx` — modular left-sidebar drawers for MCP servers and binary files. |
 | `src/features/inspector/` | `StationInspectorView.tsx`, `EdgeInspectorView.tsx`, `WorkflowSettingsView.tsx`, `WorkflowPreviewPane.tsx`. |
 | `src/features/library/` | `McpServersSection.tsx`, `BinaryFilesSection.tsx`, `DefinitionPreviewModal.tsx`, `SkillAttachmentsPanel.tsx`. |

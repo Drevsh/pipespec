@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { createInitialPipelineState } from '../../data/starterLibrary';
 import { AgentEditorTab } from './AgentEditorTab';
 import { OpenEditorTabsBar } from './OpenEditorTabsBar';
+import { PolicyEditorTab } from './PolicyEditorTab';
 import { SkillEditorTab } from './SkillEditorTab';
 import { StationEditorTab } from './StationEditorTab';
 
@@ -14,7 +15,7 @@ function assertSourceByDefault(html: string) {
   assert.doesNotMatch(html, /data-testid="rendered-markdown"/);
 }
 
-test('StationEditorTab renders Artifact Contracts, workflow usage, and Split/Source/Preview controls', () => {
+test('StationEditorTab renders Artifact Contracts and Split/Source/Preview controls', () => {
   const state = createInitialPipelineState();
   const stationDef = state.definitions.find((d) => d.kind === 'station');
   assert.ok(stationDef);
@@ -24,11 +25,9 @@ test('StationEditorTab renders Artifact Contracts, workflow usage, and Split/Sou
       initialDefinition: stationDef,
       isActive: true,
       isReadOnly: false,
-      canvasStations: state.stations,
       onSave: async () => true,
       onClose: () => {},
       onTabMetaChange: () => {},
-      onJumpToCanvasStation: () => {},
     });
   const html = renderToStaticMarkup(editor);
 
@@ -40,7 +39,7 @@ test('StationEditorTab renders Artifact Contracts, workflow usage, and Split/Sou
   assert.match(html, /Expected Inputs/);
   assert.match(html, /Produced Outputs/);
   assert.match(html, /Station Playbook \(Markdown\)/);
-  assert.match(html, /Active Workflow Usage/);
+  assert.doesNotMatch(html, /Active Workflow Usage|Not currently placed on the active workflow canvas/);
   assert.match(html, /Save Changes/);
 });
 
@@ -55,12 +54,9 @@ test('AgentEditorTab renders Runtime & Delegation config and Harness Spec Valida
       workflowHarness: 'opencode',
       isActive: true,
       isReadOnly: false,
-      isGloballyAssigned: false,
-      assignedStations: [],
       onSave: async () => true,
       onClose: () => {},
       onTabMetaChange: () => {},
-      onJumpToCanvasStation: () => {},
     });
   const html = renderToStaticMarkup(editor);
 
@@ -69,9 +65,14 @@ test('AgentEditorTab renders Runtime & Delegation config and Harness Spec Valida
   assert.match(renderToStaticMarkup(cloneElement(editor, { initialMarkdownView: 'preview' })), /data-testid="rendered-markdown"/);
   assert.match(html, /data-testid="agent-runtime-config"/);
   assert.match(html, /data-testid="frontmatter-validation-panel"/);
-  assert.match(html, /OpenCode Mode/);
-  assert.match(html, /Permission Mode/);
+  assert.match(html, /<h1[^>]*><span[^>]*><input[^>]*aria-label="AI Agent display name"/);
+  assert.doesNotMatch(html, /id="agent-name-input"/);
+  assert.match(html, /for="agent-temperature-input"[^>]*>Temp<span[^>]*>OpenCode<\/span>/);
+  assert.match(html, /for="agent-mode-select"[^>]*>Mode<span[^>]*>OpenCode<\/span>/);
+  assert.match(html, /for="agent-permission-select"[^>]*>Permission Mode<span[^>]*>Claude Code<\/span>/);
+  assert.match(renderToStaticMarkup(cloneElement(editor, { isReadOnly: true })), /aria-label="AI Agent display name"[^>]*readOnly=""/);
   assert.match(html, /Agent System Prompt &amp; Frontmatter/);
+  assert.doesNotMatch(html, /Active Workflow Assignment|Not assigned to any station in the active workflow/);
 });
 
 test('SkillEditorTab renders Attached Files dropzone, SKILL.md metadata, and Harness Spec Validation', () => {
@@ -87,12 +88,9 @@ test('SkillEditorTab renders Attached Files dropzone, SKILL.md metadata, and Har
       onUploadBinaryFileForSkill: async () => null,
       isActive: true,
       isReadOnly: false,
-      isGloballyAssigned: false,
-      assignedStations: [],
       onSave: async () => true,
       onClose: () => {},
       onTabMetaChange: () => {},
-      onJumpToCanvasStation: () => {},
     });
   const html = renderToStaticMarkup(editor);
 
@@ -103,6 +101,31 @@ test('SkillEditorTab renders Attached Files dropzone, SKILL.md metadata, and Har
   assert.match(html, /data-testid="frontmatter-validation-panel"/);
   assert.match(html, /SKILL\.md Instructions &amp; Checklist/);
   assert.match(html, /Skill ID \(kebab-case\)/);
+  assert.doesNotMatch(html, /Active Workflow Assignment|Not assigned to any station in the active workflow/);
+});
+
+test('PolicyEditorTab opens in source view and preserves mandatory and read-only state', () => {
+  const state = createInitialPipelineState();
+  const policy = state.definitions.find((d) => d.kind === 'workflow');
+  assert.ok(policy);
+  const editor = createElement(PolicyEditorTab, {
+    initialDefinition: { ...policy, mandatory: true },
+    isActive: true,
+    isReadOnly: false,
+    onSave: async () => true,
+    onClose: () => {},
+    onTabMetaChange: () => {},
+  });
+  const html = renderToStaticMarkup(editor);
+  assert.match(html, /data-testid="definition-editor-tab-workflow"/);
+  assertSourceByDefault(html);
+  assert.match(html, /type="checkbox" checked=""/);
+  assert.match(html, /Mandatory: automatically assign this policy to workflows/);
+  assert.match(renderToStaticMarkup(cloneElement(editor, { initialMarkdownView: 'preview' })), /data-testid="rendered-markdown"/);
+  const readOnly = renderToStaticMarkup(cloneElement(editor, { isReadOnly: true }));
+  assert.match(readOnly, /data-testid="definition-readonly-banner"/);
+  assert.match(readOnly, /type="checkbox" disabled="" checked=""/);
+  assert.doesNotMatch(readOnly, /data-testid="definition-editor-save-button"/);
 });
 
 test('OpenEditorTabsBar renders workspace anchor tab and open Station/Agent/Skill tabs with unsaved markers', () => {

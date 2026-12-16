@@ -36,7 +36,7 @@ interface McpServerModalProps {
   initiallyAssignedToWorkflow: boolean;
   readOnly?: boolean;
   readOnlyReason?: string;
-  onSave: (server: McpServerConfig, isNew: boolean, assignToWorkflow: boolean) => void;
+  onSave: (server: McpServerConfig, isNew: boolean) => void;
   onDelete?: (serverId: string) => void;
   onClose: () => void;
 }
@@ -87,9 +87,6 @@ export function McpServerModal({
   const [opencodeJson, setOpencodeJson] = useState(normalizedInitial?.opencodeJson || '');
   const [githubJson, setGithubJson] = useState(normalizedInitial?.githubJson || '');
   const [tagsText, setTagsText] = useState((normalizedInitial?.tags || []).join(', '));
-  const [assignToWorkflow, setAssignToWorkflow] = useState(
-    isNew ? true : initiallyAssignedToWorkflow,
-  );
   const [activeTab, setActiveTab] = useState<McpConfigTarget>(defaultTab);
   const [showFullPreview, setShowFullPreview] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -199,7 +196,7 @@ export function McpServerModal({
     if (isReadOnly) return;
     setSubmitted(true);
     if (validationErrors.length > 0) return;
-    onSave(draftServer, isNew, assignToWorkflow);
+    onSave(draftServer, isNew);
   };
 
   const activeHarnessLabel = getWorkflowHarnessLabel(activeWorkflowHarness);
@@ -593,24 +590,10 @@ export function McpServerModal({
               />
             </div>
 
-            {!isReadOnly && (
-              <div className="pt-0.5 sm:pt-5 space-y-2">
-                <label className="flex items-center gap-2 text-xs text-slate-800 dark:text-slate-200 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    data-testid="mcp-assign-workflow-checkbox"
-                    checked={assignToWorkflow}
-                    onChange={(e) => setAssignToWorkflow(e.target.checked)}
-                    className="rounded border-slate-300 dark:border-slate-600 text-blue-700 focus:ring-blue-600"
-                  />
-                  <span>Assign to active workflow ({activeHarnessLabel})</span>
-                </label>
-              </div>
-            )}
           </div>
 
           {/* Active Workflow Harness Mismatch Warning */}
-          {assignToWorkflow &&
+          {initiallyAssignedToWorkflow &&
             (evaluation.supportsOpenCode || evaluation.supportsGithub) &&
             !workflowCompat.supported && (
               <div
@@ -629,7 +612,7 @@ export function McpServerModal({
                       ? 'OpenCode (opencode.json)'
                       : 'GitHub Copilot (.vscode/mcp.json)'}{' '}
                     JSON configuration. Add one in the{' '}
-                    {activeWorkflowHarness === 'opencode' ? 'OpenCode' : 'GitHub Copilot'} tab or uncheck workflow assignment to avoid export warnings.
+                    {activeWorkflowHarness === 'opencode' ? 'OpenCode' : 'GitHub Copilot'} tab, or remove the assignment in the Editor to avoid export warnings.
                   </p>
                 </div>
               </div>

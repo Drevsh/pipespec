@@ -40,7 +40,7 @@ export function OpenEditorTabsBar({
       role="tablist"
       aria-label="Open resource editor tabs"
       data-testid="open-editor-tabs-bar"
-      className="shrink-0 h-10 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 px-2 sm:px-4 flex items-end gap-1 overflow-x-auto"
+      className="shrink-0 h-10 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 px-2 sm:px-4 flex items-end gap-1 overflow-x-auto overflow-y-hidden"
     >
       {/* Anchor tab returning to the current workspace view */}
       <button

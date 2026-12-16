@@ -1,9 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Globe } from 'lucide-react';
 import { SkillAttachmentsPanel } from '../library/SkillAttachmentsPanel';
 import type {
   BinaryFileAsset,
-  CanvasStation,
   MarkdownDefinition,
   SkillAttachedFile,
   WorkflowHarness,
@@ -55,13 +53,10 @@ export interface SkillEditorTabProps {
   isActive: boolean;
   isReadOnly: boolean;
   readOnlyReason?: string;
-  isGloballyAssigned: boolean;
-  assignedStations: CanvasStation[];
   onSave: (def: MarkdownDefinition, isNew: boolean) => Promise<boolean>;
   onDelete?: (defId: string) => void;
   onClose: () => void;
   onTabMetaChange: (patch: { title?: string; isDirty?: boolean }) => void;
-  onJumpToCanvasStation: (stationId: string) => void;
 }
 
 function serializeAttachmentsKey(attachments: SkillAttachedFile[]): string {
@@ -79,13 +74,10 @@ export function SkillEditorTab({
   isActive,
   isReadOnly,
   readOnlyReason,
-  isGloballyAssigned,
-  assignedStations,
   onSave,
   onDelete,
   onClose,
   onTabMetaChange,
-  onJumpToCanvasStation,
 }: SkillEditorTabProps) {
   const isNew = !initialDefinition;
 
@@ -655,40 +647,6 @@ export function SkillEditorTab({
             />
           </section>
 
-          {/* Active Workflow Assignment */}
-          {!isNew && (
-            <section className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Active Workflow Assignment
-              </h2>
-              {isGloballyAssigned && (
-                <div className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-md">
-                  <Globe className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" aria-hidden="true" />
-                  Assigned globally to active workflow
-                </div>
-              )}
-              {assignedStations.length > 0 ? (
-                <ul className="space-y-1">
-                  {assignedStations.map((st) => (
-                    <li key={st.id}>
-                      <button
-                        type="button"
-                        onClick={() => onJumpToCanvasStation(st.id)}
-                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md transition-colors"
-                      >
-                        <span className="truncate font-medium">{st.label}</span>
-                        <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : !isGloballyAssigned ? (
-                <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                  Not assigned to any station in the active workflow.
-                </p>
-              ) : null}
-            </section>
-          )}
         </>
       }
     />

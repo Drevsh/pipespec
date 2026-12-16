@@ -169,7 +169,7 @@ export function AppModals({
           initiallyAssignedToWorkflow={
             modal.server
               ? (state.workflow.mcpServerIds || []).includes(modal.server.id)
-              : true
+              : false
           }
           readOnly={mcpReadOnly}
           readOnlyReason={

@@ -574,7 +574,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
   );
 
   const handleSaveMcpServer = useCallback(
-    (server: McpServerConfig, isNew: boolean, assignToWorkflow: boolean) => {
+    (server: McpServerConfig, isNew: boolean) => {
       if (!canContribute || (!isNew && !canEditMcpServer(server.id))) {
         showNotice(
           !canContribute
@@ -593,20 +593,9 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
             const nextServers = exists
               ? currentServers.map((s) => (s.id === server.id ? server : s))
               : [server, ...currentServers];
-            const currentAssigned = prev.workflow.mcpServerIds || [];
-            const nextAssigned = assignToWorkflow
-              ? currentAssigned.includes(server.id)
-                ? currentAssigned
-                : [...currentAssigned, server.id]
-              : currentAssigned.filter((id) => id !== server.id);
-
             return {
               ...prev,
               mcpServers: nextServers,
-              workflow: {
-                ...prev.workflow,
-                mcpServerIds: nextAssigned,
-              },
             };
           },
           isNew ? `Add MCP server ${server.name}` : `Edit MCP server ${server.name}`,
@@ -614,7 +603,7 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
         closeModal();
         showNotice(
           isNew
-            ? `Saved MCP server ${server.name} to shared database${assignToWorkflow ? ' and assigned to workflow' : ''}`
+            ? `Saved MCP server ${server.name} to shared database`
             : `Updated MCP server ${server.name} in shared database`,
         );
       });

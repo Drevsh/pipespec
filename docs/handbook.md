@@ -373,11 +373,11 @@ Click **Library** in the top navigation bar to open the full-page **Markdown Lib
 
 > **Permissions Reminder:** Anyone can view and preview every shared library item. Creating, uploading, editing, or deleting shared items requires signing in as admin. Existing shared data belongs to admin after migration.
 
-Station, AI Agent, and Skill definitions open in dedicated full-page **Editor Tabs** listed in the **Open Editor Tabs Bar** directly below the top navigation bar (alongside **`Pipeline Editor`**), letting you work on multiple definitions without losing your place on the canvas:
+Station, AI Agent, Skill, and Workflow Policy definitions open in dedicated full-page **Editor Tabs** listed in the **Open Editor Tabs Bar** directly below the top navigation bar (alongside **`Pipeline Editor`**), letting you work on multiple definitions without losing your place on the canvas:
 
 - **View Modes**: Switch seamlessly between **`Source`** (default), **`Split`** (side-by-side Markdown + live rendered preview), and **`Preview`**.
-- **Specialized Side Panels**: Station tabs provide structured **Artifact Contracts (`inputs` / `outputs`)** editors; Agent tabs include structured **Frontmatter & Tool/Permission** controls with live dual-harness validation; Skill tabs include **Skill Identity**, **Attached Files (`N / 50`)**, and **Harness Spec Validation**.
-- **Unsaved-Changes Protection & Deep Links**: Closing a dirty editor tab prompts for confirmation so edits are never accidentally lost, and any station, agent, or skill can be opened directly via `?edit=<definitionId>`.
+- **Specialized Side Panels**: Station tabs provide structured **Artifact Contracts (`inputs` / `outputs`)** editors; Agent tabs include structured **Frontmatter & Tool/Permission** controls with live dual-harness validation; Skill tabs include **Skill Identity**, **Attached Files (`N / 50`)**, and **Harness Spec Validation**; Policy tabs include identity, tags, and the mandatory setting.
+- **Unsaved-Changes Protection & Deep Links**: Closing a dirty editor tab prompts for confirmation so edits are never accidentally lost, and a definition can be opened directly via `?edit=<definitionId>`.
 
 ![Dedicated Skill Editor Tab in Split view showing the Open Editor Tabs Bar, Skill Identity, Attached Files, Harness Spec Validation, raw SKILL.md source, and live rendered preview](./images/definition-editor-tab.png)
 
@@ -385,7 +385,8 @@ Station, AI Agent, and Skill definitions open in dedicated full-page **Editor Ta
    - Click **`+ New`** to author a station in a dedicated Station editor tab with Markdown instructions, tags, and YAML frontmatter `inputs` / `outputs` artifact contracts.
    - Click **`Upload .md`** to batch-upload existing station Markdown files. If any uploaded file is missing required station frontmatter (`name`, `inputs`, `outputs`), PipeSpec automatically opens the **Station Upload Review Modal** so you can standardize metadata cleanly before saving to the shared catalog.
 2. **AI Agents (`.md`)**:
-   - Edit agent prompts and YAML frontmatter in a dedicated Agent editor tab with real-time validation against both **OpenCode** (`mode`, `description`, `model`, `tools`, `permission`) and **GitHub Copilot / Claude Code** (`name`, `description`, `tools`, `model`) specifications.
+   - Edit the display name in the editor header, and edit prompts and YAML frontmatter in the Agent editor tab. Harness badges identify OpenCode-specific temperature and mode fields and the Claude Code permission mode field.
+   - Frontmatter is validated against both **OpenCode** (`mode`, `description`, `model`, `tools`, `permission`) and **GitHub Copilot / Claude Code** (`name`, `description`, `tools`, `model`) specifications.
 3. **Skills (`SKILL.md`, `.zip` Packages & Attached Binary Files)**:
    - Author procedural skills in a dedicated Skill editor tab with validated kebab-case `name` and concise `description` frontmatter.
    - **Packaged Skill Uploads** (available on the **Skills** tab dropzone and the **Upload** button):
@@ -404,14 +405,14 @@ Station, AI Agent, and Skill definitions open in dedicated full-page **Editor Ta
 
    - You can also import community or internal skills directly from external HTTPS catalogs via **Settings → Skills catalog** (see [Chapter 10](#10-settings-general-security-skills-catalog--api-sync)).
 4. **Workflow Policies (`.md`)**:
-   - Define cross-cutting engineering standards (e.g., *Security Review*, *Zero-PII Logging*, *Air-Gapped Execution*).
+   - Define cross-cutting engineering standards (e.g., *Security Review*, *Zero-PII Logging*, *Air-Gapped Execution*) in a dedicated policy editor tab.
    - Toggle the **Mandatory** flag when creating or editing a policy to enforce automatic attachment on every workflow.
 5. **MCP Servers (`MCP` tab)**:
    - Configure servers using a **dual-tab JSON editor**:
      - **OpenCode (`opencode.json`) tab**: Supports `local` (`command` array + `environment`) and `remote` (`url` + `headers`) entries.
      - **GitHub / VS Code / Claude (`.vscode/mcp.json` / `.mcp.json`) tab**: Supports `stdio` (`command`, `args`, `env`) and `http` / `sse` (`url`, `headers`) entries.
    - Built-in starter templates and live schema validation prevent malformed JSON configs from ever entering your exports.
-   - The Library **MCP** tab focuses cleanly on catalog authoring, inspection, and deletion. To assign MCP servers to a workflow, use the **Editor** (Library sidebar or Workflow Settings) or attach them Workspace-wide in **Workspaces**.
+   - The MCP modal saves catalog configuration without changing active workflow assignments. To assign MCP servers to a workflow, use the **Editor** (Library sidebar or Workflow Settings) or attach them Workspace-wide in **Workspaces**.
 
    ![Library MCP tab displaying clean catalog table without workflow assignment column](./images/library-mcp.png)
 

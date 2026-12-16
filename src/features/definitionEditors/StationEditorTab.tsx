@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowDownLeft, ArrowUpRight, ExternalLink, Plus, X } from 'lucide-react';
-import type { CanvasStation, MarkdownDefinition } from '../../types/pipeline';
+import { ArrowDownLeft, ArrowUpRight, Plus, X } from 'lucide-react';
+import type { MarkdownDefinition } from '../../types/pipeline';
 import {
   extractTagsFromMeta,
   getExportFolder,
@@ -55,12 +55,10 @@ export interface StationEditorTabProps {
   isActive: boolean;
   isReadOnly: boolean;
   readOnlyReason?: string;
-  canvasStations: CanvasStation[];
   onSave: (def: MarkdownDefinition, isNew: boolean) => Promise<boolean>;
   onDelete?: (defId: string) => void;
   onClose: () => void;
   onTabMetaChange: (patch: { title?: string; isDirty?: boolean }) => void;
-  onJumpToCanvasStation: (stationId: string) => void;
 }
 
 export function StationEditorTab({
@@ -69,12 +67,10 @@ export function StationEditorTab({
   isActive,
   isReadOnly,
   readOnlyReason,
-  canvasStations,
   onSave,
   onDelete,
   onClose,
   onTabMetaChange,
-  onJumpToCanvasStation,
 }: StationEditorTabProps) {
   const isNew = !initialDefinition;
 
@@ -118,14 +114,6 @@ export function StationEditorTab({
   const frontmatterFields = useMemo(
     () => extractStationFrontmatterFields(content),
     [content],
-  );
-
-  const referencingStations = useMemo(
-    () =>
-      initialDefinition
-        ? canvasStations.filter((st) => st.definitionId === initialDefinition.id)
-        : [],
-    [canvasStations, initialDefinition],
   );
 
   const handleMarkdownChange = (nextContent: string) => {
@@ -542,40 +530,6 @@ export function StationEditorTab({
             />
           </section>
 
-          {/* Active Workflow Usage */}
-          {!isNew && (
-            <section className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                  Active Workflow Usage
-                </h2>
-                <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400">
-                  {referencingStations.length}{' '}
-                  {referencingStations.length === 1 ? 'node' : 'nodes'}
-                </span>
-              </div>
-              {referencingStations.length > 0 ? (
-                <ul className="space-y-1">
-                  {referencingStations.map((st) => (
-                    <li key={st.id}>
-                      <button
-                        type="button"
-                        onClick={() => onJumpToCanvasStation(st.id)}
-                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md transition-colors"
-                      >
-                        <span className="truncate font-medium">{st.label}</span>
-                        <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                  Not currently placed on the active workflow canvas.
-                </p>
-              )}
-            </section>
-          )}
         </>
       }
     />

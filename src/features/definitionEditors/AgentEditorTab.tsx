@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ExternalLink, Globe, Wrench } from 'lucide-react';
-import type { CanvasStation, MarkdownDefinition, WorkflowHarness } from '../../types/pipeline';
+import { Wrench } from 'lucide-react';
+import type { MarkdownDefinition, WorkflowHarness } from '../../types/pipeline';
 import {
   buildStandardFrontmatterTemplate,
   validateDefinitionFrontmatter,
@@ -38,13 +38,10 @@ export interface AgentEditorTabProps {
   isActive: boolean;
   isReadOnly: boolean;
   readOnlyReason?: string;
-  isGloballyAssigned: boolean;
-  assignedStations: CanvasStation[];
   onSave: (def: MarkdownDefinition, isNew: boolean) => Promise<boolean>;
   onDelete?: (defId: string) => void;
   onClose: () => void;
   onTabMetaChange: (patch: { title?: string; isDirty?: boolean }) => void;
-  onJumpToCanvasStation: (stationId: string) => void;
 }
 
 export function AgentEditorTab({
@@ -54,13 +51,10 @@ export function AgentEditorTab({
   isActive,
   isReadOnly,
   readOnlyReason,
-  isGloballyAssigned,
-  assignedStations,
   onSave,
   onDelete,
   onClose,
   onTabMetaChange,
-  onJumpToCanvasStation,
 }: AgentEditorTabProps) {
   const isNew = !initialDefinition;
 
@@ -123,6 +117,18 @@ export function AgentEditorTab({
     const parsed = parseFrontmatter(nextContent);
     if (parsed.hasFrontmatter) {
       setTags(extractTagsFromMeta(parsed.meta));
+    }
+  };
+
+  const handleNameChange = (next: string) => {
+    if (isReadOnly) return;
+    setName(next);
+    setError(null);
+    if (isNew) {
+      setFilename(next.trim() ? normalizeFilename(next) : '');
+      if (!contentTouched) {
+        setContent(makeInitialContent(next, tags));
+      }
     }
   };
 
@@ -278,6 +284,7 @@ export function AgentEditorTab({
       kind="agent"
       kindTitle="AI Agent"
       title={name}
+      onChangeTitle={handleNameChange}
       exportPath={exportPath}
       isNew={isNew}
       isDirty={isDirty}
@@ -305,35 +312,6 @@ export function AgentEditorTab({
             <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Agent Identity
             </h2>
-            <div>
-              <label
-                htmlFor="agent-name-input"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
-              >
-                Display Name
-              </label>
-              <input
-                id="agent-name-input"
-                type="text"
-                readOnly={isReadOnly}
-                value={name}
-                onChange={(e) => {
-                  if (isReadOnly) return;
-                  const next = e.target.value;
-                  setName(next);
-                  setError(null);
-                  if (isNew) {
-                    setFilename(next.trim() ? normalizeFilename(next) : '');
-                    if (!contentTouched) {
-                      setContent(makeInitialContent(next, tags));
-                    }
-                  }
-                }}
-                placeholder="e.g. Security Code Reviewer"
-                className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-600 read-only:bg-slate-50 dark:read-only:bg-slate-900/50"
-              />
-            </div>
-
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label
@@ -404,7 +382,7 @@ export function AgentEditorTab({
               />
             </div>
 
-            <div className="grid grid-cols-[1fr_84px] gap-2.5">
+            <div className="grid grid-cols-[minmax(0,1fr)_112px] gap-2.5 items-end">
               <div>
                 <label
                   htmlFor="agent-model-input"
@@ -426,9 +404,10 @@ export function AgentEditorTab({
               <div>
                 <label
                   htmlFor="agent-temperature-input"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="flex flex-wrap items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                 >
                   Temp
+                  <span className="px-1 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-[10px] text-blue-700 dark:text-blue-300">OpenCode</span>
                 </label>
                 <input
                   id="agent-temperature-input"
@@ -442,13 +421,14 @@ export function AgentEditorTab({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)] gap-2.5 items-end">
               <div>
                 <label
                   htmlFor="agent-mode-select"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="flex flex-wrap items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                 >
-                  OpenCode Mode
+                  Mode
+                  <span className="px-1 py-0.5 rounded bg-blue-50 dark:bg-blue-950/50 text-[10px] text-blue-700 dark:text-blue-300">OpenCode</span>
                 </label>
                 <select
                   id="agent-mode-select"
@@ -467,9 +447,10 @@ export function AgentEditorTab({
               <div>
                 <label
                   htmlFor="agent-permission-select"
-                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                  className="flex flex-wrap items-center gap-1 text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
                 >
                   Permission Mode
+                  <span className="px-1 py-0.5 rounded bg-violet-50 dark:bg-violet-950/50 text-[10px] text-violet-700 dark:text-violet-300">Claude Code</span>
                 </label>
                 <select
                   id="agent-permission-select"
@@ -539,40 +520,6 @@ export function AgentEditorTab({
             />
           </section>
 
-          {/* Active Workflow Assignment */}
-          {!isNew && (
-            <section className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-2">
-              <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                Active Workflow Assignment
-              </h2>
-              {isGloballyAssigned && (
-                <div className="flex items-center gap-2 px-2.5 py-1.5 text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-md">
-                  <Globe className="w-3.5 h-3.5 text-violet-600 dark:text-violet-400 shrink-0" aria-hidden="true" />
-                  Assigned globally to active workflow
-                </div>
-              )}
-              {assignedStations.length > 0 ? (
-                <ul className="space-y-1">
-                  {assignedStations.map((st) => (
-                    <li key={st.id}>
-                      <button
-                        type="button"
-                        onClick={() => onJumpToCanvasStation(st.id)}
-                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-left text-xs text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-800/70 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md transition-colors"
-                      >
-                        <span className="truncate font-medium">{st.label}</span>
-                        <ExternalLink className="w-3 h-3 text-slate-400 shrink-0" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : !isGloballyAssigned ? (
-                <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                  Not assigned to any station in the active workflow.
-                </p>
-              ) : null}
-            </section>
-          )}
         </>
       }
     />

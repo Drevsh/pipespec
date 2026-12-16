@@ -7,8 +7,10 @@ import {
   Columns2,
   Eye,
   FileCode2,
+  Pencil,
   Plus,
   Save,
+  ShieldCheck,
   Sparkles,
   Tag,
   Trash2,
@@ -39,6 +41,9 @@ export function KindIcon({
   }
   if (kind === 'agent') {
     return <Bot className={`${className} text-violet-600 dark:text-violet-400`} aria-hidden="true" />;
+  }
+  if (kind === 'workflow') {
+    return <ShieldCheck className={`${className} text-amber-600 dark:text-amber-400`} aria-hidden="true" />;
   }
   return <Sparkles className={`${className} text-emerald-600 dark:text-emerald-400`} aria-hidden="true" />;
 }
@@ -292,6 +297,7 @@ interface DefinitionEditorShellProps {
   kind: EditableDefinitionKind;
   kindTitle: string;
   title: string;
+  onChangeTitle?: (title: string) => void;
   exportPath: string;
   isNew: boolean;
   isDirty: boolean;
@@ -319,6 +325,7 @@ export function DefinitionEditorShell({
   kind,
   kindTitle,
   title,
+  onChangeTitle,
   exportPath,
   isNew,
   isDirty,
@@ -381,8 +388,26 @@ export function DefinitionEditorShell({
                 {kindTitle}
               </span>
               <span className="text-slate-300 dark:text-slate-700" aria-hidden="true">/</span>
-              <h1 className="font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
-                {title || (isNew ? `Untitled ${kindTitle}` : kindTitle)}
+              <h1 className="min-w-0 font-display text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {onChangeTitle ? (
+                  <span className="relative inline-flex max-w-full">
+                    <input
+                      type="text"
+                      aria-label={`${kindTitle} display name`}
+                      value={title}
+                      readOnly={isReadOnly}
+                      onChange={(event) => onChangeTitle(event.target.value)}
+                      placeholder={`Untitled ${kindTitle}`}
+                      size={Math.min(36, Math.max(14, title.length + 1))}
+                      className="max-w-full rounded-md border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 pl-2 pr-7 py-1 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-500/30 placeholder:text-slate-400 read-only:border-transparent read-only:bg-transparent read-only:p-0"
+                    />
+                    {!isReadOnly && (
+                      <Pencil className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 dark:text-slate-400 pointer-events-none" aria-hidden="true" />
+                    )}
+                  </span>
+                ) : (
+                  title || (isNew ? `Untitled ${kindTitle}` : kindTitle)
+                )}
               </h1>
               {isDirty && !isReadOnly && (
                 <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap shrink-0">

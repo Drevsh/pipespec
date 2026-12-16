@@ -1,6 +1,6 @@
 import type { DefinitionKind, MarkdownDefinition } from '../../types/pipeline.ts';
 
-export type EditableDefinitionKind = Exclude<DefinitionKind, 'workflow'>;
+export type EditableDefinitionKind = DefinitionKind;
 
 export interface OpenEditorTab {
   tabId: string;
@@ -14,7 +14,7 @@ export interface OpenEditorTab {
 }
 
 export function isTabEditableKind(kind: DefinitionKind): kind is EditableDefinitionKind {
-  return kind === 'station' || kind === 'agent' || kind === 'skill';
+  return kind === 'station' || kind === 'agent' || kind === 'skill' || kind === 'workflow';
 }
 
 export function getEditableKindLabel(kind: EditableDefinitionKind): string {
@@ -25,6 +25,8 @@ export function getEditableKindLabel(kind: EditableDefinitionKind): string {
       return 'AI Agent';
     case 'skill':
       return 'Skill';
+    case 'workflow':
+      return 'Workflow Policy';
   }
 }
 
