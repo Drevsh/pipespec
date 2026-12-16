@@ -1,4 +1,4 @@
-import { and, eq, gt, lte } from 'drizzle-orm';
+import { and, eq, gt, isNull, lte } from 'drizzle-orm';
 import { db } from './index.ts';
 import { authSessions, users } from './schema.ts';
 import { ADMIN_UID, hashSessionToken } from '../server/adminAuthHelpers.ts';
@@ -6,6 +6,18 @@ import { ADMIN_UID, hashSessionToken } from '../server/adminAuthHelpers.ts';
 export async function findAdminPasswordHash(): Promise<string | null> {
   const [admin] = await db.select({ hash: users.passwordHash }).from(users).where(eq(users.uid, ADMIN_UID));
   return admin?.hash ?? null;
+}
+
+export async function claimAdminPasswordHash(passwordHash: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    await tx.insert(users).values({ uid: ADMIN_UID, email: '' }).onConflictDoNothing();
+    const updated = await tx
+      .update(users)
+      .set({ passwordHash })
+      .where(and(eq(users.uid, ADMIN_UID), isNull(users.passwordHash)))
+      .returning({ uid: users.uid });
+    return updated.length > 0;
+  });
 }
 
 export async function storeSession(token: string, expiresAt: Date): Promise<void> {

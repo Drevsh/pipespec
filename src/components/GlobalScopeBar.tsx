@@ -10,7 +10,6 @@ import {
   HardDrive,
   Layers,
   Paperclip,
-  Plus,
   Search,
   Server,
   Sparkles,
@@ -25,16 +24,12 @@ import type {
   WorkflowCollection,
   WorkflowHarness,
 } from '../types/pipeline';
-import { formatBinaryFileSize } from '../utils/binaryFiles';
 import { hasNativeFileDrag, readLibraryFileDrag } from '../utils/droppedBinaryFiles';
 import {
   getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
 } from '../utils/frontmatterValidator';
-import {
-  checkMcpServerHarnessCompatibility,
-  evaluateMcpServer,
-} from '../utils/mcpConfig';
+import { checkMcpServerHarnessCompatibility } from '../utils/mcpConfig';
 import { resolveSkillLinkedFilesForSkillIds } from '../utils/skillAttachments';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
 import { AddToCollectionPopover } from './AddToCollectionPopover';
@@ -77,9 +72,7 @@ interface GlobalScopeBarProps {
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onToggleWorkflowBinaryFile?: (fileId: string) => void;
   onDropBinaryFiles?: (files: File[]) => void;
-  onUploadBinaryFile?: () => void;
   onToggleWorkflowMcp?: (serverId: string) => void;
-  onCreateMcpServer?: () => void;
   onSelectWorkflowSettings: () => void;
   onOpenNewWorkflow: () => void;
   onOpenCommandPalette?: () => void;
@@ -123,9 +116,7 @@ export function GlobalScopeBar({
   onEditBinaryFile,
   onToggleWorkflowBinaryFile,
   onDropBinaryFiles,
-  onUploadBinaryFile,
   onToggleWorkflowMcp,
-  onCreateMcpServer,
   onSelectWorkflowSettings,
   onOpenNewWorkflow,
   onOpenCommandPalette,
@@ -180,9 +171,6 @@ export function GlobalScopeBar({
   const assignedMcpServers = workflowMcpServerIds
     .map((id) => mcpMap.get(id))
     .filter((s): s is McpServerConfig => Boolean(s));
-  const unassignedMcpServers = mcpServers.filter(
-    (s) => !workflowMcpServerIds.includes(s.id),
-  );
 
   const binaryMap = new Map(binaryFiles.map((f) => [f.id, f]));
   const assignedBinaryFiles = globalBinaryFileIds
@@ -192,9 +180,6 @@ export function GlobalScopeBar({
     globalSkillIds,
     definitions,
     binaryFiles,
-  );
-  const unassignedBinaryFiles = binaryFiles.filter(
-    (f) => !globalBinaryFileIds.includes(f.id),
   );
 
   const attachedGlobalItems: { def: MarkdownDefinition; kind: 'agent' | 'skill' | 'workflow' }[] = [
@@ -228,14 +213,6 @@ export function GlobalScopeBar({
       : 'Manage workflow-wide agents, skills, policies, MCP servers, and files';
 
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
-
-  const availableToAdd = definitions.filter((d) => {
-    if (!isDefinitionCompatibleWithHarness(d, targetHarness)) return false;
-    if (d.kind === 'agent') return !globalAgentIds.includes(d.id);
-    if (d.kind === 'skill') return !globalSkillIds.includes(d.id);
-    if (d.kind === 'workflow') return !workflowPolicyIds.includes(d.id);
-    return false;
-  });
 
   const canAcceptDrag = (e: React.DragEvent) => {
     if (draggingDefinition) {
@@ -599,7 +576,7 @@ export function GlobalScopeBar({
               aria-haspopup="dialog"
               className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
-              <Plus className="w-3 h-3" aria-hidden="true" />
+              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Global</span>
               {totalGlobalCount > 0 && (
                 <span className="font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500">
@@ -615,8 +592,8 @@ export function GlobalScopeBar({
                 data-testid="global-scope-popover"
                 className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl z-30 overflow-hidden"
               >
-                {/* Section 1: Attached Global Scope Items */}
-                <div className="p-2.5 border-b border-slate-100 dark:border-slate-800">
+                {/* Active Global Scope Items */}
+                <div className="p-2.5">
                   <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
                     <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
                       Active Global Scope
@@ -628,10 +605,10 @@ export function GlobalScopeBar({
 
                   {totalGlobalCount === 0 ? (
                     <p className="px-1 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                      No global agents, skills, policies, or MCP servers attached.
+                      No global agents, skills, policies, MCP servers, or files attached. Use the Library drawer to add items globally.
                     </p>
                   ) : (
-                    <ul className="space-y-1 max-h-44 overflow-y-auto">
+                    <ul className="space-y-1 max-h-72 overflow-y-auto">
                       {attachedGlobalItems.map(({ def, kind }) => (
                         <li
                           key={`pop-${kind}-${def.id}`}
@@ -858,164 +835,10 @@ export function GlobalScopeBar({
                       ))}
                     </ul>
                   )}
-                </div>
-
-                {/* Section 2: Add Compatible Global Items & MCP Servers */}
-                <div className="p-2 max-h-56 overflow-y-auto space-y-2">
-                  <div>
-                    <div className="px-1.5 py-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                      Add {harnessLabel} items globally
-                    </div>
-                    {availableToAdd.length === 0 ? (
-                      <div className="px-1.5 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                        All compatible definitions attached.
-                      </div>
-                    ) : (
-                      <div className="py-0.5">
-                        {availableToAdd.map((def) => (
-                          <button
-                            key={def.id}
-                            type="button"
-                            onClick={() => onAssignGlobal(def.id, def.kind)}
-                            className="w-full px-2 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 rounded flex items-center justify-between gap-2 transition-colors"
-                          >
-                            <span className="inline-flex items-center gap-1.5 min-w-0">
-                              {renderItemIcon(def.kind as 'agent' | 'skill' | 'workflow')}
-                              <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                                {def.name}
-                              </span>
-                            </span>
-                            <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
-                              {def.kind}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {onToggleWorkflowMcp && (
-                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800">
-                      <div className="px-1.5 py-1 flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          Add MCP servers
-                        </span>
-                        {onCreateMcpServer && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setScopePopoverOpen(false);
-                              onCreateMcpServer();
-                            }}
-                            className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
-                          >
-                            + New
-                          </button>
-                        )}
-                      </div>
-                      {unassignedMcpServers.length === 0 ? (
-                        <div className="px-1.5 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                          All configured MCP servers assigned.
-                        </div>
-                      ) : (
-                        <div className="py-0.5">
-                          {unassignedMcpServers.map((server) => {
-                            const evalRes = evaluateMcpServer(server);
-                            const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
-                            const targets = [
-                              evalRes.supportsOpenCode ? 'OC' : null,
-                              evalRes.supportsGithub ? 'GH' : null,
-                            ]
-                              .filter(Boolean)
-                              .join('·');
-                            return (
-                              <button
-                                key={server.id}
-                                type="button"
-                                disabled={!compat.supported}
-                                title={
-                                  !compat.supported
-                                    ? `Missing ${harnessLabel} JSON config`
-                                    : undefined
-                                }
-                                onClick={() => onToggleWorkflowMcp(server.id)}
-                                className={`w-full px-2 py-1.5 text-left text-xs rounded flex items-center justify-between gap-2 transition-colors ${
-                                  !compat.supported
-                                    ? 'opacity-55 cursor-not-allowed'
-                                    : 'hover:bg-slate-50 dark:hover:bg-slate-800'
-                                }`}
-                              >
-                                <span className="inline-flex items-center gap-1.5 min-w-0">
-                                  <Server
-                                    className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                  <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                                    {server.name}
-                                  </span>
-                                </span>
-                                <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
-                                  {!compat.supported ? 'No cfg' : targets || 'JSON'}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
-                  {onToggleWorkflowBinaryFile && (
-                    <div className="pt-1.5 border-t border-slate-100 dark:border-slate-800">
-                      <div className="px-1.5 py-1 flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                          Attach files globally
-                        </span>
-                        {onUploadBinaryFile && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setScopePopoverOpen(false);
-                              onUploadBinaryFile();
-                            }}
-                            className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:underline"
-                          >
-                            + Upload
-                          </button>
-                        )}
-                      </div>
-                      {unassignedBinaryFiles.length === 0 ? (
-                        <div className="px-1.5 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                          {binaryFiles.length === 0
-                            ? 'No files uploaded yet.'
-                            : 'All library files attached.'}
-                        </div>
-                      ) : (
-                        <div className="py-0.5">
-                          {unassignedBinaryFiles.map((asset) => (
-                            <button
-                              key={asset.id}
-                              type="button"
-                              onClick={() => onToggleWorkflowBinaryFile(asset.id)}
-                              className="w-full px-2 py-1.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 rounded flex items-center justify-between gap-2 transition-colors"
-                            >
-                              <span className="inline-flex items-center gap-1.5 min-w-0">
-                                <Paperclip
-                                  className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
-                                  aria-hidden="true"
-                                />
-                                <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
-                                  {asset.name}
-                                </span>
-                              </span>
-                              <span className="font-mono text-[10px] text-slate-400 dark:text-slate-500 shrink-0">
-                                {formatBinaryFileSize(asset.sizeBytes)}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </div>
+                  {totalGlobalCount > 0 && (
+                    <p className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 px-1 text-[11px] text-slate-400 dark:text-slate-500">
+                      Add global items from the Library drawer.
+                    </p>
                   )}
                 </div>
               </div>

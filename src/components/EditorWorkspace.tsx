@@ -361,11 +361,7 @@ export function EditorWorkspace() {
           onEditBinaryFile={(file) => openModal({ type: 'binary-file', file })}
           onToggleWorkflowBinaryFile={handleToggleWorkflowBinaryFile}
           onDropBinaryFiles={(files) => void handleDropBinaryFiles(files, { kind: 'workflow' })}
-          onUploadBinaryFile={() =>
-            handleOpenUploadBinaryFile(undefined, { assignToWorkflow: true })
-          }
           onToggleWorkflowMcp={handleToggleWorkflowMcp}
-          onCreateMcpServer={handleGuardedCreateMcpServer}
           onOpenCommandPalette={() => openModal({ type: 'command-palette' })}
           onSelectWorkflowSettings={() => {
             setOpenWorkflowTabNonce((n) => n + 1);

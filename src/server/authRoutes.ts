@@ -1,5 +1,6 @@
 import express from 'express';
 import {
+  claimAdminPasswordHash,
   deleteSession,
   findAdminPasswordHash,
   isSessionActive,
@@ -8,18 +9,34 @@ import {
 import {
   ADMIN_UID,
   createSessionToken,
+  hashPassword,
   SESSION_COOKIE,
   SESSION_DURATION_MS,
+  verifyEnvAdminPassword,
   verifyPassword,
 } from './adminAuthHelpers.ts';
 
 const user = { uid: ADMIN_UID, displayName: 'Admin', email: '', photoURL: null };
+const MIN_SETUP_PASSWORD_LENGTH = 8;
 const cookieOptions = {
   httpOnly: true,
   sameSite: 'strict' as const,
   secure: process.env.NODE_ENV === 'production',
   path: '/api/auth',
 };
+
+interface AuthStore {
+  deleteSession: typeof deleteSession;
+  findAdminPasswordHash: typeof findAdminPasswordHash;
+  isSessionActive: typeof isSessionActive;
+  storeSession: typeof storeSession;
+  claimAdminPasswordHash?: typeof claimAdminPasswordHash;
+}
+
+function getEnvAdminPassword(): string | null {
+  const value = process.env.ADMIN_PASSWORD?.trim();
+  return value ? value : null;
+}
 
 function sessionCookie(req: express.Request): string | null {
   const cookie = req.headers.cookie?.split(';').map((part) => part.trim())
@@ -28,9 +45,15 @@ function sessionCookie(req: express.Request): string | null {
   return token && /^[a-f0-9]{64}$/.test(token) ? token : null;
 }
 
-export function createAuthRouter(store = {
-  deleteSession, findAdminPasswordHash, isSessionActive, storeSession,
-}) {
+export function createAuthRouter(
+  store: AuthStore = {
+    claimAdminPasswordHash,
+    deleteSession,
+    findAdminPasswordHash,
+    isSessionActive,
+    storeSession,
+  },
+) {
   const router = express.Router();
   let failedAttempts = 0;
   let blockedUntil = 0;
@@ -39,6 +62,57 @@ export function createAuthRouter(store = {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
+
+  router.get('/status', async (_req, res) => {
+    try {
+      const configured = Boolean(getEnvAdminPassword() || await store.findAdminPasswordHash());
+      res.json({ configured });
+    } catch (error) {
+      console.error('Auth status check failed:', error);
+      res.status(500).json({ error: 'Unable to check authentication status right now.' });
+    }
+  });
+
+  router.post('/setup', async (req, res) => {
+    if (Date.now() < blockedUntil) {
+      res.status(429).json({ error: 'Too many attempts. Try again in a minute.' });
+      return;
+    }
+    const { username, password } = req.body ?? {};
+    if (username !== undefined && username !== ADMIN_UID) {
+      res.status(400).json({ error: 'Admin username must be "admin".' });
+      return;
+    }
+    if (typeof password !== 'string' || password.length < MIN_SETUP_PASSWORD_LENGTH || password.length > 1024) {
+      res.status(400).json({ error: `Password must be at least ${MIN_SETUP_PASSWORD_LENGTH} characters.` });
+      return;
+    }
+    if (getEnvAdminPassword()) {
+      res.status(409).json({ error: 'Admin account is already configured.' });
+      return;
+    }
+    try {
+      const claimed = store.claimAdminPasswordHash
+        ? await store.claimAdminPasswordHash(hashPassword(password))
+        : false;
+      if (!claimed) {
+        res.status(409).json({ error: 'Admin account is already configured.' });
+        return;
+      }
+      failedAttempts = 0;
+      const token = createSessionToken();
+      const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
+      const previousToken = sessionCookie(req);
+      if (previousToken) await store.deleteSession(previousToken);
+      await store.storeSession(token, expiresAt);
+      res.cookie(SESSION_COOKIE, token, { ...cookieOptions, expires: expiresAt });
+      res.status(201).json({ user, token, expiresAt: expiresAt.toISOString() });
+    } catch (error) {
+      console.error('Admin setup failed:', error);
+      res.status(500).json({ error: 'Unable to configure the admin account right now.' });
+    }
+  });
+
   router.post('/login', async (req, res) => {
     if (Date.now() < blockedUntil) {
       res.status(429).json({ error: 'Too many sign-in attempts. Try again in a minute.' });
@@ -50,13 +124,22 @@ export function createAuthRouter(store = {
       return;
     }
     try {
-      const passwordHash = await store.findAdminPasswordHash();
-      if (!passwordHash) {
-        console.error('Admin account is not provisioned. Run npm run db:migrate-admin.');
-        res.status(503).json({ error: 'Admin account is not configured. Contact the administrator.' });
-        return;
+      const envPassword = getEnvAdminPassword();
+      let passwordValid = false;
+      if (envPassword) {
+        passwordValid = username === ADMIN_UID && verifyEnvAdminPassword(password, envPassword);
+      } else {
+        const passwordHash = await store.findAdminPasswordHash();
+        if (!passwordHash) {
+          res.status(503).json({
+            error: 'Admin account is not configured yet. Set an admin password first.',
+            needsSetup: true,
+          });
+          return;
+        }
+        passwordValid = username === ADMIN_UID && verifyPassword(password, passwordHash);
       }
-      if (username !== ADMIN_UID || !verifyPassword(password, passwordHash)) {
+      if (!passwordValid) {
         failedAttempts += 1;
         if (failedAttempts >= 5) {
           blockedUntil = Date.now() + 60_000;

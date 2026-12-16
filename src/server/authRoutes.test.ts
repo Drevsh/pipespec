@@ -70,3 +70,93 @@ test('admin login, restoration, expiry, logout, and absent registration', async 
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
   }
 });
+
+test('first-run admin setup claims password once, locks itself, and respects ADMIN_PASSWORD override', async () => {
+  let storedHash: string | null = null;
+  const sessions = new Map<string, Date>();
+  const app = express();
+  app.use('/api/auth', createAuthRouter({
+    findAdminPasswordHash: async () => storedHash,
+    claimAdminPasswordHash: async (hash) => {
+      if (storedHash) return false;
+      storedHash = hash;
+      return true;
+    },
+    storeSession: async (token, expiresAt) => { sessions.set(token, expiresAt); },
+    isSessionActive: async (token) => (sessions.get(token)?.getTime() ?? 0) > Date.now(),
+    deleteSession: async (token) => { sessions.delete(token); },
+  }));
+  const server = app.listen(0, '127.0.0.1');
+  await new Promise<void>((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/auth`;
+  const previousEnv = process.env.ADMIN_PASSWORD;
+  delete process.env.ADMIN_PASSWORD;
+  try {
+    assert.deepEqual(await (await fetch(`${base}/status`)).json(), { configured: false });
+    const unconfiguredLogin = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'password123' }),
+    });
+    assert.equal(unconfiguredLogin.status, 503);
+    assert.equal((await unconfiguredLogin.json()).needsSetup, true);
+
+    const shortSetup = await fetch(`${base}/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'short' }),
+    });
+    assert.equal(shortSetup.status, 400);
+
+    const firstPassword = `first-${randomBytes(8).toString('hex')}`;
+    const setupRes = await fetch(`${base}/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: firstPassword }),
+    });
+    assert.equal(setupRes.status, 201);
+    const setupBody = await setupRes.json();
+    assert.equal(setupBody.user.uid, 'admin');
+    assert.match(setupBody.token, /^[a-f0-9]{64}$/);
+    assert.deepEqual(await (await fetch(`${base}/status`)).json(), { configured: true });
+
+    const secondSetup = await fetch(`${base}/setup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: 'another-password-123' }),
+    });
+    assert.equal(secondSetup.status, 409);
+
+    const loginWithClaimed = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: firstPassword }),
+    });
+    assert.equal(loginWithClaimed.status, 200);
+
+    const envPassword = `env-${randomBytes(8).toString('hex')}`;
+    process.env.ADMIN_PASSWORD = envPassword;
+    const loginClaimedOverridden = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: firstPassword }),
+    });
+    assert.equal(loginClaimedOverridden.status, 401);
+    const loginWithEnv = await fetch(`${base}/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'admin', password: envPassword }),
+    });
+    assert.equal(loginWithEnv.status, 200);
+  } finally {
+    if (previousEnv === undefined) {
+      delete process.env.ADMIN_PASSWORD;
+    } else {
+      process.env.ADMIN_PASSWORD = previousEnv;
+    }
+    await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+  }
+});

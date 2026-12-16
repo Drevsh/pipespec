@@ -15,6 +15,12 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return timingSafeEqual(scryptSync(password, salt, 64), Buffer.from(hash, 'hex'));
 }
 
+export function verifyEnvAdminPassword(suppliedPassword: string, envPassword: string): boolean {
+  const suppliedDigest = createHash('sha256').update(suppliedPassword).digest();
+  const expectedDigest = createHash('sha256').update(envPassword).digest();
+  return timingSafeEqual(suppliedDigest, expectedDigest);
+}
+
 export function createSessionToken(): string {
   return randomBytes(32).toString('hex');
 }

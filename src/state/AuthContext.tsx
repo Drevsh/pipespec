@@ -21,12 +21,16 @@ export interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-async function loadSession(path: 'session' | 'login', init?: RequestInit): Promise<AuthUser | null> {
+async function loadSession(path: 'session' | 'login' | 'setup', init?: RequestInit): Promise<AuthUser | null> {
   const response = await fetch(`/api/auth/${path}`, { ...init, credentials: 'same-origin' });
   if (path === 'session' && response.status === 401) return null;
-  const data: { error?: unknown; token?: unknown; user?: { uid?: unknown } } = await response.json();
+  const data: { error?: unknown; needsSetup?: unknown; token?: unknown; user?: { uid?: unknown } } = await response.json();
   if (!response.ok) {
-    throw new Error(typeof data.error === 'string' ? data.error : 'Unable to sign in.');
+    const error = new Error(typeof data.error === 'string' ? data.error : 'Unable to sign in.');
+    if (data.needsSetup === true) {
+      (error as Error & { needsSetup?: boolean }).needsSetup = true;
+    }
+    throw error;
   }
   const token = data.token;
   if (data.user?.uid !== 'admin' || typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
@@ -41,8 +45,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [loginOpen, setLoginOpen] = useState(false);
-  const [username, setUsername] = useState('');
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -57,14 +63,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const requestSignIn = useCallback(() => {
     setAuthError(null);
+    setPassword('');
+    setConfirmPassword('');
     setLoginOpen(true);
+    void fetch('/api/auth/status', { credentials: 'same-origin' })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { configured?: unknown } | null) => {
+        if (data && typeof data.configured === 'boolean') {
+          setNeedsSetup(!data.configured);
+          if (!data.configured) setUsername('admin');
+        }
+      })
+      .catch(() => {
+        // Ignore transient status lookup errors; login response handles setup detection too.
+      });
   }, []);
 
   const signOutUser = useCallback(async () => {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const response = await fetch('/api/auth/logout', { method: 'POST' });
+      const response = await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
       if (!response.ok) throw new Error('Unable to sign out right now.');
       setUser(null);
     } catch (error) {
@@ -90,45 +109,97 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             className="w-full max-w-sm rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 p-6 shadow-xl space-y-4"
             onSubmit={async (event) => {
               event.preventDefault();
+              if (needsSetup) {
+                if (password.length < 8) {
+                  setAuthError('Password must be at least 8 characters.');
+                  return;
+                }
+                if (password !== confirmPassword) {
+                  setAuthError('Passwords do not match.');
+                  return;
+                }
+              }
               setAuthBusy(true);
               setAuthError(null);
               try {
-                const nextUser = await loadSession('login', {
+                const nextUser = await loadSession(needsSetup ? 'setup' : 'login', {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
-                  body: JSON.stringify({ username, password }),
+                  body: JSON.stringify({ username: needsSetup ? 'admin' : username, password }),
                 });
                 setUser(nextUser);
+                setNeedsSetup(false);
                 setPassword('');
+                setConfirmPassword('');
                 setLoginOpen(false);
               } catch (error) {
+                if (error instanceof Error && (error as Error & { needsSetup?: boolean }).needsSetup) {
+                  setNeedsSetup(true);
+                  setUsername('admin');
+                }
                 setAuthError(error instanceof Error ? error.message : 'Unable to sign in.');
               } finally {
                 setAuthBusy(false);
               }
             }}
           >
-            <h2 id="sign-in-title" className="text-lg font-semibold">Sign-In</h2>
+            <div>
+              <h2 id="sign-in-title" className="text-lg font-semibold">
+                {needsSetup ? 'Set Admin Password' : 'Sign-In'}
+              </h2>
+              {needsSetup && (
+                <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
+                  Create a password for the <span className="font-mono font-medium">admin</span> account to enable saving and publishing.
+                </p>
+              )}
+            </div>
             <label className="block text-sm">
               Username
-              <input autoFocus required autoComplete="username" value={username}
+              <input
+                autoFocus={!needsSetup}
+                required
+                readOnly={needsSetup}
+                autoComplete="username"
+                value={needsSetup ? 'admin' : username}
                 onChange={(event) => setUsername(event.target.value)}
-                className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 read-only:bg-slate-50 dark:read-only:bg-slate-800/60 read-only:text-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
             </label>
             <label className="block text-sm">
-              Password
-              <input required type="password" autoComplete="current-password" value={password}
+              {needsSetup ? 'New Password' : 'Password'}
+              <input
+                autoFocus={needsSetup}
+                required
+                minLength={needsSetup ? 8 : undefined}
+                type="password"
+                autoComplete={needsSetup ? 'new-password' : 'current-password'}
+                value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 focus:outline-none focus:ring-2 focus:ring-blue-600" />
+                className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
+              />
             </label>
+            {needsSetup && (
+              <label className="block text-sm">
+                Confirm Password
+                <input
+                  required
+                  minLength={8}
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(event) => setConfirmPassword(event.target.value)}
+                  className="mt-1 w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-2 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                />
+              </label>
+            )}
             {authError && <p role="alert" className="text-sm text-red-600 dark:text-red-300">{authError}</p>}
             <div className="flex justify-end gap-2">
               <button type="button" disabled={authBusy}
                 className="rounded border border-slate-200 dark:border-slate-700 px-3 py-2 hover:bg-slate-50 dark:hover:bg-slate-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50"
-                onClick={() => { setLoginOpen(false); setPassword(''); }}>Cancel</button>
+                onClick={() => { setLoginOpen(false); setPassword(''); setConfirmPassword(''); }}>Cancel</button>
               <button type="submit" disabled={authBusy}
                 className="rounded bg-blue-700 hover:bg-blue-800 px-3 py-2 text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 disabled:opacity-50">
-                {authBusy ? 'Signing in...' : 'Sign-In'}
+                {authBusy ? (needsSetup ? 'Saving...' : 'Signing in...') : (needsSetup ? 'Set Password & Sign In' : 'Sign-In')}
               </button>
             </div>
           </form>

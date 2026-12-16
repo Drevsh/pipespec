@@ -125,7 +125,10 @@ test('multi-workflow export assigns mandatory policies in every workflow and sna
     assert.match(entries.find((entry) => entry.path === path)!.content, /Required policy/);
   }
   const snapshot = JSON.parse(entries.find((entry) => entry.path === 'pipelines.json')!.content);
-  assert.deepEqual(snapshot.workflows.map((workflow: { workflow: { workflowPolicyIds: string[] } }) => workflow.workflow.workflowPolicyIds), [['required-policy'], ['required-policy']]);
+  assert.deepEqual(
+    snapshot.workflows.map((workflow: { workflow: { workflowPolicyIds: string[] } }) => workflow.workflow.workflowPolicyIds),
+    [['workflow-strict-handoff', 'required-policy'], ['workflow-strict-handoff', 'required-policy']],
+  );
   assert.match(entries.find((entry) => entry.path.endsWith('required.md'))!.content, /mandatory: true/);
 });
 
