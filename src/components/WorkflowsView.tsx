@@ -741,7 +741,7 @@ export function WorkflowsView({
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
         {/* Page Header */}
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-2">
+          <div className="space-y-1">
             {viewMode === 'workspaces' && workspacePage.kind !== 'list' && <button type="button" onClick={() => {
               onWorkspacePageChange?.({ kind: 'list' });
             }} className="inline-flex items-center gap-1 text-sm text-blue-700 dark:text-blue-400">
@@ -750,6 +750,16 @@ export function WorkflowsView({
             <h1 className="font-display text-xl font-bold text-slate-900 dark:text-slate-100">
               {viewMode === 'workflows' ? 'Workflows' : selectedCollection?.name || (workspacePage.kind === 'create' ? 'New Workspace' : 'Workspaces')}
             </h1>
+            {viewMode === 'workflows' && (
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                Individual AI pipelines you design on the canvas and bundle into workspaces.
+              </p>
+            )}
+            {viewMode === 'workspaces' && workspacePage.kind === 'list' && (
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                Reusable bundles that package workflows with shared agents, skills, MCP servers, and files.
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {viewMode === 'workspaces' ? workspacePage.kind === 'list' && onSaveWorkflowCollection && (

@@ -77,12 +77,13 @@ test('artifact links are hidden by default and the toolbar indicates when they a
     onSelectStation: () => {}, onSelectEdge: () => {}, onMoveStation: () => {}, onResizeStation: () => {},
     onDropNewStation: () => {}, onAssignToStation: () => {}, onRemoveFromStation: () => {},
     onConnectStations: () => {}, onDeleteStation: () => {}, onDuplicateStation: () => {}, onEditStationDefinition: () => {}, onDeleteEdge: () => {},
-    onOpenLibrary: () => {}, onOpenInspector: () => {}, onAutoLayout: () => {}, onClearCanvas: () => {},
+    onOpenLibrary: () => {}, onOpenInspector: () => {}, onAutoLayout: () => {},
     onLoadStarterTemplate: () => {}, lintReport: report, onFocusLintTarget: () => {},
     diagnosticsOpen: false, onToggleDiagnostics: () => {}, shortcutsOpen: false, onToggleShortcuts: () => {},
   };
   const html = renderToStaticMarkup(createElement(PipelineCanvas, canvasProps));
-  assert.match(html, /data-testid="artifact-links-toggle"[^>]*aria-pressed="false"/);
+  assert.match(html, /data-testid="canvas-view-menu-toggle"/);
+  assert.doesNotMatch(html, /data-testid="canvas-clear-button"/);
   assert.doesNotMatch(html, /data-testid="artifact-dependency-/);
   assert.match(html, /data-testid="edge-/);
 
@@ -90,10 +91,12 @@ test('artifact links are hidden by default and the toolbar indicates when they a
     zoom: 1, stationCount: 1, selectedStationId: null, selectedEdgeId: null,
     canUndo: false, canRedo: false, undoLabel: null, redoLabel: null, lintReport: report,
     diagnosticsOpen: false, shortcutsOpen: false, snapToGridEnabled: true, showArtifactDependencies: true,
+    defaultViewMenuOpen: true,
     onToggleDiagnostics: () => {}, onToggleShortcuts: () => {}, onZoomOut: () => {}, onZoomIn: () => {},
-    onFitView: () => {}, onToggleArtifactDependencies: () => {}, onAutoLayout: () => {}, onClearCanvas: () => {},
+    onFitView: () => {}, onToggleArtifactDependencies: () => {}, onAutoLayout: () => {},
   }));
   assert.match(toolbar, /data-testid="artifact-links-toggle"[^>]*aria-pressed="true"/);
+  assert.doesNotMatch(toolbar, /data-testid="canvas-clear-button"/);
 });
 
 test('canvas warns on missing inputs and clears warnings when an upstream station provides them', () => {
@@ -112,7 +115,7 @@ test('canvas warns on missing inputs and clears warnings when an upstream statio
     onSelectStation: () => {}, onSelectEdge: () => {}, onMoveStation: () => {}, onResizeStation: () => {},
     onDropNewStation: () => {}, onAssignToStation: () => {}, onRemoveFromStation: () => {},
     onConnectStations: () => {}, onDeleteStation: () => {}, onDuplicateStation: () => {}, onEditStationDefinition: () => {}, onDeleteEdge: () => {},
-    onOpenLibrary: () => {}, onOpenInspector: () => {}, onAutoLayout: () => {}, onClearCanvas: () => {},
+    onOpenLibrary: () => {}, onOpenInspector: () => {}, onAutoLayout: () => {},
     onLoadStarterTemplate: () => {}, lintReport: lintPipeline({ ...state, definitions: defs }), onFocusLintTarget: () => {},
     diagnosticsOpen: false, onToggleDiagnostics: () => {}, shortcutsOpen: false, onToggleShortcuts: () => {},
   }));

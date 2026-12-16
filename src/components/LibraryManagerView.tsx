@@ -39,6 +39,7 @@ interface LibraryManagerViewProps {
   mcpServers?: McpServerConfig[];
   binaryFiles?: BinaryFileAsset[];
   activeWorkflowHarness: WorkflowHarness;
+  initialFilter?: 'all' | DefinitionKind | 'mcp' | 'files';
   canContribute?: boolean;
   canEditDefinition?: (defId: string) => boolean;
   canDeleteDefinition?: (defId: string) => boolean;
@@ -86,6 +87,7 @@ export function LibraryManagerView({
   mcpServers = [],
   binaryFiles = [],
   activeWorkflowHarness,
+  initialFilter = 'station',
   canContribute = true,
   canEditDefinition,
   canDeleteDefinition,
@@ -108,7 +110,7 @@ export function LibraryManagerView({
   onEditBinaryFile,
   onDeleteBinaryFile,
 }: LibraryManagerViewProps) {
-  const [filter, setFilter] = useState<'all' | DefinitionKind | 'mcp' | 'files'>('all');
+  const [filter, setFilter] = useState<'all' | DefinitionKind | 'mcp' | 'files'>(initialFilter);
   const [harnessFilter, setHarnessFilter] = useState<'all' | WorkflowHarness>('all');
   const [query, setQuery] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
@@ -423,7 +425,7 @@ export function LibraryManagerView({
               aria-label="Library category sub-tabs"
               className="grid grid-cols-3 sm:inline-flex sm:items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-md w-full sm:w-auto"
             >
-              {(['all', 'station', 'agent', 'skill', 'workflow', 'mcp', 'files'] as const).map((tab) => (
+              {(['station', 'agent', 'skill', 'workflow', 'mcp', 'files', 'all'] as const).map((tab) => (
                 <button
                   key={tab}
                   role="tab"
@@ -463,7 +465,7 @@ export function LibraryManagerView({
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full sm:w-auto">
-              {!isMcpTab && !isFilesTab && (
+              {(filter === 'all' || filter === 'agent' || filter === 'skill') && (
                 <select
                   aria-label="Filter library by harness compatibility"
                   value={harnessFilter}
@@ -726,110 +728,133 @@ export function LibraryManagerView({
         </div>
 
         {/* High-density table (md+) */}
-        <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
-          <table className="w-full table-fixed text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                <th className="py-2.5 px-4">Name, Description & Tags</th>
-                <th className="w-24 py-2.5 px-4">Type</th>
-                <th className="w-36 py-2.5 px-4">{filter === 'workflow' ? 'Requirement' : 'Frontmatter Spec'}</th>
-                <th className="w-1/4 py-2.5 px-4">Export Path</th>
-                <th className="w-32 py-2.5 px-4 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={5} className="py-10 text-center text-slate-400 dark:text-slate-500">
-                    No definitions match your current filter.
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((def) => (
-                  <tr key={def.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-900 dark:text-slate-100 break-words">{def.name}</div>
-                      <div className="text-slate-500 dark:text-slate-400 truncate mt-0.5">{def.description}</div>
-                      {filter !== 'workflow' && def.kind === 'workflow' && (
-                        <div className="mt-1.5"><PolicyStatus mandatory={def.mandatory} /></div>
-                      )}
-                      {def.tags && def.tags.length > 0 && (
-                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                          {def.tags.map((tag) => {
-                            const palette = getTagColors(tag);
-                            const active = selectedTag === tag;
-                            return (
-                              <button
-                                key={tag}
-                                type="button"
-                                aria-pressed={active}
-                                title={active ? `Clear #${tag} filter` : `Filter library by #${tag}`}
-                                onClick={() => setSelectedTag((c) => (c === tag ? null : tag))}
-                                className={`max-w-full break-words text-left px-1.5 py-px font-mono text-[10.5px] rounded border transition-colors cursor-pointer ${
-                                  active ? palette.inlineActive : palette.inline
-                                }`}
-                              >
-                                #{tag}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium">
-                      {KIND_DISPLAY[def.kind]}
-                    </td>
-                    <td className="py-3 px-4">
-                      {filter === 'workflow' ? <PolicyStatus mandatory={def.mandatory} /> : renderValidationSummary(def)}
-                    </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-400 break-all">
-                      {getExportFolder(def.kind)}/{def.filename}
-                      {def.kind === 'skill' && getSkillAttachedFiles(def).length > 0 && (
-                        <div className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
-                          {getSkillAttachedFiles(def).length}{' '}
-                          {getSkillAttachedFiles(def).length === 1
-                            ? 'attached file'
-                            : 'attached files'}
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => onEditDefinition(def)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
-                        >
-                          {!canEditDefinition || canEditDefinition(def.id) ? (
-                            <>
-                              <Pencil className="w-3 h-3" aria-hidden="true" />
-                              Edit
-                            </>
-                          ) : (
-                            <>
-                              <Eye className="w-3 h-3" aria-hidden="true" />
-                              View
-                            </>
-                          )}
-                        </button>
-                        {(!canDeleteDefinition || canDeleteDefinition(def.id)) && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteDefinition(def.id)}
-                            aria-label={`Delete ${def.name}`}
-                            className="inline-flex items-center p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        )}
-                      </div>
-                    </td>
+        {(() => {
+          const showTypeColumn = filter === 'all';
+          const showSpecColumn = filter !== 'station';
+          const columnCount = 3 + (showTypeColumn ? 1 : 0) + (showSpecColumn ? 1 : 0);
+          const specHeader =
+            filter === 'workflow'
+              ? 'Requirement'
+              : filter === 'all'
+                ? 'Details'
+                : 'Frontmatter Spec';
+
+          return (
+            <div className="hidden md:block bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg overflow-x-auto">
+              <table className="w-full table-fixed text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/70 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                    <th className="py-2.5 px-4">Name, Description &amp; Tags</th>
+                    {showTypeColumn && <th className="w-28 py-2.5 px-4">Type</th>}
+                    {showSpecColumn && <th className="w-40 py-2.5 px-4">{specHeader}</th>}
+                    <th className="w-1/4 py-2.5 px-4">Export Path</th>
+                    <th className="w-32 py-2.5 px-4 text-right">Actions</th>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                  {filtered.length === 0 ? (
+                    <tr>
+                      <td colSpan={columnCount} className="py-10 text-center text-slate-400 dark:text-slate-500">
+                        No definitions match your current filter.
+                      </td>
+                    </tr>
+                  ) : (
+                    filtered.map((def) => (
+                      <tr key={def.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                        <td className="py-3 px-4">
+                          <div className="font-semibold text-slate-900 dark:text-slate-100 break-words">{def.name}</div>
+                          <div className="text-slate-500 dark:text-slate-400 truncate mt-0.5">{def.description}</div>
+                          {def.tags && def.tags.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {def.tags.map((tag) => {
+                                const palette = getTagColors(tag);
+                                const active = selectedTag === tag;
+                                return (
+                                  <button
+                                    key={tag}
+                                    type="button"
+                                    aria-pressed={active}
+                                    title={active ? `Clear #${tag} filter` : `Filter library by #${tag}`}
+                                    onClick={() => setSelectedTag((c) => (c === tag ? null : tag))}
+                                    className={`max-w-full break-words text-left px-1.5 py-px font-mono text-[10.5px] rounded border transition-colors cursor-pointer ${
+                                      active ? palette.inlineActive : palette.inline
+                                    }`}
+                                  >
+                                    #{tag}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </td>
+                        {showTypeColumn && (
+                          <td className="py-3 px-4 text-slate-600 dark:text-slate-300 font-medium">
+                            {KIND_DISPLAY[def.kind]}
+                          </td>
+                        )}
+                        {showSpecColumn && (
+                          <td className="py-3 px-4">
+                            {def.kind === 'workflow' ? (
+                              <PolicyStatus mandatory={def.mandatory} />
+                            ) : def.kind === 'station' ? (
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Station template
+                              </span>
+                            ) : (
+                              renderValidationSummary(def)
+                            )}
+                          </td>
+                        )}
+                        <td className="py-3 px-4 font-mono tabular-nums text-[11px] text-slate-600 dark:text-slate-400 break-all">
+                          {getExportFolder(def.kind)}/{def.filename}
+                          {def.kind === 'skill' && getSkillAttachedFiles(def).length > 0 && (
+                            <div className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">
+                              {getSkillAttachedFiles(def).length}{' '}
+                              {getSkillAttachedFiles(def).length === 1
+                                ? 'attached file'
+                                : 'attached files'}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onEditDefinition(def)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
+                            >
+                              {!canEditDefinition || canEditDefinition(def.id) ? (
+                                <>
+                                  <Pencil className="w-3 h-3" aria-hidden="true" />
+                                  Edit
+                                </>
+                              ) : (
+                                <>
+                                  <Eye className="w-3 h-3" aria-hidden="true" />
+                                  View
+                                </>
+                              )}
+                            </button>
+                            {(!canDeleteDefinition || canDeleteDefinition(def.id)) && (
+                              <button
+                                type="button"
+                                onClick={() => onDeleteDefinition(def.id)}
+                                aria-label={`Delete ${def.name}`}
+                                className="inline-flex items-center p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          );
+        })()}
           </>
         )}
       </div>

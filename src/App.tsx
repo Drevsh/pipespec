@@ -158,22 +158,42 @@ function AppShell() {
     setPendingNavAction(null);
     action?.();
   }, [pendingNavAction]);
-  const [pendingCloseTab, setPendingCloseTab] = useState<OpenEditorTab | null>(null);
+  const [pendingCloseTabs, setPendingCloseTabs] = useState<OpenEditorTab[]>([]);
   const handleRequestCloseTab = useCallback(
     (tab: OpenEditorTab) => {
       if (tab.isDirty) {
-        setPendingCloseTab(tab);
+        setPendingCloseTabs([tab]);
         return;
       }
       closeEditorTab(tab.tabId);
     },
     [closeEditorTab],
   );
-  const handleConfirmDiscardTab = useCallback(() => {
-    if (!pendingCloseTab) return;
-    closeEditorTab(pendingCloseTab.tabId);
-    setPendingCloseTab(null);
-  }, [pendingCloseTab, closeEditorTab]);
+  const handleRequestCloseMultipleTabs = useCallback(
+    (targets: OpenEditorTab[]) => {
+      const cleanTabs = targets.filter((t) => !t.isDirty);
+      const dirtyTabs = targets.filter((t) => t.isDirty);
+      cleanTabs.forEach((t) => closeEditorTab(t.tabId));
+      if (dirtyTabs.length > 0) {
+        setPendingCloseTabs(dirtyTabs);
+      }
+    },
+    [closeEditorTab],
+  );
+  const handleRequestCloseOtherTabs = useCallback(
+    (keepTabId: string) => {
+      handleRequestCloseMultipleTabs(ui.openEditorTabs.filter((t) => t.tabId !== keepTabId));
+    },
+    [ui.openEditorTabs, handleRequestCloseMultipleTabs],
+  );
+  const handleRequestCloseAllTabs = useCallback(() => {
+    handleRequestCloseMultipleTabs(ui.openEditorTabs);
+  }, [ui.openEditorTabs, handleRequestCloseMultipleTabs]);
+  const handleConfirmDiscardTabs = useCallback(() => {
+    if (pendingCloseTabs.length === 0) return;
+    pendingCloseTabs.forEach((tab) => closeEditorTab(tab.tabId));
+    setPendingCloseTabs([]);
+  }, [pendingCloseTabs, closeEditorTab]);
 
   const handleSelectView = useCallback((view: WorkspaceView) => {
     if (view === 'workspaces') {
@@ -290,6 +310,8 @@ function AppShell() {
         onSelectWorkspaceView={() => activateEditorTab(null)}
         onSelectTab={activateEditorTab}
         onRequestCloseTab={handleRequestCloseTab}
+        onRequestCloseOtherTabs={handleRequestCloseOtherTabs}
+        onRequestCloseAllTabs={handleRequestCloseAllTabs}
       />
 
       {ui.openEditorTabs.length > 0 && (
@@ -557,7 +579,7 @@ function AppShell() {
           </div>
         </div>
       )}
-      {pendingCloseTab && (
+      {pendingCloseTabs.length > 0 && (
         <div
           role="dialog"
           aria-modal="true"
@@ -573,23 +595,25 @@ function AppShell() {
                 Discard unsaved changes?
               </h2>
               <p className="text-xs text-slate-600 dark:text-slate-400">
-                &ldquo;{pendingCloseTab.title}&rdquo; has unsaved edits. Closing this tab will discard them.
+                {pendingCloseTabs.length === 1
+                  ? `“${pendingCloseTabs[0].title}” has unsaved edits. Closing this tab will discard them.`
+                  : `${pendingCloseTabs.length} open tabs have unsaved edits. Closing them will discard those changes.`}
               </p>
             </div>
             <div className="flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setPendingCloseTab(null)}
+                onClick={() => setPendingCloseTabs([])}
                 className="px-3 py-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Keep Editing
               </button>
               <button
                 type="button"
-                onClick={handleConfirmDiscardTab}
+                onClick={handleConfirmDiscardTabs}
                 className="px-3 py-1.5 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
               >
-                Discard &amp; Close
+                {pendingCloseTabs.length === 1 ? 'Discard & Close' : `Discard & Close (${pendingCloseTabs.length})`}
               </button>
             </div>
           </div>

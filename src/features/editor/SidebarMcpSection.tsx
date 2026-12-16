@@ -24,8 +24,6 @@ interface SidebarMcpSectionProps {
   onToggleExpand: () => void;
   canContribute: boolean;
   canEditMcpServer?: (serverId: string) => boolean;
-  selectedTag: string | null;
-  onToggleTag: (tag: string) => void;
   onCreateMcpServer?: () => void;
   onEditMcpServer?: (server: McpServerConfig) => void;
   onToggleWorkflowMcpServer?: (serverId: string) => void;
@@ -40,8 +38,6 @@ export function SidebarMcpSection({
   onToggleExpand,
   canContribute,
   canEditMcpServer,
-  selectedTag,
-  onToggleTag,
   onCreateMcpServer,
   onEditMcpServer,
   onToggleWorkflowMcpServer,
@@ -190,7 +186,7 @@ export function SidebarMcpSection({
                           title={`${server.key} · ${summarizeMcpServerTarget(server)}`}
                           className="min-w-0 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate"
                         >
-                          {targetSummary} · {server.key}
+                          {targetSummary}
                         </span>
 
                         {onToggleWorkflowMcpServer && (
@@ -241,32 +237,6 @@ export function SidebarMcpSection({
                           </button>
                         )}
                       </div>
-
-                      {server.tags && server.tags.length > 0 && (
-                        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          {server.tags.map((tag) => {
-                            const isActive = selectedTag === tag;
-                            return (
-                              <button
-                                key={tag}
-                                type="button"
-                                aria-pressed={isActive}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onToggleTag(tag);
-                                }}
-                                className={`font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:underline ${
-                                  isActive
-                                    ? 'font-semibold text-blue-700 dark:text-blue-300 underline underline-offset-2'
-                                    : 'text-slate-400 dark:text-slate-500 hover:text-blue-700 dark:hover:text-blue-400'
-                                }`}
-                              >
-                                #{tag}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
                   </div>
                 </div>

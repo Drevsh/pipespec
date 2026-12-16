@@ -9,7 +9,7 @@ import type {
   MarkdownDefinition,
   McpServerConfig,
 } from '../types/pipeline';
-import { GlobalScopeBar } from './GlobalScopeBar';
+import { GlobalScopeBar, type WorkflowSettingsFocusSection } from './GlobalScopeBar';
 import { InspectorPanel } from './InspectorPanel';
 import { LibrarySidebar } from './LibrarySidebar';
 import { PipelineCanvas } from './PipelineCanvas';
@@ -41,7 +41,10 @@ function loadPanelWidths(
 
 export function EditorWorkspace() {
   const [multiSelection, setMultiSelection] = useState<string[]>([]);
-  const [openWorkflowTabNonce, setOpenWorkflowTabNonce] = useState<number>(0);
+  const [workflowTabFocus, setWorkflowTabFocus] = useState<{
+    section: WorkflowSettingsFocusSection;
+    nonce: number;
+  }>({ section: 'metadata', nonce: 0 });
   const handleMultiSelectionChange = useCallback((ids: string[]) => setMultiSelection(ids), []);
   const [viewportWidth, setViewportWidth] = useState(() =>
     typeof window === 'undefined' ? 1024 : window.innerWidth,
@@ -137,7 +140,6 @@ export function EditorWorkspace() {
     handleExportWorkspaceBackup,
     handleImportWorkspaceBackup,
     handleAutoLayout,
-    handleClearCanvas,
     handleLoadPreset,
     handleFocusLintTarget,
     showNotice,
@@ -290,7 +292,8 @@ export function EditorWorkspace() {
     onCreateMcpServer: handleGuardedCreateMcpServer,
     onEditMcpServer: (server: McpServerConfig) =>
       openModal({ type: 'mcp', server }),
-    openWorkflowTabNonce,
+    openWorkflowTabNonce: workflowTabFocus.nonce,
+    workflowFocusSection: workflowTabFocus.section,
   };
 
   const activeWorkflowPublished = isWorkflowPublished(workspace.activeWorkflowId);
@@ -351,24 +354,11 @@ export function EditorWorkspace() {
           isTouchDropTarget={Boolean(touchDrag?.hoverGlobal)}
           onDragEndDefinition={() => setDraggingDefinition(null)}
           onAssignGlobal={handleAssignGlobal}
-          onRemoveGlobal={handleRemoveGlobal}
-          onInspectDefinition={(definition) =>
-            openModal({
-              type: 'definition',
-              definition,
-              defaultKind: definition.kind,
-              initialMarkdownView: 'preview',
-              previewOnly: true,
-            })
-          }
-          onEditMcpServer={(server) => openModal({ type: 'mcp', server })}
-          onEditBinaryFile={(file) => openModal({ type: 'binary-file', file })}
           onToggleWorkflowBinaryFile={handleToggleWorkflowBinaryFile}
           onDropBinaryFiles={(files) => void handleDropBinaryFiles(files, { kind: 'workflow' })}
-          onToggleWorkflowMcp={handleToggleWorkflowMcp}
           onOpenCommandPalette={() => openModal({ type: 'command-palette' })}
-          onSelectWorkflowSettings={() => {
-            setOpenWorkflowTabNonce((n) => n + 1);
+          onSelectWorkflowSettings={(section = 'metadata') => {
+            setWorkflowTabFocus((prev) => ({ section, nonce: prev.nonce + 1 }));
             if (typeof window !== 'undefined' && window.innerWidth < 1280) {
               dispatchUi({ type: 'SET_DRAWER', drawer: 'inspector' });
             } else {
@@ -453,7 +443,6 @@ export function EditorWorkspace() {
             }
           }}
           onAutoLayout={handleAutoLayout}
-          onClearCanvas={handleClearCanvas}
           onLoadStarterTemplate={() =>
             handleLoadPreset(PIPELINE_PRESETS[0], activeWorkflowHarness)
           }

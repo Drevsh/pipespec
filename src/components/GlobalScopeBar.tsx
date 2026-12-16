@@ -1,21 +1,14 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
-  Bot,
   ChevronDown,
   CloudUpload,
-  FileCode2,
-  FilePlus2,
   Globe,
   HardDrive,
   Layers,
-  Paperclip,
   RotateCcw,
   Search,
-  Server,
-  Sparkles,
   Terminal,
-  X,
 } from 'lucide-react';
 import type {
   BinaryFileAsset,
@@ -30,11 +23,11 @@ import {
   getWorkflowHarnessLabel,
   isDefinitionCompatibleWithHarness,
 } from '../utils/frontmatterValidator';
-import { checkMcpServerHarnessCompatibility } from '../utils/mcpConfig';
-import { resolveSkillLinkedFilesForSkillIds } from '../utils/skillAttachments';
 import type { SavedWorkflowRecord } from '../utils/workspaceStore';
 import { AddToCollectionPopover } from './AddToCollectionPopover';
 import { WorkspaceSwitcherPopover } from './WorkspaceSwitcherPopover';
+
+export type WorkflowSettingsFocusSection = 'metadata' | 'global';
 
 interface GlobalScopeBarProps {
   workflowTitle: string;
@@ -69,14 +62,9 @@ interface GlobalScopeBarProps {
   isTouchDropTarget?: boolean;
   onDragEndDefinition?: () => void;
   onAssignGlobal: (defId: string, kind: DefinitionKind) => void;
-  onRemoveGlobal: (defId: string, kind: DefinitionKind) => void;
-  onInspectDefinition?: (def: MarkdownDefinition) => void;
-  onEditMcpServer?: (server: McpServerConfig) => void;
-  onEditBinaryFile?: (file: BinaryFileAsset) => void;
   onToggleWorkflowBinaryFile?: (fileId: string) => void;
   onDropBinaryFiles?: (files: File[]) => void;
-  onToggleWorkflowMcp?: (serverId: string) => void;
-  onSelectWorkflowSettings: () => void;
+  onSelectWorkflowSettings: (section?: WorkflowSettingsFocusSection) => void;
   onOpenNewWorkflow: () => void;
   onOpenCommandPalette?: () => void;
   onSwitchWorkflow: (id: string) => void;
@@ -115,13 +103,8 @@ export function GlobalScopeBar({
   isTouchDropTarget = false,
   onDragEndDefinition,
   onAssignGlobal,
-  onRemoveGlobal,
-  onInspectDefinition,
-  onEditMcpServer,
-  onEditBinaryFile,
   onToggleWorkflowBinaryFile,
   onDropBinaryFiles,
-  onToggleWorkflowMcp,
   onSelectWorkflowSettings,
   onOpenNewWorkflow,
   onOpenCommandPalette,
@@ -133,17 +116,16 @@ export function GlobalScopeBar({
 }: GlobalScopeBarProps) {
   const [isDragOver, setIsDragOver] = useState(false);
   const [isExternalDrag, setIsExternalDrag] = useState(false);
-  const [scopePopoverOpen, setScopePopoverOpen] = useState(false);
   const [collectionPopoverOpen, setCollectionPopoverOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [reloading, setReloading] = useState(false);
   const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
 
-  const scopePopoverRef = useRef<HTMLDivElement>(null);
-  const activeCollectionCount = workflowCollections.filter((col) =>
+  const memberCollections = workflowCollections.filter((col) =>
     col.workflowIds.includes(activeWorkflowId),
-  ).length;
+  );
+  const activeCollectionCount = memberCollections.length;
 
   useEffect(() => {
     if (!confirmDiscardOpen) return;
@@ -167,26 +149,15 @@ export function GlobalScopeBar({
     }
   };
 
-  useEffect(() => {
-    if (!scopePopoverOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (
-        scopePopoverRef.current &&
-        !scopePopoverRef.current.contains(e.target as Node | null)
-      ) {
-        setScopePopoverOpen(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setScopePopoverOpen(false);
-    };
-    window.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleEsc);
-    return () => {
-      window.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleEsc);
-    };
-  }, [scopePopoverOpen]);
+  const handleRequestReload = () => {
+    setSwitcherOpen(false);
+    setCollectionPopoverOpen(false);
+    if (hasLocalChanges) {
+      setConfirmDiscardOpen(true);
+    } else {
+      void executeDiscardAndReload();
+    }
+  };
 
   const defMap = new Map(definitions.map((d) => [d.id, d]));
   const globalAgents = globalAgentIds
@@ -195,30 +166,24 @@ export function GlobalScopeBar({
   const globalSkills = globalSkillIds
     .map((id) => defMap.get(id))
     .filter((d): d is MarkdownDefinition => Boolean(d));
-  const workflowPolicies = workflowPolicyIds.map((id) => defMap.get(id)).filter((d): d is MarkdownDefinition => Boolean(d));
+  const workflowPolicies = workflowPolicyIds
+    .map((id) => defMap.get(id))
+    .filter((d): d is MarkdownDefinition => Boolean(d));
   const mcpMap = new Map(mcpServers.map((s) => [s.id, s]));
   const assignedMcpServers = workflowMcpServerIds
     .map((id) => mcpMap.get(id))
     .filter((s): s is McpServerConfig => Boolean(s));
-
   const binaryMap = new Map(binaryFiles.map((f) => [f.id, f]));
   const assignedBinaryFiles = globalBinaryFileIds
     .map((id) => binaryMap.get(id))
     .filter((f): f is BinaryFileAsset => Boolean(f));
-  const globalSkillLinkedFiles = resolveSkillLinkedFilesForSkillIds(
-    globalSkillIds,
-    definitions,
-    binaryFiles,
-  );
-
-  const attachedGlobalItems: { def: MarkdownDefinition; kind: 'agent' | 'skill' | 'workflow' }[] = [
-    ...globalAgents.map((def) => ({ def, kind: 'agent' as const })),
-    ...globalSkills.map((def) => ({ def, kind: 'skill' as const })),
-    ...workflowPolicies.map((def) => ({ def, kind: 'workflow' as const })),
-  ];
 
   const totalGlobalCount =
-    attachedGlobalItems.length + assignedMcpServers.length + assignedBinaryFiles.length;
+    globalAgents.length +
+    globalSkills.length +
+    workflowPolicies.length +
+    assignedMcpServers.length +
+    assignedBinaryFiles.length;
 
   const globalBreakdownParts = [
     globalAgents.length > 0
@@ -238,8 +203,8 @@ export function GlobalScopeBar({
 
   const globalBreakdownTooltip =
     globalBreakdownParts.length > 0
-      ? `Workflow-wide scope: ${globalBreakdownParts.join(' · ')}`
-      : 'Manage workflow-wide agents, skills, policies, MCP servers, and files';
+      ? `Workflow-wide scope: ${globalBreakdownParts.join(' · ')} — click to open in Inspector`
+      : 'Open workflow-wide attachments in Inspector (or drop items here)';
 
   const harnessLabel = getWorkflowHarnessLabel(targetHarness);
 
@@ -253,8 +218,12 @@ export function GlobalScopeBar({
       );
     }
     const types = Array.from(e.dataTransfer.types || []);
-    return types.includes('application/x-pipespec-def') || types.includes('application/x-pipespec-file') ||
-      types.includes('text/plain') || hasNativeFileDrag(e.dataTransfer);
+    return (
+      types.includes('application/x-pipespec-def') ||
+      types.includes('application/x-pipespec-file') ||
+      types.includes('text/plain') ||
+      hasNativeFileDrag(e.dataTransfer)
+    );
   };
 
   const handleDragEnter = (e: React.DragEvent) => {
@@ -330,21 +299,16 @@ export function GlobalScopeBar({
     }
   };
 
-  const renderItemIcon = (kind: 'agent' | 'skill' | 'workflow') => {
-    if (kind === 'agent') {
-      return <Bot className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />;
-    }
-    if (kind === 'skill') {
-      return <Sparkles className="w-3 h-3 text-slate-600 dark:text-slate-400 shrink-0" aria-hidden="true" />;
-    }
-    return <FileCode2 className="w-3 h-3 text-slate-600 dark:text-slate-400 shrink-0" aria-hidden="true" />;
-  };
-
   const activeDropHighlight = isDragOver || isTouchDropTarget;
   const modKey =
     typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
       ? '⌘K'
       : 'Ctrl+K';
+
+  const workspaceMembershipTitle =
+    activeCollectionCount > 0
+      ? `In ${memberCollections.map((c) => c.name).join(', ')} — manage workspace membership`
+      : 'Assign this workflow to a Workspace bundle';
 
   return (
     <div
@@ -360,21 +324,20 @@ export function GlobalScopeBar({
       }`}
     >
       <div className="flex items-center justify-between gap-2">
-        {/* Left: Workspace Switcher + Harness + Local/Shared DB status */}
+        {/* Left: Workflow Switcher + Harness + Local/Shared DB status */}
         <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="relative min-w-0 max-w-full sm:max-w-[240px] lg:max-w-[300px]">
+          <div className="relative min-w-[120px] max-w-full sm:max-w-[240px] lg:max-w-[280px]">
             <button
               type="button"
               data-testid="workspace-switcher-button"
               aria-expanded={switcherOpen}
               aria-haspopup="dialog"
               onClick={() => {
-                setScopePopoverOpen(false);
                 setCollectionPopoverOpen(false);
                 setSwitcherOpen((prev) => !prev);
               }}
               className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 max-w-full"
-              title="Switch, duplicate, or back up saved workflows"
+              title="Switch, create, reload, duplicate, or back up workflows"
             >
               <span className="font-display text-xs font-semibold text-slate-900 dark:text-slate-100 truncate min-w-0">
                 {workflowTitle || 'Untitled AI Pipeline'}
@@ -394,10 +357,13 @@ export function GlobalScopeBar({
               <WorkspaceSwitcherPopover
                 workflows={workflows}
                 activeWorkflowId={activeWorkflowId}
+                hasLocalChanges={hasLocalChanges}
+                reloading={reloading}
                 onSelectWorkflow={onSwitchWorkflow}
                 onDuplicateWorkflow={onDuplicateWorkflow}
                 onDeleteWorkflow={onDeleteWorkflow}
                 onOpenNewWorkflow={onOpenNewWorkflow}
+                onReloadCurrentWorkflow={onDiscardAndReloadWorkflow ? handleRequestReload : undefined}
                 onExportBackup={onExportWorkspaceBackup}
                 onImportBackup={onImportWorkspaceBackup}
                 onClose={() => setSwitcherOpen(false)}
@@ -408,7 +374,7 @@ export function GlobalScopeBar({
           <button
             type="button"
             data-testid="active-workflow-harness-badge"
-            onClick={onSelectWorkflowSettings}
+            onClick={() => onSelectWorkflowSettings('metadata')}
             title={`Target harness: ${harnessLabel}. Click to edit workflow settings & variables.`}
             className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-mono font-medium rounded border border-blue-200 dark:border-blue-800/80 bg-blue-50/80 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 hover:bg-blue-100/70 dark:hover:bg-blue-950/80 transition-colors whitespace-nowrap shrink-0"
           >
@@ -423,36 +389,36 @@ export function GlobalScopeBar({
             </span>
           ) : (
             onPublishActiveWorkflow && (
-              <div className="hidden md:flex items-center gap-1.5 shrink-0">
-                <span
-                  data-testid="editor-workflow-scope-indicator"
-                  className={`inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
-                    isActiveWorkflowPublished
-                      ? 'text-emerald-700 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {isActiveWorkflowPublished ? (
-                    <>
-                      <Globe className="w-3 h-3" aria-hidden="true" />
-                      Shared DB
-                    </>
-                  ) : (
-                    <>
-                      <HardDrive className="w-3 h-3" aria-hidden="true" />
-                      Local draft
-                    </>
-                  )}
-                </span>
-
-                {isActiveWorkflowPublished && hasUnpublishedChanges && (
+              <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+                {isActiveWorkflowPublished && hasUnpublishedChanges ? (
                   <span
                     data-testid="unpublished-changes-indicator"
-                    title="Local edits differ from the published workflow in PostgreSQL"
+                    title="Shared DB workflow — local edits differ from PostgreSQL"
                     className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap"
                   >
                     <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                    Unpublished changes
+                    Unpublished
+                  </span>
+                ) : (
+                  <span
+                    data-testid="editor-workflow-scope-indicator"
+                    className={`inline-flex items-center gap-1 text-[11px] font-medium whitespace-nowrap ${
+                      isActiveWorkflowPublished
+                        ? 'text-emerald-700 dark:text-emerald-400'
+                        : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {isActiveWorkflowPublished ? (
+                      <>
+                        <Globe className="w-3 h-3" aria-hidden="true" />
+                        Shared DB
+                      </>
+                    ) : (
+                      <>
+                        <HardDrive className="w-3 h-3" aria-hidden="true" />
+                        Local draft
+                      </>
+                    )}
                   </span>
                 )}
 
@@ -495,7 +461,7 @@ export function GlobalScopeBar({
                       type="button"
                       onClick={onRequestSignIn}
                       title="Sign in as admin to save this workflow to the shared database"
-                      className="text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:underline underline-offset-2 whitespace-nowrap transition-colors"
+                      className="hidden 2xl:inline text-[11px] font-medium text-slate-500 dark:text-slate-400 hover:text-blue-700 dark:hover:text-blue-400 hover:underline underline-offset-2 whitespace-nowrap transition-colors"
                     >
                       · Sign in to publish
                     </button>
@@ -506,7 +472,7 @@ export function GlobalScopeBar({
           )}
         </div>
 
-        {/* Right actions: Quick Command Palette (⌘K) + New Workflow + Global Scope Overflow/Picker */}
+        {/* Right actions: Command Palette (⌘K) + Contextual Discard (only when dirty) + Workspaces + Global Scope jump */}
         <div className="flex items-center gap-1.5 shrink-0">
           {onOpenCommandPalette && (
             <button
@@ -524,69 +490,27 @@ export function GlobalScopeBar({
             </button>
           )}
 
-          {onDiscardAndReloadWorkflow && (
+          {onDiscardAndReloadWorkflow && hasLocalChanges && (
             <button
               type="button"
               data-testid="editor-discard-reload-workflow-btn"
               disabled={reloading}
-              onClick={() => {
-                setSwitcherOpen(false);
-                setScopePopoverOpen(false);
-                setCollectionPopoverOpen(false);
-                if (hasLocalChanges) {
-                  setConfirmDiscardOpen(true);
-                } else {
-                  void executeDiscardAndReload();
-                }
-              }}
-              aria-label={
-                hasLocalChanges
-                  ? 'Discard changes and reload current workflow'
-                  : 'Reload current workflow'
-              }
+              onClick={handleRequestReload}
+              aria-label="Discard changes and reload current workflow"
               title={
-                hasLocalChanges
-                  ? isActiveWorkflowPublished
-                    ? 'Discard local changes and reload this workflow from PostgreSQL'
-                    : 'Discard local changes and reload this workflow'
-                  : isActiveWorkflowPublished
-                    ? 'Reload the latest saved version of this workflow from PostgreSQL'
-                    : 'Reload this workflow and refresh the shared library'
+                isActiveWorkflowPublished
+                  ? 'Discard local changes and reload this workflow from PostgreSQL'
+                  : 'Discard local changes and reload this workflow'
               }
-              className={`inline-flex items-center gap-1 min-h-[32px] px-2 sm:px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                hasLocalChanges
-                  ? 'text-amber-800 dark:text-amber-200 bg-amber-50/80 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 hover:bg-amber-100/80 dark:hover:bg-amber-950/70'
-                  : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700'
-              }`}
+              className="inline-flex items-center gap-1 min-h-[32px] px-2 sm:px-2.5 py-1 text-xs font-medium rounded-md border text-amber-800 dark:text-amber-200 bg-amber-50/80 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 hover:bg-amber-100/80 dark:hover:bg-amber-950/70 transition-colors whitespace-nowrap disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
             >
               <RotateCcw
                 className={`w-3.5 h-3.5 shrink-0 ${reloading ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              <span className="hidden 2xl:inline">
-                {reloading
-                  ? 'Reloading...'
-                  : hasLocalChanges
-                    ? 'Discard & reload'
-                    : 'Reload'}
-              </span>
-              <span className="hidden sm:inline 2xl:hidden">
-                {reloading ? 'Reloading...' : hasLocalChanges ? 'Discard' : 'Reload'}
-              </span>
+              <span className="hidden sm:inline">{reloading ? 'Reloading...' : 'Discard'}</span>
             </button>
           )}
-
-          <button
-            type="button"
-            data-testid="new-workflow-button"
-            onClick={onOpenNewWorkflow}
-            title="Create new workflow"
-            className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-          >
-            <FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden 2xl:inline">New Workflow</span>
-            <span className="2xl:hidden">New</span>
-          </button>
 
           {onAssignWorkflowToCollection && onOpenNewCollectionForActive && (
             <div className="relative">
@@ -598,16 +522,11 @@ export function GlobalScopeBar({
                 aria-label={
                   activeCollectionCount > 0
                     ? `Workspaces (${activeCollectionCount})`
-                    : 'Add workflow to workspace'
+                    : 'Assign workflow to a workspace'
                 }
-                title={
-                  activeCollectionCount > 0
-                    ? `In ${activeCollectionCount} ${activeCollectionCount === 1 ? 'workspace' : 'workspaces'} — manage workspaces`
-                    : 'Add workflow to a workspace'
-                }
+                title={workspaceMembershipTitle}
                 onClick={() => {
                   setSwitcherOpen(false);
-                  setScopePopoverOpen(false);
                   setCollectionPopoverOpen((prev) => !prev);
                 }}
                 className={`inline-flex items-center gap-1 min-h-[32px] px-2 sm:px-2.5 py-1 text-xs font-medium rounded-md border transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
@@ -617,8 +536,12 @@ export function GlobalScopeBar({
                 }`}
               >
                 <Layers className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span className="hidden 2xl:inline">Workspaces</span>
-                {activeCollectionCount > 0 && (
+                <span className="hidden xl:inline truncate max-w-[120px]">
+                  {activeCollectionCount === 1
+                    ? memberCollections[0].name
+                    : 'Workspaces'}
+                </span>
+                {activeCollectionCount > 1 && (
                   <span className="font-mono tabular-nums text-[10.5px]">
                     ({activeCollectionCount})
                   </span>
@@ -643,288 +566,26 @@ export function GlobalScopeBar({
             </div>
           )}
 
-          <div className="relative" ref={scopePopoverRef}>
-            <button
-              type="button"
-              data-testid="assign-global-button"
-              title={globalBreakdownTooltip}
-              onClick={() => {
-                setSwitcherOpen(false);
-                setCollectionPopoverOpen(false);
-                setScopePopoverOpen((prev) => !prev);
-              }}
-              aria-expanded={scopePopoverOpen}
-              aria-haspopup="dialog"
-              className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-            >
-              <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>Global</span>
-              {totalGlobalCount > 0 && (
-                <span className="font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500">
-                  ({totalGlobalCount})
-                </span>
-              )}
-            </button>
-
-            {scopePopoverOpen && (
-              <div
-                role="dialog"
-                aria-label="Global workflow scope manager"
-                data-testid="global-scope-popover"
-                className="absolute right-0 mt-1.5 w-72 max-w-[calc(100vw-1.5rem)] bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl z-30 overflow-hidden"
-              >
-                {/* Active Global Scope Items */}
-                <div className="p-2.5">
-                  <div className="flex items-center justify-between gap-2 mb-1.5 px-1">
-                    <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200">
-                      Active Global Scope
-                    </span>
-                    <span className="font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500">
-                      {totalGlobalCount} attached
-                    </span>
-                  </div>
-
-                  {totalGlobalCount === 0 ? (
-                    <p className="px-1 py-1 text-[11px] text-slate-400 dark:text-slate-500">
-                      No global agents, skills, policies, MCP servers, or files attached. Use the Library drawer to add items globally.
-                    </p>
-                  ) : (
-                    <ul className="space-y-1 max-h-72 overflow-y-auto">
-                      {attachedGlobalItems.map(({ def, kind }) => (
-                        <li
-                          key={`pop-${kind}-${def.id}`}
-                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-50 dark:bg-slate-800/70 text-xs"
-                        >
-                          {onInspectDefinition ? (
-                            <button
-                              type="button"
-                              data-testid={`global-popover-inspect-${kind}-${def.id}`}
-                              onClick={() => {
-                                setScopePopoverOpen(false);
-                                onInspectDefinition(def);
-                              }}
-                              title={`Inspect ${def.name}`}
-                              className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-blue-700 dark:hover:text-blue-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-                            >
-                              {renderItemIcon(kind)}
-                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                {def.name}
-                              </span>
-                              <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
-                                {kind}
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 min-w-0">
-                              {renderItemIcon(kind)}
-                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                {def.name}
-                              </span>
-                              <span className="text-[10.5px] text-slate-400 dark:text-slate-500 capitalize shrink-0">
-                                {kind}
-                              </span>
-                            </span>
-                          )}
-                          <button
-                            type="button"
-                            disabled={kind === 'workflow' && def.mandatory}
-                            onClick={() => onRemoveGlobal(def.id, kind)}
-                            aria-label={def.mandatory && kind === 'workflow' ? `${def.name} is mandatory` : `Remove global ${kind} ${def.name}`}
-                            className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0 disabled:opacity-40"
-                          >
-                            <X className="w-3.5 h-3.5" aria-hidden="true" />
-                          </button>
-                        </li>
-                      ))}
-                      {assignedMcpServers.map((server) => {
-                        const compat = checkMcpServerHarnessCompatibility(server, targetHarness);
-                        return (
-                          <li
-                            key={`pop-mcp-${server.id}`}
-                            className={`flex items-center justify-between gap-2 px-2 py-1.5 rounded text-xs ${
-                              !compat.supported
-                                ? 'bg-amber-50 dark:bg-amber-950/40'
-                                : 'bg-blue-50/60 dark:bg-blue-950/40'
-                            }`}
-                          >
-                            {onEditMcpServer ? (
-                              <button
-                                type="button"
-                                data-testid={`global-popover-inspect-mcp-${server.id}`}
-                                onClick={() => {
-                                  setScopePopoverOpen(false);
-                                  onEditMcpServer(server);
-                                }}
-                                title={`Inspect MCP server ${server.name}`}
-                                className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-blue-700 dark:hover:text-blue-300 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-                              >
-                                {!compat.supported ? (
-                                  <AlertTriangle
-                                    className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <Server
-                                    className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                  {server.name}
-                                </span>
-                                <span
-                                  className={`font-mono text-[10px] shrink-0 ${
-                                    !compat.supported
-                                      ? 'text-amber-700 dark:text-amber-300'
-                                      : 'text-blue-700/80 dark:text-blue-300/80'
-                                  }`}
-                                >
-                                  {!compat.supported ? 'Unsupported' : 'MCP'}
-                                </span>
-                              </button>
-                            ) : (
-                              <span className="inline-flex items-center gap-1.5 min-w-0">
-                                {!compat.supported ? (
-                                  <AlertTriangle
-                                    className="w-3 h-3 text-amber-600 dark:text-amber-400 shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                ) : (
-                                  <Server
-                                    className="w-3 h-3 text-blue-700 dark:text-blue-400 shrink-0"
-                                    aria-hidden="true"
-                                  />
-                                )}
-                                <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                  {server.name}
-                                </span>
-                                <span
-                                  className={`font-mono text-[10px] shrink-0 ${
-                                    !compat.supported
-                                      ? 'text-amber-700 dark:text-amber-300'
-                                      : 'text-blue-700/80 dark:text-blue-300/80'
-                                  }`}
-                                >
-                                  {!compat.supported ? 'Unsupported' : 'MCP'}
-                                </span>
-                              </span>
-                            )}
-                            {onToggleWorkflowMcp && (
-                              <button
-                                type="button"
-                                onClick={() => onToggleWorkflowMcp(server.id)}
-                                aria-label={`Remove MCP server ${server.name} from workflow`}
-                                className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
-                              >
-                                <X className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            )}
-                          </li>
-                        );
-                      })}
-                      {assignedBinaryFiles.map((asset) => (
-                        <li
-                          key={`pop-file-${asset.id}`}
-                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-emerald-50/70 dark:bg-emerald-950/35 text-xs"
-                        >
-                          {onEditBinaryFile ? (
-                            <button
-                              type="button"
-                              data-testid={`global-popover-inspect-file-${asset.id}`}
-                              onClick={() => {
-                                setScopePopoverOpen(false);
-                                onEditBinaryFile(asset);
-                              }}
-                              title={`Inspect file ${asset.name}`}
-                              className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-emerald-800 dark:hover:text-emerald-200 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 rounded"
-                            >
-                              <Paperclip
-                                className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                {asset.name}
-                              </span>
-                              <span className="font-mono text-[10px] text-emerald-700/80 dark:text-emerald-300/80 shrink-0">
-                                File
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 min-w-0">
-                              <Paperclip
-                                className="w-3 h-3 text-emerald-700 dark:text-emerald-400 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                {asset.name}
-                              </span>
-                              <span className="font-mono text-[10px] text-emerald-700/80 dark:text-emerald-300/80 shrink-0">
-                                File
-                              </span>
-                            </span>
-                          )}
-                          {onToggleWorkflowBinaryFile && (
-                            <button
-                              type="button"
-                              onClick={() => onToggleWorkflowBinaryFile(asset.id)}
-                              aria-label={`Remove attached file ${asset.name} from workflow`}
-                              className="p-0.5 text-slate-400 hover:text-red-600 dark:hover:text-red-400 rounded shrink-0"
-                            >
-                              <X className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                          )}
-                        </li>
-                      ))}
-                      {globalSkillLinkedFiles.map((link) => (
-                        <li
-                          key={`pop-skill-file-${link.skill.id}-${link.binaryFileId}`}
-                          className="flex items-center justify-between gap-2 px-2 py-1.5 rounded bg-slate-50/90 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 text-xs"
-                          title={`Linked via skill ${link.skill.name} (${link.relativePath})`}
-                        >
-                          {link.file && onEditBinaryFile ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setScopePopoverOpen(false);
-                                onEditBinaryFile(link.file!);
-                              }}
-                              className="inline-flex items-center gap-1.5 min-w-0 flex-1 text-left hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
-                            >
-                              <Paperclip
-                                className="w-3 h-3 text-emerald-700/80 dark:text-emerald-400/80 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                {link.file.name}
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 min-w-0">
-                              <Paperclip
-                                className="w-3 h-3 text-emerald-700/80 dark:text-emerald-400/80 shrink-0"
-                                aria-hidden="true"
-                              />
-                              <span className="font-medium text-slate-800 dark:text-slate-100 truncate">
-                                {link.file ? link.file.name : `Unavailable (${link.binaryFileId})`}
-                              </span>
-                            </span>
-                          )}
-                          <span className="font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[110px] shrink-0">
-                            via {link.skill.name}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {totalGlobalCount > 0 && (
-                    <p className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 px-1 text-[11px] text-slate-400 dark:text-slate-500">
-                      Add global items from the Library drawer.
-                    </p>
-                  )}
-                </div>
-              </div>
+          {/* Unified Global Scope trigger — opens Workflow → Global Attachments in Inspector */}
+          <button
+            type="button"
+            data-testid="assign-global-button"
+            title={globalBreakdownTooltip}
+            onClick={() => {
+              setSwitcherOpen(false);
+              setCollectionPopoverOpen(false);
+              onSelectWorkflowSettings('global');
+            }}
+            className="inline-flex items-center gap-1 min-h-[32px] px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          >
+            <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Global</span>
+            {totalGlobalCount > 0 && (
+              <span className="font-mono tabular-nums text-[10.5px] text-slate-500 dark:text-slate-400">
+                ({totalGlobalCount})
+              </span>
             )}
-          </div>
+          </button>
         </div>
       </div>
 

@@ -130,10 +130,10 @@ Feature-sliced sub-modules that keep domain logic and focused sub-components coh
 
 | Directory | Contents & Responsibility |
 | --- | --- |
-| `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasToolbar.tsx`, `CanvasContextMenu.tsx`, `QuickAddStationPopover.tsx`, `CanvasMinimap.tsx`, `useCanvasViewport.ts`, `useCanvasMarquee.ts`, `canvasGeometry.ts` (node dimensions, port anchor math, obstacle-aware inter-row edge routing, hit testing), `alignmentGuides.ts` (magnetic snap math), `canvasClipboard.ts` (subgraph copy/paste preserving internal edges). |
-| `src/features/definitionEditors/` | Station, agent, skill, and policy editor tabs, shared editor controls, tab state helpers, and the editor workspace. Tabs default to Source view unless an initial preview is requested. |
+| `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasToolbar.tsx` *(with grouped `View` display-options popover)*, `CanvasContextMenu.tsx`, `QuickAddStationPopover.tsx`, `CanvasMinimap.tsx`, `useCanvasViewport.ts`, `useCanvasMarquee.ts`, `canvasGeometry.ts` (node dimensions, port anchor math, obstacle-aware inter-row edge routing, hit testing), `alignmentGuides.ts` (magnetic snap math), `canvasClipboard.ts` (subgraph copy/paste preserving internal edges). |
+| `src/features/definitionEditors/` | Station, agent, skill, and policy editor tabs, shared editor controls, `OpenEditorTabsBar.tsx` *(distinct workspace anchor tab + bulk `Close other tabs` / `Close all tabs` menu)*, tab state helpers, and the editor workspace. Tabs default to Source view unless an initial preview is requested. |
 | `src/features/editor/` | `SidebarMcpSection.tsx`, `SidebarFilesSection.tsx` — modular left-sidebar drawers for MCP servers and binary files. |
-| `src/features/inspector/` | `StationInspectorView.tsx`, `EdgeInspectorView.tsx`, `WorkflowSettingsView.tsx`, `WorkflowPreviewPane.tsx`. |
+| `src/features/inspector/` | `StationInspectorView.tsx`, `EdgeInspectorView.tsx`, `WorkflowSettingsView.tsx` *(collapsible Metadata, Global Attachments, Variables, and Execution Instructions sections)*, `WorkflowPreviewPane.tsx`. |
 | `src/features/library/` | `McpServersSection.tsx`, `BinaryFilesSection.tsx`, `DefinitionPreviewModal.tsx`, `SkillAttachmentsPanel.tsx`. |
 | `src/features/workflows/` | `WorkspacesListView.tsx`, `MergedExportPreviewModal.tsx` — workspace directory cards and merged bundle export preview. |
 | `src/features/workspaces/` | `WorkspaceWizardView.tsx`, `WorkspaceSettingsTab.tsx` — modular Workspace creation wizard and settings controls. |
@@ -141,7 +141,7 @@ Feature-sliced sub-modules that keep domain logic and focused sub-components coh
 | `src/features/settings/` | `GeneralSettings.tsx` — browser-local Appearance (`System` / `Light` / `Dark`), Default Target Harness, Canvas Defaults, and Reset Local Preferences & Tour settings. |
 | `src/features/security/` | `NetworkPolicySettings.tsx` — browser-local advisory air-gapped network allowlist configuration. |
 | `src/features/skillCatalog/` | `SkillCatalogSettings.tsx`, `skillCatalog.ts`, `skillCatalogStore.ts` — external HTTP skill catalog registration, discovery, and one-click import. |
-| `src/features/apiKeys/` | `ApiSyncSettings.tsx` — UI for minting, viewing metadata of, and revoking scoped `ps_live_*` API keys plus synchronizer examples. |
+| `src/features/apiKeys/` | `ApiSyncSettings.tsx` — sub-tabbed (`CLI Downloader`, `API Keys`, `Sync & REST API`) UI for served download scripts, scoped `ps_live_*` API keys, synchronizer examples, and a collapsible REST endpoint reference. |
 
 ### 4. State Management & Hooks (`src/state/`, `src/hooks/`)
 

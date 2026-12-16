@@ -80,7 +80,6 @@ interface PipelineCanvasProps {
   onOpenLibrary: () => void;
   onOpenInspector: () => void;
   onAutoLayout: () => void;
-  onClearCanvas: () => void;
   onLoadStarterTemplate: () => void;
   onOpenLibraryDrawer?: () => void;
   onOpenInspectorDrawer?: () => void;
@@ -159,7 +158,6 @@ export function PipelineCanvas({
   onOpenLibrary,
   onOpenInspector,
   onAutoLayout,
-  onClearCanvas,
   onLoadStarterTemplate,
   onOpenLibraryDrawer,
   onOpenInspectorDrawer,
@@ -1397,7 +1395,6 @@ export function PipelineCanvas({
         }}
         onToggleMinimap={() => setMinimapOpen((open) => !open)}
         onAutoLayout={onAutoLayout}
-        onClearCanvas={onClearCanvas}
       />
       {contextMenu && (
         <CanvasContextMenu

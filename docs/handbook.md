@@ -99,54 +99,53 @@ You can minimize, step backward/forward, skip, or relaunch the tour at any time 
 
 The **Editor** is PipeSpec's primary authoring environment, combining three resizable panes—**Library Sidebar** (left), **Pipeline Canvas** (center), and **Inspector Panel** (right)—separated by draggable resize handles. Press **`[`** to collapse/expand the Library sidebar and **`]`** to collapse/expand the Inspector panel.
 
-![PipeSpec Visual Pipeline Editor showing the Library sidebar, workflow sub-header with Reload and Global scope controls, expanded station I/O cards, dashed artifact dependency links, corner minimap, and Station Inspector](./images/editor-canvas-defaults.png)
+![PipeSpec Visual Pipeline Editor showing the streamlined Library sidebar with category tabs, decluttered workflow sub-header, clean station cards, bottom View menu, and Station Inspector](./images/editor-canvas-defaults.png)
 
 ### Workflow Sub-Header Bar (Above the Canvas)
 
 Directly above the canvas sits the workflow context strip:
 
-- **Workflow Switcher Dropdown** (e.g., `Feature Delivery Pipeline ▾`): Quickly switch between your active local draft and any published workflow in the shared catalog.
+- **Workflow Switcher Dropdown** (e.g., `Feature Delivery Pipeline ▾`): Opens the **Saved Workflows** popover to switch between your local draft and shared workflows, start a **`New Workflow`** (pre-selected with your **Default Target Harness** from **Settings → General**), **`Reload`** the active workflow and shared catalog, or **`Backup`** / **`Restore`** JSON snapshots.
 - **Target Harness Badge** (e.g., `>_ OpenCode`): Shows the active compatibility target (`OpenCode` or `GitHub / Claude`). Clicking it jumps straight to the Inspector's **`Workflow`** tab so you can change the target harness without losing your canvas selection.
 - **Sync Status & Unpublished Changes Indicator**: Displays `Local draft` (with `Sign in to publish` when signed out, or a one-click **Publish / Update DB** control when signed in). When a published workflow has local edits that differ from its last saved PostgreSQL snapshot, an explicit **`Unpublished changes`** indicator appears right beside **`Update DB`**.
-- **`Ctrl+K` Button**: Opens the global Command Palette.
-- **`Reload` / `Discard` (`Discard & reload`) Button**: Refreshes the active workflow and shared catalog. When local edits exist (either unpublished edits to a shared workflow or session edits on a local draft), the button highlights in amber and opens a confirmation dialog before discarding your changes and reloading the latest saved version from PostgreSQL (or reverting a local draft to its initial state).
+- **Conditional `Discard` Button**: Appears inline in amber **only when unsaved local edits exist** (either unpublished edits to a shared workflow or session edits on a local draft). Clicking it opens a confirmation dialog before discarding your changes and reloading the latest saved version from PostgreSQL (or reverting a local draft to its initial state). When clean, use **`Reload`** inside the Workflow Switcher popover.
 
 ![Discard changes and reload workflow confirmation dialog triggered from the Editor sub-header bar](./images/editor-discard-reload.png)
 
-- **`New` Button**: Opens the New Workflow modal pre-selected with your **Default Target Harness** (configured in **Settings → General**) to start from a blank canvas or a curated preset (e.g., *Feature Delivery Pipeline*, *Research & Architecture Review*, *Bug Triage & Hotfix*).
-- **Add to Workspace Button** (layers icon): Opens the **Add to Workspace** popover so you can immediately include the current workflow in one or more Workspaces.
-- **`Global (N)` Scope Popover**: Shows the total count of workflow-wide resources (hovering reveals a compact per-category breakdown tooltip for Global Agents, Global Skills, Workflow Policies, MCP Servers, and Global Files). Click it to inspect or remove currently attached global resources. To **add** new global items, use the **Library drawer** (`Global` / `+ Workflow` controls) or drag items from the Library / files from your computer directly onto the `Global` button.
+- **`Ctrl+K` Button**: Opens the global Command Palette.
+- **Workspaces Button** (layers icon): Shows the workspace name directly when the active workflow belongs to a single Workspace (or `Workspaces` / `Workspaces (N)` otherwise) and opens the **Add to Workspace** popover.
+- **`Global (N)` Button**: Shows the total count of workflow-wide resources (hovering reveals a compact per-category breakdown tooltip for Global Agents, Global Skills, Workflow Policies, MCP Servers, and Global Files). Clicking **`Global (N)`** switches the right-hand Inspector directly to **Workflow → Global Attachments** so you manage all global resources in one place. To **add** new global items, use the **Library sidebar** (`Global` / `+ Workflow` controls) or drag items from the Library / files from your computer directly onto the `Global (N)` button.
 
 ### Left Pane: The Library Sidebar
 
 The Library sidebar gives you rapid access to every catalog item without leaving the canvas:
 
 - **Harness Compatibility Filter Badge**: At the top of the sidebar (e.g., `OpenCode · 5 hidden`), PipeSpec automatically filters Agents, Skills, and MCP Servers to those compatible with your workflow's target harness so you cannot accidentally mix incompatible frontmatter formats into an export.
-- **Instant Search & `#tag` Filtering**: Type in `Search name or #tag...` to filter across all sections simultaneously, or click any `#tag` pill (such as `#specs`, `#qa`, `#typescript`) on a card to filter by that tag.
+- **Instant Search & Category Quick-Filter Tabs**: Type in `Search name or #tag...` to filter across all sections simultaneously, or use the compact **`All | Stations | Agents | Skills | More`** segmented bar right below search to focus on a single category without scrolling.
 - **Active Target Station Indicator**: When a station is selected on the canvas, the sidebar displays a `Target: <Station Name>` bar (with an `×` button to clear the selection). Clicking **`+ Station`** on any Agent, Skill, or File immediately assigns it to that target station; clicking **`Assigned`** toggles it off.
-- **Collapsible Sections** (expanded/collapsed state persisted automatically in `pipespec_sidebar_groups_v1`):
-  - **Stations**: Shows live canvas placement counts (`×1`, `×2`, etc.), a drag handle to drag directly onto the canvas, a **`+ Place`** quick-add button, and an edit or view icon to open the definition.
-  - **AI Agents & Skills**: Shows a green checkmark badge when YAML frontmatter passes validation (or warning/error indicator if issues exist), an edit or view icon to open the definition, **`+ Station` / `Assigned`** for the target station, and **`Global` / `Global ✓`** for workflow-wide assignment.
+- **Collapsible Sections** (expanded/collapsed state persisted automatically in `pipespec_sidebar_groups_v2`, starting with **Stations** expanded and secondary groups collapsed for a calm initial layout):
+  - **Stations**: Shows live canvas placement counts (`×1`, `×2`, etc.), a drag handle to drag directly onto the canvas, a hover-revealed **`+ Place`** quick-add button, and an edit or view icon to open the definition (full filename and description appear in hover tooltips).
+  - **AI Agents & Skills**: Highlights a warning indicator only when YAML frontmatter has validation issues (keeping valid rows visually quiet), plus an edit or view icon, **`+ Station` / `Assigned`** for the target station, and **`Global` / `Global ✓`** for workflow-wide assignment.
   - **Policies**: View, create, or upload workflow governance policies.
-  - **MCP Servers**: Shows compatibility prefixes (`OC · GH · filesystem`), view/edit icon, and **`+ Workflow` / `Workflow ✓`** toggle.
+  - **MCP Servers**: Shows concise compatibility labels (`OC · GH`, full server key and target in tooltip), view/edit icon, and **`+ Workflow` / `Workflow ✓`** toggle.
   - **Files**: Drag and drop any file from your operating system (up to **10 MB**) directly onto the Files dropzone (or click the upload icon) to upload and attach it.
 
 ### Center Pane: The Interactive Pipeline Canvas
 
 The canvas renders your stations and directed edges on a smooth, pannable, zoomable dot-grid workspace:
 
-- **Station Cards**: Each card displays its topological sequence badge (`01`, `02`, `03`, ...), display name, source path (`stations/requirements-intake.md`), a quick-remove `×` button, an expandable **`Inputs & outputs`** drawer showing contract match status (`2 external inputs`, `1 of 1 inputs matched`, etc.), and lists of assigned **AI Agents**, **Skills**, and **Files** with individual remove buttons. Empty agent/skill drop placeholders stay hidden at rest to keep the canvas visually quiet and appear only while you are actively dragging an assignable item.
+- **Station Cards**: Each card displays its topological sequence badge (`01`, `02`, `03`, ...), display name (hovering the header reveals the source path `stations/<file>.md`), an expandable **`Inputs & outputs`** drawer showing contract match status (`2 external inputs`, `1 of 1 inputs matched`, etc.), and lists of assigned **AI Agents**, **Skills**, and **Files**. Station delete (`×`), per-assignment remove (`×`), and right-edge resize controls stay hidden at rest and appear on hover, keyboard focus, or when the station is selected. Empty agent/skill drop placeholders also stay hidden at rest and appear only while dragging an assignable item.
 - **Inline Double-Click Title Rename**: Double-click any station card's title directly on the canvas to rename that station instance inline (`Enter` to save, `Esc` to cancel) without opening the Inspector.
 - **Drag-and-Drop Assignment**: Drag an Agent, Skill, or File from the Library sidebar—or drag a file straight from your desktop—and drop it directly onto any station card to attach it.
 - **Connecting Ports & Quick-Add Station Popover**: Each station has an **Input port** (left circle) and **Output port** (right circle). Drag from an output port to another station's input port—or click an output port and then click the destination input port—to create a transition edge. Dropping an output-port wire onto **empty canvas space** opens a searchable **Quick-Add Station** popover (`↑` / `↓`, `Enter`, `Esc`) that places the chosen station right at the drop point and wires the connecting edge in a single undoable transaction.
 - **Smart Obstacle-Aware Edge Routing & On-Canvas Lint Badges**: Multi-row and wrap-around connectors automatically route cleanly through inter-row gutters around intermediate station cards, keeping handoff labels readable. Both station cards and affected edges display clickable on-canvas diagnostic badges with issue counts and detailed hover tooltips whenever the Pipeline Linter detects an error or warning.
 - **Magnetic Alignment Guides**: Dragging a station automatically displays subtle alignment guide lines and snaps gently when its edges or center align with neighboring stations.
-- **Resizing Cards**: Drag the vertical resize handle on the right edge of any station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
-- **Artifact Dependency Links Overlay**: Toggle the link icon in the bottom toolbar to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
+- **Resizing Cards**: Drag the vertical resize handle on the right edge of a hovered or selected station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
+- **Artifact Dependency Links Overlay**: Enable **Artifact links** inside the bottom toolbar's **`View`** menu to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
 
 ### Canvas Bottom Toolbar & Collapsible Minimap
 
-The unified floating toolbar along the bottom of the canvas provides all graph, viewport, and history controls in one place:
+The unified floating toolbar along the bottom of the canvas groups high-frequency navigation controls up front and tucks display toggles into a clean **`View`** popover:
 
 | Control | Behavior |
 | --- | --- |
@@ -154,12 +153,8 @@ The unified floating toolbar along the bottom of the canvas provides all graph, 
 | **Diagnostics Badge** (`0 issues` or counts) | Opens the live Pipeline Linter popover showing all errors, warnings, and info hints; clicking any item jumps directly to the affected node or edge. |
 | **Zoom `-` / `%` / `+`** | Adjusts zoom level smoothly (also supports mouse-wheel zoom centered at the cursor). Click the **`%` readout** to reset zoom cleanly to **`100%`** around the current viewport center. |
 | **`Fit`** | Centers and scales the viewport so every station and edge fits comfortably in view (`0` or `F`). |
-| **`Snap`** | Toggles snapping station drags to the **24px grid** (`G`). |
-| **`I/O`** | Unified toggle to expand or collapse every station's **`Inputs & outputs`** artifact drawer across the canvas at once. |
-| **Artifact Links Icon** | Toggles the dashed upstream-to-downstream artifact provenance overlay across the canvas. |
-| **Minimap Icon** | Toggles a collapsible corner **Canvas Minimap** displaying all stations, edges, and the current viewport frame—click or drag inside the minimap to pan large pipelines instantly. |
 | **`Auto-layout`** | Recomputes clean topological left-to-right stage positioning automatically using topological rank sorting. |
-| **`Clear`** | Clears the canvas with an inline confirmation (`Clear? Yes / No`) so you never accidentally wipe a workflow without confirming. |
+| **`View` Popover** | Houses canvas display toggles—**Snap to grid** (24px grid, `G`), **Artifact links** (dashed upstream provenance overlay), **Expand all I/O** (toggle every station's `Inputs & outputs` drawer at once), and **Show minimap** (collapsible corner overview minimap)—and shows an active count indicator when overlays are enabled. |
 | **Keyboard Icon (`?`)** | Opens the quick Keyboard Shortcuts cheat sheet popover. |
 
 ### Multi-Select, Copy/Paste Subgraphs, Bulk Operations & Context Menu
@@ -253,37 +248,32 @@ Check **Require Human Approval Before Proceeding** to insert a mandatory human-i
 
 ## 5. Workflow Settings, Variables, Policies & Live `WORKFLOW.md` Preview
 
-You can edit **Workflow Settings** at any time—even while a station or edge remains selected—by clicking the persistent **`Workflow`** tab in the Inspector header (or clicking the **Target Harness Badge** above the canvas). Clicking empty canvas space (or pressing **`Esc`**) also opens Workflow Settings directly.
+You can edit **Workflow Settings** at any time—even while a station or edge remains selected—by clicking the persistent **`Workflow`** tab in the Inspector header (or clicking the **Target Harness Badge** or **`Global (N)`** button above the canvas). Clicking empty canvas space (or pressing **`Esc`**) also opens Workflow Settings directly.
 
-![Workflow Settings panel showing Target AI Harness, Workflow Name/ID, Policies, and Workflow Variables](./images/editor-workflow-settings.png)
+Workflow Settings is organized into four collapsible sections—**Workflow Metadata**, **Global Attachments**, **Workflow Variables**, and **Global Execution Instructions**—so empty sections stay collapsed until needed while populated sections open automatically.
 
-### Core Workflow Configuration
+![Workflow Settings panel showing collapsible Workflow Metadata, Global Attachments, Workflow Variables, and Global Execution Instructions](./images/editor-workflow-settings.png)
+
+### Core Workflow Metadata & Policies
 
 - **Target AI Harness**: Choose between **`OpenCode`** and **`GitHub / Claude`**.
   - Changing the target harness updates Library filtering and frontmatter validation immediately.
   - If existing assignments on the canvas are incompatible with the new target harness, PipeSpec notifies you and automatically prunes incompatible items so your workflow remains valid.
 - **Workflow Name & Workflow ID (slug)**: Editing the Workflow Name automatically keeps the kebab-case Workflow ID slug synchronized (used for exported folder paths like `workflows/<slug>/WORKFLOW.md` and run state `.pipespec/runs/<slug>.json`). You can also override the slug manually.
 - **Overview Description**: Summarizes the workflow's goal at the top of the generated `WORKFLOW.md`.
-- **Global Execution Instructions**: Workflow-wide rules injected into the execution protocol (for example, branching rules, testing expectations, or environment constraints). Supports clickable **`Insert variable:`** chips for every declared workflow variable.
-
-### Workflow Policies & Inline Definitions
-
 - **Workflow Policies (`.md`)**: Toggle reusable governance policies on or off for this workflow. Policies flagged **Mandatory** in the Library appear checked and locked (disabled) so required organizational rules are never accidentally dropped.
 - **Inline Definitions in `WORKFLOW.md`**: Check **`Inline agent, skill, and station definitions`** if you want to distribute a **single self-contained `WORKFLOW.md`** file instead of a multi-file ZIP bundle. When enabled, PipeSpec embeds the full text of every referenced station, agent, skill, and policy directly inside `WORKFLOW.md`.
 
-### Workflow Variables (`{{key}}`)
+### Global Attachments (Workflow-Wide Resources & MCP Servers)
 
-Define reusable parameterized variables under **Workflow Variables**:
-
-- Each variable has a **`key`** (e.g., `target_branch`, `test_cmd`), a **`defaultValue`** (e.g., `main`, `npm test`), and an optional **`description`**.
-- Reference variables anywhere in Global Execution Instructions or Station Run Instructions using double-brace syntax: `{{target_branch}}`.
-- PipeSpec's linter warns if you reference an undefined variable (`{{typo_var}}`).
-
-### Workflow-Wide Resources & MCP Servers
-
-Scroll down in Workflow Settings to review:
-- **Workflow-Wide AI Agents, Skills & Attached Files**: Clicking any Agent or Skill opens the same read-only Markdown preview modal; its edit button opens an editor tab.
+Clicking **`Global (N)`** in the Editor sub-header jumps directly to this section inside the Inspector:
+- **Workflow-Wide AI Agents, Skills & Attached Files**: Review, preview (click card), open in an editor tab (edit icon), or detach (`×` button) any workflow-wide agent, skill, or file in one place.
 - **Workflow MCP Servers**: Checklist of catalog MCP servers with `OC · GH` harness badges. If a server lacks configuration for the currently selected harness, PipeSpec highlights a compatibility warning right next to the checkbox.
+
+### Workflow Variables (`{{key}}`) & Global Execution Instructions
+
+- **Workflow Variables**: Define reusable parameterized variables (`key`, `defaultValue`, optional `description`) referenced anywhere in Global Execution Instructions or Station Run Instructions via `{{key}}`. PipeSpec's linter warns on undefined variables.
+- **Global Execution Instructions**: Workflow-wide rules injected into the execution protocol (for example, branching rules, testing expectations, or environment constraints), with clickable **`Insert variable:`** chips for every declared variable.
 
 ### Live `WORKFLOW.md` Preview Tab
 
@@ -360,26 +350,26 @@ Clicking a diagnostic navigates to its target: a station or edge on the canvas, 
 
 Click **Library** in the top navigation bar to open the full-page **Markdown Library** manager.
 
-![Full-page Markdown Library view with category tabs, Harness filter, tags, and Frontmatter Spec status column](./images/library-manager.png)
+![Full-page Markdown Library view defaulting to Stations with tailored columns and focused category tabs](./images/library-manager.png)
 
 ### Filtering, Searching & Inspecting Spec Compliance
 
-- **Category Tabs**: Switch between **`All Markdown`**, **`Stations`**, **`Agents`**, **`Skills`**, **`Policies`**, **`MCP (N)`**, and **`Files (N)`**.
-- **Harness Filter Dropdown**: Filter the table by `All Harnesses`, `OpenCode`, or `GitHub Copilot / Claude Code`.
-- **Search & Tag Chips**: Search across names, descriptions, file paths, and tags, or click any quick-filter `#tag` chip along the top bar.
-- **Frontmatter Spec Column**: Every Agent and Skill row displays live dual-standard validation badges (for example, green `✓ OpenCode` or amber `⚠ GH/Claude (3w)`), telling you immediately which harnesses accept the file cleanly and whether any warnings or errors need attention.
+- **Category Tabs**: Defaults to **`Stations`** and lets you switch cleanly between **`Stations`**, **`Agents`**, **`Skills`**, **`Policies`**, **`MCP (N)`**, **`Files (N)`**, and **`All Markdown`**.
+- **Context-Aware Harness Filter**: The `All Harnesses` / `OpenCode` / `GitHub / Claude` dropdown appears only on tabs where harness compatibility applies (**`Agents`**, **`Skills`**, and **`All Markdown`**).
+- **Type-Tailored Table Columns**: Each tab shows only the columns relevant to that asset type—**`Stations`** omits redundant `Type` and `Frontmatter Spec` columns, **`Agents`** and **`Skills`** display live dual-standard **Frontmatter Spec** validation badges (`✓ OpenCode`, `⚠ GH/Claude`), **`Policies`** shows **`Requirement`** (`Mandatory` / `Optional`), and **`All Markdown`** summarizes `Type` and `Details`.
+- **Search & Clickable `#tag` Chips**: Search across names, descriptions, file paths, and tags, or click any `#tag` on a row to filter immediately.
 
 ### Authoring & Uploading Each Resource Type
 
 > **Permissions Reminder:** Anyone can view and preview every shared library item. Creating, uploading, editing, or deleting shared items requires signing in as admin. Existing shared data belongs to admin after migration.
 
-Station, AI Agent, Skill, and Workflow Policy definitions open in dedicated full-page **Editor Tabs** listed in the **Open Editor Tabs Bar** directly below the top navigation bar (alongside **`Pipeline Editor`**), letting you work on multiple definitions without losing your place on the canvas:
+Station, AI Agent, Skill, and Workflow Policy definitions open in dedicated full-page **Editor Tabs** listed in the **Open Editor Tabs Bar** directly below the top navigation bar (alongside a visually distinct workspace anchor tab such as **`Pipeline Editor`** or **`Library`**), letting you work on multiple definitions without losing your place:
 
 - **View Modes**: Switch seamlessly between **`Source`** (default), **`Split`** (side-by-side Markdown + live rendered preview), and **`Preview`**.
 - **Specialized Side Panels**: Station tabs provide structured **Artifact Contracts (`inputs` / `outputs`)** editors; Agent tabs include structured **Frontmatter & Tool/Permission** controls with live dual-harness validation; Skill tabs include **Skill Identity**, **Attached Files (`N / 50`)**, and **Harness Spec Validation**; Policy tabs include identity, tags, and the mandatory setting.
-- **Unsaved-Changes Protection & Deep Links**: Closing a dirty editor tab prompts for confirmation so edits are never accidentally lost, and a definition can be opened directly via `?edit=<definitionId>`.
+- **Bulk Tab Actions & Unsaved-Changes Protection**: Whenever 2 or more definition tabs are open, a right-pinned **`N tabs ▾`** menu provides **`Close other tabs`** and **`Close all tabs`** actions. Closing any dirty tab—individually or in bulk—prompts for confirmation before discarding unsaved edits, and definitions can be deep-linked via `?edit=<definitionId>`.
 
-![Dedicated Skill Editor Tab in Split view showing the Open Editor Tabs Bar, Skill Identity, Attached Files, Harness Spec Validation, raw SKILL.md source, and live rendered preview](./images/definition-editor-tab.png)
+![Dedicated definition editor tab showing the distinct workspace anchor tab, multiple open tabs, and the bulk tab actions menu](./images/definition-editor-tab.png)
 
 1. **Stations (`.md`)**:
    - Click **`+ New`** to author a station in a dedicated Station editor tab with Markdown instructions, tags, and YAML frontmatter `inputs` / `outputs` artifact contracts.
@@ -429,9 +419,9 @@ Station, AI Agent, Skill, and Workflow Policy definitions open in dedicated full
 
 ### Workflows View
 
-Click **Workflows** in the top navigation bar to manage all pipelines across your local browser draft and the shared catalog:
+Click **Workflows** in the top navigation bar to manage **individual AI pipelines** designed on the canvas across your local browser draft and the shared catalog:
 
-![Workflows view with search, scope/status/harness filters, metadata summary, and Open Editor action](./images/workflows-view.png)
+![Workflows view with orienting subtitle, search, scope/status/harness filters, metadata summary, and Open Editor action](./images/workflows-view.png)
 
 - **Create & Import**: Click **`+ New Workflow`** to start from a blank canvas or preset template, or **`Import...`** to load an existing bundle or JSON file.
 - **Search & Multi-Facet Filters**: Filter workflows by text query, **Scope** (`All Workflows`, `Shared / Published`, `Local Draft`, `My Workflows`), **Status**, **Target Harness** (`All Harnesses`, `OpenCode`, `GitHub / Claude`), and **Sort Order** (`Recently Updated`, `Name A–Z`, `Most Stations`).
@@ -440,9 +430,9 @@ Click **Workflows** in the top navigation bar to manage all pipelines across you
 
 ### Workspaces View
 
-Click **Workspaces** in the top navigation bar to bundle multiple workflows and shared resources into a single cohesive repository package:
+Click **Workspaces** in the top navigation bar to manage **reusable bundles** that package workflows together with shared Agents, Skills, MCP Servers, and Files into a cohesive repository export:
 
-![Workspaces view for grouping workflows with Workspace-wide Agents, MCP Servers, Files, and Skills](./images/workspaces-view.png)
+![Workspaces view showing orienting subtitle, workspace list, and CLI Workspace Downloader panel](./images/workspaces-view.png)
 
 #### When to Use a Workspace
 
@@ -616,37 +606,38 @@ Open **Settings → Skills catalog** to connect PipeSpec to external HTTP skill 
    - Supporting files appear in the Library **Files** tab and the skill's **Attached Files** section. Reimporting updates the same skill and files; files removed from the catalog remain in the Library but are no longer attached to the imported skill.
    - Imports allow up to 200 skills, 50 supporting files per skill, 200 supporting files overall, 10 MB per supporting file, and 20 MB total. Paths must be portable relative paths without traversal or hidden segments. A missing or invalid supporting file aborts the import rather than saving an incomplete skill.
 
-### 10.4 API & Sync — Personal API Keys & External Synchronizers
+### 10.4 API & Sync — CLI Downloader, Personal API Keys & External Synchronizers
 
-Open **Settings → API & Sync** to pull Workspaces from the terminal or integrate PipeSpec with CI/CD pipelines, GitOps bots, or a local synchronizer daemon:
+Open **Settings → API & Sync** to pull Workspaces from the terminal or integrate PipeSpec with CI/CD pipelines, GitOps bots, or a local synchronizer daemon. The page is split into three focused sub-tabs so each workflow stays uncluttered: **`CLI Downloader`**, **`API Keys`**, and **`Sync & REST API`**.
 
-![Settings API & Sync view showing live Base URL, Sync revision/ETag, interactive curl snippet tabs, and endpoint reference](./images/settings-api-sync.png)
+![Settings API & Sync view showing CLI Downloader, API Keys, and Sync & REST API sub-tabs with live sync metadata, curl snippets, and collapsible REST Endpoint Reference](./images/settings-api-sync.png)
 
-#### CLI Workspace Downloader (Bash & PowerShell)
+#### `CLI Downloader` Sub-Tab (Bash & PowerShell)
 
-At the top of **Settings → API & Sync**, switch between **Bash** (`curl -fsSL ... | bash`) and **PowerShell** (`irm ... | iex`) to copy interactive or flag-driven one-liners or download the served `download-workspace.sh` / `download-workspace.ps1` script files directly.
+Selected by default under **Settings → API & Sync**, switch between **Bash** (`curl -fsSL ... | bash`) and **PowerShell** (`irm ... | iex`) to copy interactive or flag-driven one-liners or download the served `download-workspace.sh` / `download-workspace.ps1` script files directly.
 
-#### Live Sync Status & Copyable `curl` Templates
+#### `API Keys` Sub-Tab (Signed In)
 
-Right at the top of the **Synchronizer quick-start** card, PipeSpec shows:
+1. Sign in as admin and open **Settings → API & Sync → API Keys**.
+2. Enter a descriptive **Key name** (e.g., `Prod Synchronizer Service`), choose permissions:
+   - **`Read only (read:catalog)`**: Read-only access to manifests, changes, workflows, collections, files, and compiled bundles (recommended for pull synchronizers).
+   - **`Read & write (write:catalog)`**: Adds permission to create/update/delete your own catalog items via REST (for CI/CD publishers).
+3. Choose an **Expiration** (`30 days`, `90 days`, `1 year`, or `No expiry`) and click **`Create key`**.
+4. **Copy the `ps_live_...` secret immediately**—PipeSpec displays the plaintext token **once** and stores only its SHA-256 hash in PostgreSQL.
+5. Track each key's prefix, scopes, expiration date, and **Last used** timestamp, and click **`Revoke`** anytime to disable a key immediately.
+
+#### `Sync & REST API` Sub-Tab — Live Sync Status, `curl` Templates & Endpoint Reference
+
+Switch to **`Sync & REST API`** to view:
 - **Base URL** (e.g., `http://localhost:3000/api/v1`)
-- **Current sync revision & ETag** (e.g., `rev 42 · ETag "rev-42"`)
+- **Current sync revision & ETag** (e.g., `rev 42 · ETag "v1-r42-..."`)
 - **Stored catalog items** counts
 - **Four interactive copy-ready `curl` tabs**:
   1. **`Poll manifest (ETag)`** — Lightweight `GET /api/v1/sync/manifest` using `If-None-Match` so idle polling returns `304 Not Modified` with zero wasted bandwidth.
-  2. **`Incremental changes`** — `GET /api/v1/sync/changes?since=<revision>` returning only items created, updated, or deleted since your last sync checkpoint.
-  3. **`Pull compiled bundle`** — `GET /api/v1/collections/<slug>/bundle?format=zip` (or `/api/v1/workflows/<id>/bundle?format=zip`) to download a ready-to-extract harness archive.
+  2. **`Incremental changes`** — `GET /api/v1/sync/changes?sinceRevision=<n>` returning only items created, updated, or deleted since your last sync checkpoint.
+  3. **`Pull compiled bundle`** — `GET /api/v1/workflows/<WORKFLOW_ID>/bundle?harness=opencode&format=zip` (or `/api/v1/collections/<slug>/bundle?format=zip`) to download a ready-to-extract harness archive.
   4. **`Push agent / skill`** — Authenticated `PUT` examples for automated CI publishers pushing updated Markdown definitions into PipeSpec.
-
-#### Creating & Managing Personal API Keys (Signed In)
-
-1. Sign in as admin and open **Settings → API & Sync**.
-2. In the **Personal API keys** card, enter a descriptive **Key Name** (e.g., `repo-sync-daemon`), choose scopes:
-   - **`read:catalog`**: Read-only access to manifests, changes, workflows, collections, files, and compiled bundles (recommended for pull synchronizers).
-   - **`write:catalog`**: Adds permission to create/update/delete your own catalog items via REST (for CI/CD publishers).
-3. Optionally set an **Expiration (days)** and click **Create API Key**.
-4. **Copy the `ps_live_...` secret immediately**—PipeSpec displays the plaintext token **once** and stores only its SHA-256 hash in PostgreSQL.
-5. Track each key's prefix, scopes, expiration date, and **Last Used** timestamp, and click **Revoke** anytime to disable a key immediately.
+- **Collapsible `REST Endpoint Reference (9 endpoints)`**: Expand on demand to inspect all catalog, sync, bundle, and CLI downloader routes.
 
 For the full OpenAPI-style endpoint reference and a complete Node.js/shell synchronizer loop, see [REST API, Authentication & Synchronizer Protocol](./api-reference.md).
 
@@ -656,7 +647,7 @@ For the full OpenAPI-style endpoint reference and a complete Node.js/shell synch
 
 ### 5-Minute Walkthrough: From Blank Canvas to Exported Repository
 
-1. **Start a New Workflow**: Click **`New`** above the canvas, pick **`OpenCode`** as the target harness, give it a name (e.g., *API Endpoint Delivery*), and choose **Blank Canvas**.
+1. **Start a New Workflow**: Open the **Workflow Switcher** above the canvas and click **`New Workflow`** (or press **`Ctrl+K`**), pick **`OpenCode`** as the target harness, give it a name (e.g., *API Endpoint Delivery*), and choose **Blank Canvas**.
 2. **Place & Connect Stations**: In the left Library sidebar under **Stations**, click **`+ Place`** on *Requirements Intake*, *Implementation*, and *Verification & QA*. Drag from each station's right output port to the next station's left input port.
 3. **Add a Retry Loop & Approval Gate**:
    - Drag an edge from *Verification & QA*'s output port back to *Implementation*'s input port. Click the new edge, set Transition Type to **`Retry Loop`**, set **Max Retries** to `2`, and label it `tests failing`.

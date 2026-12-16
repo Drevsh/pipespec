@@ -166,7 +166,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
       onDragLeave={(e) => onDragLeave(e, station.id)}
       onDrop={(e) => onDrop(e, station.id)}
       onClick={(e) => onClickStation(e, station.id)}
-      className={`absolute top-0 left-0 rounded-lg border ${
+      className={`group/card absolute top-0 left-0 rounded-lg border ${
         isDraggingNode || isResizing ? 'transition-none z-10' : 'transition-[transform,border-color,box-shadow,background-color]'
       } ${
         isDropTarget
@@ -227,6 +227,7 @@ export const StationNodeCard = React.memo(function StationNodeCard({
       {/* Draggable Station Header */}
       <div
         onPointerDown={(e) => onStartNodeDrag(e, station)}
+        title={definition ? `stations/${definition.filename}` : 'Custom station'}
         className="px-3.5 pt-3 pb-2.5 cursor-move touch-none"
       >
         <div className="flex items-start justify-between gap-2">
@@ -358,9 +359,6 @@ export const StationNodeCard = React.memo(function StationNodeCard({
                 </button>
               )}
             </div>
-            <p className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              {definition ? `stations/${definition.filename}` : 'Custom station'}
-            </p>
           </div>
 
           <button
@@ -370,7 +368,9 @@ export const StationNodeCard = React.memo(function StationNodeCard({
               e.stopPropagation();
               onDeleteStation(station.id);
             }}
-            className="p-1 text-slate-300 dark:text-slate-600 hover:text-red-600 dark:hover:text-red-400 rounded transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+            className={`p-1 text-slate-400 dark:text-slate-500 hover:text-red-600 dark:hover:text-red-400 rounded transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+              isSelected ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100'
+            }`}
           >
             <X className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
@@ -416,7 +416,11 @@ export const StationNodeCard = React.memo(function StationNodeCard({
             next = clampStationWidth(next);
             if (next !== width) onResizeStation(station.id, next);
           }}
-          className="absolute -right-2 bottom-1 z-10 flex h-8 w-5 items-center justify-center cursor-col-resize touch-none rounded text-slate-400 hover:text-blue-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+          className={`absolute -right-2 bottom-1 z-10 flex h-8 w-5 items-center justify-center cursor-col-resize touch-none rounded text-slate-400 hover:text-blue-600 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+            isSelected || isResizing
+              ? 'opacity-100'
+              : 'opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100'
+          }`}
         >
           <GripVertical className="h-4 w-4" aria-hidden="true" />
         </div>
@@ -552,7 +556,9 @@ export const StationNodeCard = React.memo(function StationNodeCard({
                         e.stopPropagation();
                         onRemoveFromStation(station.id, agent.id, 'agent');
                       }}
-                      className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                      className={`text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-opacity shrink-0 ${
+                        isSelected ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100'
+                      }`}
                     >
                       <X className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -591,7 +597,9 @@ export const StationNodeCard = React.memo(function StationNodeCard({
                         e.stopPropagation();
                         onRemoveFromStation(station.id, skill.id, 'skill');
                       }}
-                      className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                      className={`text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-opacity shrink-0 ${
+                        isSelected ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100'
+                      }`}
                     >
                       <X className="w-3 h-3" aria-hidden="true" />
                     </button>
@@ -632,7 +640,9 @@ export const StationNodeCard = React.memo(function StationNodeCard({
                         e.stopPropagation();
                         onRemoveBinaryFileFromStation(station.id, asset.id);
                       }}
-                      className="text-slate-300 dark:text-slate-600 hover:text-slate-700 dark:hover:text-slate-200 shrink-0"
+                      className={`text-slate-400 dark:text-slate-500 hover:text-slate-700 dark:hover:text-slate-200 transition-opacity shrink-0 ${
+                        isSelected ? 'opacity-100' : 'opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100'
+                      }`}
                     >
                       <X className="w-3 h-3" aria-hidden="true" />
                     </button>

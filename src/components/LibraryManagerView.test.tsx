@@ -7,7 +7,7 @@ import { BinaryFilesSection } from '../features/library/BinaryFilesSection';
 import { McpServersSection } from '../features/library/McpServersSection';
 import { LibraryManagerView } from './LibraryManagerView';
 
-test('library shows mandatory and optional policy status in desktop and mobile views', () => {
+test('library defaults to Stations with tailored columns and shows mandatory/optional policy status', () => {
   const definition: MarkdownDefinition = {
     id: 'required',
     kind: 'workflow',
@@ -18,21 +18,32 @@ test('library shows mandatory and optional policy status in desktop and mobile v
     tags: [],
     mandatory: true,
   };
-  const html = renderToStaticMarkup(createElement(LibraryManagerView, {
+  const sharedProps = {
     definitions: [
       definition,
       { ...definition, id: 'optional', name: 'Optional policy', mandatory: false },
       { ...definition, id: 'legacy', name: 'Legacy policy', mandatory: undefined },
-      { ...definition, id: 'station', kind: 'station', name: 'Station', mandatory: undefined },
+      { ...definition, id: 'station', kind: 'station' as const, name: 'Station', mandatory: undefined },
     ],
-    activeWorkflowHarness: 'opencode',
+    activeWorkflowHarness: 'opencode' as const,
     onUploadFiles: () => {},
     onCreateNew: () => {},
     onEditDefinition: () => {},
     onDeleteDefinition: () => {},
-  }));
-  assert.equal((html.match(/>Mandatory<\/span>/g) || []).length, 2);
-  assert.equal((html.match(/>Optional<\/span>/g) || []).length, 4);
+  };
+
+  // Default Stations tab omits redundant Type and Frontmatter Spec columns
+  const stationHtml = renderToStaticMarkup(createElement(LibraryManagerView, sharedProps));
+  assert.match(stationHtml, /data-testid="library-tab-station"[^>]*aria-selected="true"/);
+  assert.doesNotMatch(stationHtml, />Frontmatter Spec<\/th>/);
+  assert.doesNotMatch(stationHtml, />Type<\/th>/);
+
+  // All Markdown view shows policy status in both desktop and mobile views
+  const allHtml = renderToStaticMarkup(
+    createElement(LibraryManagerView, { ...sharedProps, initialFilter: 'all' }),
+  );
+  assert.equal((allHtml.match(/>Mandatory<\/span>/g) || []).length, 2);
+  assert.equal((allHtml.match(/>Optional<\/span>/g) || []).length, 4);
 });
 
 test('library Files and MCP sections omit active workflow assignment columns and buttons', () => {

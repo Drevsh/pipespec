@@ -53,6 +53,7 @@ interface InspectorPanelProps {
   onCreateMcpServer?: () => void;
   onEditMcpServer?: (server: McpServerConfig) => void;
   openWorkflowTabNonce?: number;
+  workflowFocusSection?: 'metadata' | 'global';
   onCollapseSidebar?: () => void;
   onCloseDrawer?: () => void;
 }
@@ -142,6 +143,7 @@ export function InspectorPanel({
   onCreateMcpServer,
   onEditMcpServer,
   openWorkflowTabNonce,
+  workflowFocusSection,
   onCollapseSidebar,
   onCloseDrawer,
 }: InspectorPanelProps) {
@@ -312,6 +314,8 @@ export function InspectorPanel({
           onChangeWorkflowHarness={onChangeWorkflowHarness}
           onEditDefinition={onEditDefinition}
           onToggleWorkflowMcp={onToggleWorkflowMcp}
+          focusSection={workflowFocusSection}
+          focusNonce={openWorkflowTabNonce}
         />
       ) : showBulk && onBulkStations ? (
         <BulkStationInspector

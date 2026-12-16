@@ -28,9 +28,6 @@ export function WorkspacesListView({
 }: WorkspacesListViewProps) {
   return (
     <section aria-label="Workspaces" className="space-y-5">
-      <p className="text-sm text-slate-600 dark:text-slate-400">
-        Organize workflows, agents, MCP configurations, files, and skills into reusable workspaces.
-      </p>
       <input
         type="search"
         aria-label="Search workspaces"

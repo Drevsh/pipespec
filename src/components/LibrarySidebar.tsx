@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Bot,
   Check,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Eye,
@@ -78,7 +77,17 @@ interface LibrarySidebarProps {
   onStartTouchDrag?: (def: MarkdownDefinition, clientX: number, clientY: number) => void;
 }
 
-const GROUPS_STORAGE_KEY = 'pipespec_sidebar_groups_v1';
+const GROUPS_STORAGE_KEY = 'pipespec_sidebar_groups_v2';
+
+type CategoryTab = 'all' | 'station' | 'agent' | 'skill' | 'tools';
+
+const CATEGORY_TABS: { id: CategoryTab; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'station', label: 'Stations' },
+  { id: 'agent', label: 'Agents' },
+  { id: 'skill', label: 'Skills' },
+  { id: 'tools', label: 'More' },
+];
 
 const SECTION_CONFIG: {
   kind: DefinitionKind;
@@ -120,11 +129,11 @@ function loadInitialCollapsedGroups(): Record<SidebarSectionKey, boolean> {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Record<SidebarSectionKey, boolean>>;
       return {
-        station: Boolean(parsed.station),
-        agent: Boolean(parsed.agent),
-        skill: Boolean(parsed.skill),
-        mcp: Boolean(parsed.mcp),
-        files: Boolean(parsed.files),
+        station: typeof parsed.station === 'boolean' ? parsed.station : false,
+        agent: typeof parsed.agent === 'boolean' ? parsed.agent : true,
+        skill: typeof parsed.skill === 'boolean' ? parsed.skill : true,
+        mcp: typeof parsed.mcp === 'boolean' ? parsed.mcp : true,
+        files: typeof parsed.files === 'boolean' ? parsed.files : true,
         workflow: typeof parsed.workflow === 'boolean' ? parsed.workflow : true,
       };
     }
@@ -133,10 +142,10 @@ function loadInitialCollapsedGroups(): Record<SidebarSectionKey, boolean> {
   }
   return {
     station: false,
-    agent: false,
-    skill: false,
-    mcp: false,
-    files: false,
+    agent: true,
+    skill: true,
+    mcp: true,
+    files: true,
     workflow: true,
   };
 }
@@ -182,6 +191,7 @@ export function LibrarySidebar({
 }: LibrarySidebarProps) {
   const [search, setSearch] = useState('');
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [categoryTab, setCategoryTab] = useState<CategoryTab>('all');
   const [collapsedGroups, setCollapsedGroups] = useState<Record<SidebarSectionKey, boolean>>(
     loadInitialCollapsedGroups,
   );
@@ -322,7 +332,7 @@ export function LibrarySidebar({
   };
 
   const toggleGroup = (sectionKey: SidebarSectionKey) => {
-    if (isFiltering) {
+    if (isFiltering || categoryTab !== 'all') {
       setCollapsedFilteredGroups((prev) => ({ ...prev, [sectionKey]: !prev[sectionKey] }));
     } else {
       setCollapsedGroups((prev) => ({ ...prev, [sectionKey]: !prev[sectionKey] }));
@@ -330,7 +340,17 @@ export function LibrarySidebar({
   };
 
   const isGroupExpanded = (sectionKey: SidebarSectionKey) =>
-    isFiltering ? !collapsedFilteredGroups[sectionKey] : !collapsedGroups[sectionKey];
+    isFiltering || categoryTab !== 'all'
+      ? !collapsedFilteredGroups[sectionKey]
+      : !collapsedGroups[sectionKey];
+
+  const isSectionVisible = (sectionKey: SidebarSectionKey) => {
+    if (isFiltering || categoryTab === 'all') return true;
+    if (categoryTab === 'tools') {
+      return sectionKey === 'workflow' || sectionKey === 'mcp' || sectionKey === 'files';
+    }
+    return sectionKey === categoryTab;
+  };
 
   const handleDragStart = (e: React.DragEvent, def: MarkdownDefinition) => {
     e.dataTransfer.setData(
@@ -380,7 +400,7 @@ export function LibrarySidebar({
       className="w-full min-w-0 shrink-0 xl:border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full"
     >
       {/* Streamlined Compact Header */}
-      <div className="px-3 pt-2.5 pb-2.5 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
+      <div className="px-3 pt-2.5 pb-2 border-b border-slate-200 dark:border-slate-800 space-y-2 shrink-0">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-baseline gap-1.5 min-w-0">
@@ -445,7 +465,39 @@ export function LibrarySidebar({
           />
         </div>
 
-        {/* Active Tag Filter Indicator (shown only after clicking a tag on an entry) */}
+        {/* Compact Category Quick-Filter Tabs */}
+        <div
+          role="tablist"
+          aria-label="Library category filter"
+          data-testid="sidebar-category-tabs"
+          className="flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 rounded-md"
+        >
+          {CATEGORY_TABS.map((tab) => {
+            const active = categoryTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                data-testid={`sidebar-category-tab-${tab.id}`}
+                aria-selected={active}
+                onClick={() => {
+                  setCategoryTab(tab.id);
+                  setCollapsedFilteredGroups({});
+                }}
+                className={`flex-auto py-1 px-1.5 text-[11px] font-medium rounded transition-colors whitespace-nowrap text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                  active
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Active Tag Filter Indicator */}
         {selectedTag && (
           <div
             data-testid="sidebar-active-tag-filter"
@@ -538,6 +590,7 @@ export function LibrarySidebar({
         ) : (
           <div className="divide-y divide-slate-200/80 dark:divide-slate-800">
             {SECTION_CONFIG.map((section) => {
+              if (!isSectionVisible(section.kind)) return null;
               const items = groupedDefs[section.kind];
               if (isFiltering && items.length === 0) {
                 return null;
@@ -697,6 +750,17 @@ export function LibrarySidebar({
                           const validForEither = validation
                             ? validation.opencode.valid || validation.githubClaude.valid
                             : true;
+                          const attachedFilesCount =
+                            def.kind === 'skill' ? getSkillAttachedFiles(def).length : 0;
+                          const hoverMeta = [
+                            def.filename,
+                            attachedFilesCount > 0
+                              ? `${attachedFilesCount} ${attachedFilesCount === 1 ? 'file' : 'files'}`
+                              : null,
+                            def.description || null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ');
 
                           return (
                             <div
@@ -705,7 +769,8 @@ export function LibrarySidebar({
                               onDragStart={(e) => handleDragStart(e, def)}
                               onDragEnd={handleDragEnd}
                               data-testid={`library-item-${def.id}`}
-                              className="group px-2.5 py-2 hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition-colors cursor-grab active:cursor-grabbing"
+                              title={hoverMeta}
+                              className="group px-2.5 py-1.5 hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition-colors cursor-grab active:cursor-grabbing"
                             >
                               <div className="flex items-start gap-1.5">
                                 <button
@@ -724,7 +789,7 @@ export function LibrarySidebar({
                                 </button>
 
                                 <div className="min-w-0 flex-1">
-                                  {/* Row 1: Icon + Name + Validation/Count */}
+                                  {/* Row 1: Icon + Name + Warning/Count/Action */}
                                   <div className="flex items-center justify-between gap-1.5">
                                     <div className="flex items-center gap-1.5 min-w-0">
                                       {renderKindIcon(def.kind)}
@@ -741,31 +806,25 @@ export function LibrarySidebar({
                                           ×{onCanvasCount}
                                         </span>
                                       )}
-                                      {validation && (
+                                      {validation && !validForEither && (
                                         <button
                                           type="button"
                                           onClick={() => onEditDefinition(def)}
-                                          title={
-                                            !validForEither
-                                              ? 'Frontmatter validation issues — click to inspect'
-                                              : 'Valid harness frontmatter'
-                                          }
-                                          aria-label={
-                                            !validForEither
-                                              ? `${def.name} has frontmatter validation issues`
-                                              : `${def.name} passed frontmatter validation`
-                                          }
-                                          className={`inline-flex items-center ${
-                                            !validForEither
-                                              ? 'text-amber-600 dark:text-amber-400'
-                                              : 'text-emerald-600/80 dark:text-emerald-400/80'
-                                          }`}
+                                          title="Frontmatter validation issues — click to inspect"
+                                          aria-label={`${def.name} has frontmatter validation issues`}
+                                          className="inline-flex items-center text-amber-600 dark:text-amber-400"
                                         >
-                                          {!validForEither ? (
-                                            <AlertTriangle className="w-3 h-3" aria-hidden="true" />
-                                          ) : (
-                                            <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                                          )}
+                                          <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                                        </button>
+                                      )}
+                                      {def.kind === 'station' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => onAddStationToCanvas(def)}
+                                          aria-label={`Add station ${def.name} to canvas`}
+                                          className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 whitespace-nowrap shrink-0 px-1 rounded opacity-85 xl:opacity-0 xl:group-hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:underline transition-opacity"
+                                        >
+                                          + Place
                                         </button>
                                       )}
                                       <button
@@ -792,118 +851,62 @@ export function LibrarySidebar({
                                     </div>
                                   </div>
 
-                                  {/* Row 2: Unboxed filename + compact actions */}
-                                  {def.kind === 'station' ? (
-                                    <div className="mt-1 flex items-center justify-between gap-2">
-                                      <span className="min-w-0 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
-                                        {def.filename}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() => onAddStationToCanvas(def)}
-                                        aria-label={`Add station ${def.name} to canvas`}
-                                        className="text-[11px] font-medium text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:underline"
-                                      >
-                                        + Place
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <>
-                                      <div className="mt-0.5 font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
-                                        {def.filename}
-                                        {def.kind === 'skill' && getSkillAttachedFiles(def).length > 0 && (
-                                          <span>
-                                            {' '}· {getSkillAttachedFiles(def).length}{' '}
-                                            {getSkillAttachedFiles(def).length === 1 ? 'file' : 'files'}
-                                          </span>
-                                        )}
-                                      </div>
-                                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
-                                        {canQuickAssignStation && (
-                                          <button
-                                            type="button"
-                                            data-testid={`quick-assign-${def.id}`}
-                                            aria-pressed={stationAssigned}
-                                            onClick={() => onToggleStationAssignment?.(def)}
-                                            aria-label={
-                                              stationAssigned
-                                                ? `Remove ${def.name} from ${selectedStation?.label}`
-                                                : `Assign ${def.name} to ${selectedStation?.label}`
-                                            }
-                                            className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                                              stationAssigned
-                                                ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
-                                                : 'text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50'
-                                            }`}
-                                          >
-                                            {stationAssigned ? (
-                                              <>
-                                                <Check className="w-3 h-3" aria-hidden="true" />
-                                                <span>Assigned</span>
-                                              </>
-                                            ) : (
-                                              <span>+ Station</span>
-                                            )}
-                                          </button>
-                                        )}
+                                  {/* Row 2: Compact actions for non-stations */}
+                                  {def.kind !== 'station' && (
+                                    <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                                      {canQuickAssignStation && (
                                         <button
                                           type="button"
-                                          disabled={def.kind === 'workflow' && def.mandatory}
-                                          onClick={() => onToggleGlobalAssignment(def)}
-                                          aria-pressed={globalActive}
-                                          title={
-                                            def.kind === 'workflow' && def.mandatory
-                                              ? 'Mandatory policy'
-                                              : globalActive
-                                              ? `Assigned globally — click to remove`
-                                              : `Assign to entire workflow`
+                                          data-testid={`quick-assign-${def.id}`}
+                                          aria-pressed={stationAssigned}
+                                          onClick={() => onToggleStationAssignment?.(def)}
+                                          aria-label={
+                                            stationAssigned
+                                              ? `Remove ${def.name} from ${selectedStation?.label}`
+                                              : `Assign ${def.name} to ${selectedStation?.label}`
                                           }
-                                          aria-label={def.kind === 'workflow' && def.mandatory ? `${def.name} is mandatory` : `${globalActive ? 'Remove' : 'Assign'} ${def.name} ${globalActive ? 'from' : 'to'} whole workflow`}
                                           className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-                                            globalActive
-                                              ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800'
-                                              : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+                                            stationAssigned
+                                              ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300'
+                                              : 'text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50'
                                           }`}
                                         >
-                                          <Globe className="w-3 h-3" aria-hidden="true" />
-                                          <span>{globalActive ? 'Global ✓' : 'Global'}</span>
+                                          {stationAssigned ? (
+                                            <>
+                                              <Check className="w-3 h-3" aria-hidden="true" />
+                                              <span>Assigned</span>
+                                            </>
+                                          ) : (
+                                            <span>+ Station</span>
+                                          )}
                                         </button>
-                                      </div>
-                                    </>
-                                  )}
-
-                                  {/* Clickable per-entry tags to filter library by tag */}
-                                  {def.tags && def.tags.length > 0 && (
-                                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                                      {def.tags.map((tag) => {
-                                        const isActive = selectedTag === tag;
-                                        return (
-                                          <button
-                                            key={tag}
-                                            type="button"
-                                            data-testid={`entry-tag-${def.id}-${tag}`}
-                                            aria-pressed={isActive}
-                                            title={
-                                              isActive
-                                                ? `Clear #${tag} filter`
-                                                : `Filter library by #${tag}`
-                                            }
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              setSelectedTag((curr) =>
-                                                curr === tag ? null : tag,
-                                              );
-                                            }}
-                                            className={`font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:underline ${
-                                              isActive
-                                                ? 'font-semibold text-blue-700 dark:text-blue-300 underline underline-offset-2'
-                                                : 'text-slate-400 dark:text-slate-500 hover:text-blue-700 dark:hover:text-blue-400'
-                                            }`}
-                                          >
-                                            #{tag}
-                                          </button>
-                                        );
-                                      })}
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={def.kind === 'workflow' && def.mandatory}
+                                        onClick={() => onToggleGlobalAssignment(def)}
+                                        aria-pressed={globalActive}
+                                        title={
+                                          def.kind === 'workflow' && def.mandatory
+                                            ? 'Mandatory policy'
+                                            : globalActive
+                                              ? 'Assigned globally — click to remove'
+                                              : 'Assign to entire workflow'
+                                        }
+                                        aria-label={
+                                          def.kind === 'workflow' && def.mandatory
+                                            ? `${def.name} is mandatory`
+                                            : `${globalActive ? 'Remove' : 'Assign'} ${def.name} ${globalActive ? 'from' : 'to'} whole workflow`
+                                        }
+                                        className={`inline-flex items-center gap-0.5 text-[11px] font-medium whitespace-nowrap rounded px-1.5 py-0.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
+                                          globalActive
+                                            ? 'text-slate-900 dark:text-slate-100 bg-slate-100 dark:bg-slate-800'
+                                            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/70 dark:hover:bg-slate-800/70'
+                                        }`}
+                                      >
+                                        <Globe className="w-3 h-3" aria-hidden="true" />
+                                        <span>{globalActive ? 'Global ✓' : 'Global'}</span>
+                                      </button>
                                     </div>
                                   )}
                                 </div>
@@ -919,7 +922,7 @@ export function LibrarySidebar({
             })}
 
             {/* MCP Servers Section */}
-            {(!isFiltering || filteredMcpServers.length > 0) && (
+            {isSectionVisible('mcp') && (!isFiltering || filteredMcpServers.length > 0) && (
               <SidebarMcpSection
                 mcpServers={filteredMcpServers}
                 workflowMcpServerIds={workflowMcpServerIds}
@@ -929,8 +932,6 @@ export function LibrarySidebar({
                 onToggleExpand={() => toggleGroup('mcp')}
                 canContribute={canContribute}
                 canEditMcpServer={canEditMcpServer}
-                selectedTag={selectedTag}
-                onToggleTag={(tag) => setSelectedTag((curr) => (curr === tag ? null : tag))}
                 onCreateMcpServer={onCreateMcpServer}
                 onEditMcpServer={onEditMcpServer}
                 onToggleWorkflowMcpServer={onToggleWorkflowMcpServer}
@@ -938,7 +939,7 @@ export function LibrarySidebar({
             )}
 
             {/* Binary / Attached Files Section */}
-            {(!isFiltering || filteredBinaryFiles.length > 0) && (
+            {isSectionVisible('files') && (!isFiltering || filteredBinaryFiles.length > 0) && (
               <SidebarFilesSection
                 binaryFiles={filteredBinaryFiles}
                 globalBinaryFileIds={globalBinaryFileIds}
@@ -953,8 +954,6 @@ export function LibrarySidebar({
                 }
                 canContribute={canContribute}
                 canEditBinaryFile={canEditBinaryFile}
-                selectedTag={selectedTag}
-                onToggleTag={(tag) => setSelectedTag((curr) => (curr === tag ? null : tag))}
                 onUploadBinaryFile={onUploadBinaryFile}
                 onDropBinaryFiles={onDropBinaryFiles}
                 onEditBinaryFile={onEditBinaryFile}

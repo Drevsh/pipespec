@@ -23,8 +23,6 @@ interface SidebarFilesSectionProps {
   onSetDropTarget: (active: boolean) => void;
   canContribute: boolean;
   canEditBinaryFile?: (fileId: string) => boolean;
-  selectedTag: string | null;
-  onToggleTag: (tag: string) => void;
   onUploadBinaryFile?: (initialFile?: File) => void;
   onDropBinaryFiles?: (files: File[]) => void;
   onEditBinaryFile?: (file: BinaryFileAsset) => void;
@@ -42,8 +40,6 @@ export function SidebarFilesSection({
   onSetDropTarget,
   canContribute,
   canEditBinaryFile,
-  selectedTag,
-  onToggleTag,
   onUploadBinaryFile,
   onDropBinaryFiles,
   onEditBinaryFile,
@@ -173,7 +169,7 @@ export function SidebarFilesSection({
                           />
                           <span
                             className="text-xs font-medium text-slate-900 dark:text-slate-100 truncate"
-                            title={file.description || file.filename}
+                            title={`${file.filename} · ${formatBinaryFileSize(file.sizeBytes)}${file.description ? ` — ${file.description}` : ''}`}
                           >
                             {file.name}
                           </span>
@@ -204,17 +200,7 @@ export function SidebarFilesSection({
                         )}
                       </div>
 
-                      <div className="mt-0.5 font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
-                        {file.filename} · {formatBinaryFileSize(file.sizeBytes)}
-                      </div>
-
-                      {file.description && (
-                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
-                          {file.description}
-                        </p>
-                      )}
-
-                      <div className="mt-1.5 flex items-center gap-1.5 flex-wrap">
+                      <div className="mt-1 flex items-center gap-1.5 flex-wrap">
                         {canQuickAssignStation && (
                           <button
                             type="button"
@@ -265,32 +251,6 @@ export function SidebarFilesSection({
                           </button>
                         )}
                       </div>
-
-                      {file.tags && file.tags.length > 0 && (
-                        <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          {file.tags.map((tag) => {
-                            const isActive = selectedTag === tag;
-                            return (
-                              <button
-                                key={tag}
-                                type="button"
-                                aria-pressed={isActive}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onToggleTag(tag);
-                                }}
-                                className={`font-mono text-[10px] transition-colors focus-visible:outline-none focus-visible:underline ${
-                                  isActive
-                                    ? 'font-semibold text-blue-700 dark:text-blue-300 underline underline-offset-2'
-                                    : 'text-slate-400 dark:text-slate-500 hover:text-blue-700 dark:hover:text-blue-400'
-                                }`}
-                              >
-                                #{tag}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
                     </div>
                   </div>
                 </div>
