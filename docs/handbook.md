@@ -40,7 +40,7 @@ Every pipeline in PipeSpec is composed from six reusable resource types stored i
 | **Skills** | Reusable procedural capabilities (`SKILL.md`) such as *Acceptance Spec Writing*, *Git & Diff Hygiene*, or *Unit Test Verification*, optionally bundled with up to **50 attached binary/reference files** (scripts, templates, assets). | Assigned to **individual Stations**, **Workflow-Wide (Global)**, or **Workspace-Wide**. Attached files stay dynamically linked to the skill and export inside the skill's folder. |
 | **Workflow Policies** | Cross-cutting governance rules (coding standards, security checklists, review gates). Policies marked **Mandatory** are automatically attached to every workflow and cannot be unchecked. | Attached at the **Workflow** level. |
 | **MCP Servers** | Model Context Protocol server definitions supporting dual JSON formats: **OpenCode** (`opencode.json`) and **GitHub Copilot / VS Code / Claude** (`.vscode/mcp.json` / `.mcp.json`). | Attached at the **Workflow** (via the Editor) or **Workspace** level. |
-| **Binary Files** | Reference files up to **10 MB** each (PDFs, architecture diagrams, OpenAPI specs, CSVs, sample payloads, or helper scripts attached to Skills). | Attached to **individual Stations**, **Workflow-Wide (Global)** (via the Editor), **Skills** (via the Edit Skill modal or packaged skill upload), or **Workspace-Wide**; bundled into `files/` (or inside the skill folder when linked to a Skill) on export. |
+| **Binary Files** | Reference files up to **10 MB** each (PDFs, architecture diagrams, OpenAPI specs, CSVs, sample payloads, or helper scripts attached to Skills). | Attached to **individual Stations**, **Workflow-Wide (Global)** (via the Editor), **Skills** (via the Skill editor or packaged skill upload), or **Workspace-Wide**; bundled into `files/` (or inside the skill folder when linked to a Skill) on export. |
 
 ### Top Navigation Bar
 
@@ -99,8 +99,6 @@ You can minimize, step backward/forward, skip, or relaunch the tour at any time 
 
 The **Editor** is PipeSpec's primary authoring environment, combining three resizable panes—**Library Sidebar** (left), **Pipeline Canvas** (center), and **Inspector Panel** (right)—separated by draggable resize handles. Press **`[`** to collapse/expand the Library sidebar and **`]`** to collapse/expand the Inspector panel.
 
-![PipeSpec Visual Pipeline Editor showing the Library sidebar, 4-station Pipeline Canvas, and Station Inspector](./images/editor-overview.png)
-
 ### Workflow Sub-Header Bar (Above the Canvas)
 
 Directly above the canvas sits the workflow context strip:
@@ -121,8 +119,8 @@ The Library sidebar gives you rapid access to every catalog item without leaving
 - **Instant Search & `#tag` Filtering**: Type in `Search name or #tag...` to filter across all sections simultaneously, or click any `#tag` pill (such as `#specs`, `#qa`, `#typescript`) on a card to filter by that tag.
 - **Active Target Station Indicator**: When a station is selected on the canvas, the sidebar displays a `Target: <Station Name>` bar (with an `×` button to clear the selection). Clicking **`+ Station`** on any Agent, Skill, or File immediately assigns it to that target station; clicking **`Assigned`** toggles it off.
 - **Collapsible Sections** (expanded/collapsed state persisted automatically in `pipespec_sidebar_groups_v1`):
-  - **Stations**: Shows live canvas placement counts (`×1`, `×2`, etc.), a drag handle to drag directly onto the canvas, a **`+ Place`** quick-add button, and an eye icon to inspect or edit the source Markdown.
-  - **AI Agents & Skills**: Shows a green checkmark badge when YAML frontmatter passes validation (or warning/error indicator if issues exist), an eye icon to open the definition modal, **`+ Station` / `Assigned`** for the target station, and **`Global` / `Global ✓`** for workflow-wide assignment.
+  - **Stations**: Shows live canvas placement counts (`×1`, `×2`, etc.), a drag handle to drag directly onto the canvas, a **`+ Place`** quick-add button, and an edit or view icon to open the definition.
+  - **AI Agents & Skills**: Shows a green checkmark badge when YAML frontmatter passes validation (or warning/error indicator if issues exist), an edit or view icon to open the definition, **`+ Station` / `Assigned`** for the target station, and **`Global` / `Global ✓`** for workflow-wide assignment.
   - **Policies**: View, create, or upload workflow governance policies.
   - **MCP Servers**: Shows compatibility prefixes (`OC · GH · filesystem`), view/edit icon, and **`+ Workflow` / `Workflow ✓`** toggle.
   - **Files**: Drag and drop any file from your operating system (up to **10 MB**) directly onto the Files dropzone (or click the upload icon) to upload and attach it.
@@ -139,8 +137,6 @@ The canvas renders your stations and directed edges on a smooth, pannable, zooma
 - **Magnetic Alignment Guides**: Dragging a station automatically displays subtle alignment guide lines and snaps gently when its edges or center align with neighboring stations.
 - **Resizing Cards**: Drag the vertical resize handle on the right edge of any station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
 - **Artifact Dependency Links Overlay**: Toggle the link icon in the bottom toolbar to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
-
-![PipeSpec Editor in Dark Mode with Expand all I/O and Artifact Dependency Links overlay enabled](./images/editor-dark-mode.png)
 
 ### Canvas Bottom Toolbar & Collapsible Minimap
 
@@ -165,18 +161,17 @@ The unified floating toolbar along the bottom of the canvas provides all graph, 
 - **Multi-Select**: Hold **`Shift` + Click** stations to toggle them in your selection, or **`Shift` + Drag** on empty canvas space to draw a selection marquee box.
 - **Copy & Paste Subgraphs (`Ctrl/Cmd+C` / `Ctrl/Cmd+V`)**: Copy one or more selected stations and paste them onto the canvas in a single undoable transaction, preserving all internal connecting edges and generating unique labels.
 - **Bulk Toolbar**: When 2 or more stations are selected, a floating bulk action bar lets you **Move** them together, **Align** (top, middle, bottom, left), **Distribute** evenly horizontally or vertically, **Duplicate** the selected subgraph, **Batch-Assign** an Agent or Skill to all selected stations at once, or **Delete** them in one transaction.
-- **Right-Click Context Menu**: Right-click any station card to quickly **Duplicate**, **Toggle Optional**, or **Delete**; right-click empty canvas space to **Auto-Layout**, **Fit to View**, or **Create a New Station**.
+- **Right-Click Context Menu**: Right-click a station card to inspect it, use **Edit station** to open its Markdown definition in an editor tab, duplicate it, start a connection, view diagnostics, or delete it. **Edit station** is disabled if the station definition is unavailable. Right-click empty canvas space for layout and library actions.
 
 ---
 
 ## 3. Stations, Optional Stages & Artifact Contracts
 
-Selecting any station card on the canvas opens the **Station Inspector** in the right-hand pane.
+Selecting a station card displays its configuration in the **Station Inspector**. Open the Inspector drawer if it is closed.
 
 ### Station Configuration
 
-- **Edit Source `.md`**: Opens the underlying Station Markdown definition in the Library editor modal (editable if you own it, read-only if authored by another teammate).
-- **Tags**: Displays the station's `#tags` from its Markdown frontmatter.
+- The **eye icon** previews the underlying station definition as read-only Markdown. The **edit icon** opens it in an editor tab, subject to your edit permissions.
 - **Station Label**: Customize the display name for *this instance* on the canvas without renaming the shared Library template. This lets you reuse a generic template (like *Verification & QA*) twice in the same pipeline with distinct labels (e.g., *Unit QA* and *Release QA*).
 - **Optional Checkbox**: Marks the station as an **optional stage**.
   - **How Optional Stations Execute**: During export, PipeSpec instructs the AI runner to evaluate whether the optional station applies to the current task. If the station's preconditions are genuinely not applicable (for example, a *Database Migration* stage on a pure CSS change), the runner records it as `skipped` in `.pipespec/runs/<workflow-id>.json` with a reason and advances to downstream stages.
@@ -188,22 +183,20 @@ Selecting any station card on the canvas opens the **Station Inspector** in the 
 Stations declare expected `inputs` and produced `outputs` in their YAML frontmatter. PipeSpec evaluates these contracts continuously across your graph:
 
 - **Entry Stations** (stations with no incoming standard/pass/fail edges) show **`Required Inputs (pipeline entry)`**—their inputs are treated as external user inputs supplied at workflow start and marked **`Satisfied`**.
-- **Downstream Stations** trace upstream across all non-retry incoming paths (via breadth-first search) checking both upstream stations' declared `outputs` and edge handoff labels:
-  - Green **`Satisfied`** badge when an upstream station or handoff edge produces the matching artifact.
-  - Amber **`Missing upstream`** badge (plus a live Diagnostics warning) when no upstream stage declares that output—helping you catch broken handoffs before an agent ever runs.
+- **Downstream Stations** trace upstream across non-retry incoming paths (via breadth-first search) for declared `outputs`, and check directly incoming edge labels:
+  - Green **`Satisfied`** badge when an upstream output or direct incoming handoff label matches the artifact.
+  - Amber **`Missing upstream`** badge (plus a live Diagnostics warning) when neither matches.
 - **Declared Outputs**: Lists every artifact this station is responsible for producing (e.g., `spec.md · Acceptance checklist`).
 
 ### Assigned AI Agents, Skills & Files — Read-Only Preview from the Inspector
 
-In the Station Inspector, each assigned **AI Agent**, **Skill**, and **Attached File** renders as a compact summary card showing its title, description, source path, tags, and an eye icon.
+In the Station Inspector, assigned **AI Agents**, **Skills**, and **Attached Files** appear as compact summary cards. Station, agent, and skill tags are not shown in the Inspector; use the Library's tag filters to find definitions.
 
 - **Click any assigned Agent or Skill card in the Inspector** to open a **read-only rendered Markdown preview modal**. This lets you review the exact prompt instructions, tool permissions, YAML frontmatter, and (for Skills) any **Attached Files** while inspecting your pipeline—without risking accidental edits to shared catalog items.
-- The modal clearly displays **`Preview only · Edit in the Library drawer`** at the top, includes a collapsible **`Frontmatter`** viewer, renders the full Markdown body cleanly, and lists any skill-attached binary files with their relative paths.
+- The modal renders the Markdown body and lists skill-attached files with their relative paths. Its **Open in Editor Tab** button opens the definition in the editor.
 - **Dynamically Linked Skill Files**: Whenever a Skill with attached binary files is assigned to a Station or Workflow-Wide (Global), its attached files are automatically linked and surfaced under **Attached Files** with a **`via <Skill Name>`** badge. Updating the Skill's attachments in the Library immediately propagates to every station, workflow, and Workspace using that Skill.
 
-![Read-only Markdown preview modal for Systems Architect opened from the Station Inspector](./images/inspector-readonly-preview.png)
-
-> **Want to edit an Agent or Skill?** Open it from the **Library sidebar** (eye/edit icon) or the full-page **Library** view instead. There, items you own open in the full Markdown & Frontmatter editor with live validation—and for Skills, an interactive **Attached Files** section supporting drag-and-drop uploads.
+> **Want to edit an Agent or Skill?** Use its edit button in the Inspector, or open it in the editor from its preview. Editing remains subject to your permissions.
 
 - **Unavailable Resource Recovery**: If a workflow references an Agent, Skill, or File ID that is no longer present in the catalog, the Inspector displays an unavailable placeholder card with a **`×`** button so you can cleanly detach the stale reference.
 - **Duplicate / Remove Station**: At the bottom of the Station Inspector, click **`Duplicate Station`** to clone the station (including its label, instructions, and assignments) or **`Remove Station from Canvas`** to remove it and its connected edges.
@@ -231,7 +224,7 @@ PipeSpec supports four directed edge semantics that compile directly into the br
 
 When you set an edge's Transition Type to **Retry Loop**, a **Max Retries** numeric control appears (range **1–10**, default **2**).
 
-- **Why Max Retries Matters**: Unbounded cycles can cause an AI runner to loop infinitely. PipeSpec's Pipeline Linter flags any cycle without a bounded `Retry Loop` edge (`unbounded-cycle` error) or any retry edge missing a positive `maxRetries` value (`missing-retry-limit` warning).
+- **Why Max Retries Matters**: Unbounded cycles can cause an AI runner to loop infinitely. The linter reports cycles remaining after retry edges are excluded (`cycle` error) and retry edges missing a positive `maxRetries` value (`unbounded-retry` warning).
 - During execution, the agent tracks attempts in `.pipespec/runs/<workflow-id>.json` and halts for human intervention if the retry budget is exhausted.
 
 ### Handoff Condition / Artifact Label
@@ -240,6 +233,7 @@ Enter a concise **Handoff Condition or Artifact Label** (for example, `spec.md a
 
 - Labels appear directly on the canvas connector pill so teammates can read the workflow at a glance.
 - Edge labels also participate in **Artifact Contract matching**—mentioning an artifact filename in a handoff label helps document and satisfy downstream expectations.
+- A blank handoff label is allowed; the handoff can instead be described in the station.
 
 ### Human Approval Gates
 
@@ -277,12 +271,12 @@ Define reusable parameterized variables under **Workflow Variables**:
 
 - Each variable has a **`key`** (e.g., `target_branch`, `test_cmd`), a **`defaultValue`** (e.g., `main`, `npm test`), and an optional **`description`**.
 - Reference variables anywhere in Global Execution Instructions or Station Run Instructions using double-brace syntax: `{{target_branch}}`.
-- PipeSpec's linter automatically warns if you reference an undefined variable (`{{typo_var}}`) or declare a variable that is never used.
+- PipeSpec's linter warns if you reference an undefined variable (`{{typo_var}}`).
 
 ### Workflow-Wide Resources & MCP Servers
 
 Scroll down in Workflow Settings to review:
-- **Workflow-Wide AI Agents, Skills & Attached Files**: Clicking any Agent or Skill opens the same read-only Markdown preview modal; remove buttons let you detach them from the global scope.
+- **Workflow-Wide AI Agents, Skills & Attached Files**: Clicking any Agent or Skill opens the same read-only Markdown preview modal; its edit button opens an editor tab.
 - **Workflow MCP Servers**: Checklist of catalog MCP servers with `OC · GH` harness badges. If a server lacks configuration for the currently selected harness, PipeSpec highlights a compatibility warning right next to the checkbox.
 
 ### Live `WORKFLOW.md` Preview Tab
@@ -319,15 +313,15 @@ From the Command Palette you can:
 
 Use **`↑` / `↓`** to navigate, **`Enter`** to execute, and **`Esc`** to close.
 
-### Live Diagnostics Popover (16-Rule Pipeline Linter)
+### Live Diagnostics Popover (15-Rule Pipeline Linter)
 
 Click the **Diagnostics badge** (`0 issues` or error/warning count) in the bottom-left canvas toolbar to inspect every rule checked continuously by PipeSpec's Pipeline Linter:
 
-- **Errors** (red): Empty workflow, missing station/agent/skill/policy definition references, unbounded cycle without a retry edge, invalid/incompatible frontmatter for the chosen harness.
-- **Warnings** (amber): Disconnected or unreachable stations, missing `maxRetries` on a retry loop, unsatisfied upstream artifact inputs, undefined `{{variable}}` references, missing mandatory workflow policies, missing skill-attached binary files (`missing-skill-file`), MCP server missing config for the active harness, duplicate station labels.
-- **Info** (blue): Unused workflow variables, stations without any assigned agent or skill, optional station notes.
+- **Errors** (red): Missing station, assigned agent, or assigned skill definitions; cycles in the non-retry graph; and invalid or incompatible agent/skill frontmatter.
+- **Warnings** (amber): Empty workflows, isolated stations, missing agents, duplicate station labels, unbounded retry edges, missing upstream artifacts or skill-attached files, undefined variables, and MCP configuration or compatibility issues.
+- **Info** (blue): Stations without locally or globally assigned skills.
 
-Clicking any issue in the Diagnostics popover automatically pans the canvas and selects the exact station, edge, or Workflow Settings section so you can fix it immediately.
+Clicking a diagnostic navigates to its target: a station or edge on the canvas, a definition editor, an MCP configuration, or Workflow Settings.
 
 ### Complete Keyboard Shortcuts Reference
 
@@ -373,12 +367,13 @@ Click **Library** in the top navigation bar to open the full-page **Markdown Lib
 
 > **Permissions Reminder:** Anyone can view and preview every shared library item. Creating, uploading, editing, or deleting shared items requires signing in as admin. Existing shared data belongs to admin after migration.
 
+Station, agent, and skill editor tabs open in **Source** view by default; switch to **Split** or **Preview** to check formatting.
+
 1. **Stations (`.md`)**:
    - Click **`+ New`** to author a station with Markdown instructions, tags, and YAML frontmatter `inputs` / `outputs` artifact contracts.
    - Click **`Upload .md`** to batch-upload existing station Markdown files. If any uploaded file is missing required station frontmatter (`name`, `inputs`, `outputs`), PipeSpec automatically opens the **Station Upload Review Modal** so you can standardize metadata cleanly before saving to the shared catalog.
 2. **AI Agents (`.md`)**:
    - Edit agent prompts and YAML frontmatter with real-time validation against both **OpenCode** (`mode`, `description`, `model`, `tools`, `permission`) and **GitHub Copilot / Claude Code** (`name`, `description`, `tools`, `model`) specifications.
-   - Use **Source / Split / Preview** view inside the Definition Modal to verify formatting as you write.
 3. **Skills (`SKILL.md`, `.zip` Packages & Attached Binary Files)**:
    - Author procedural skills with validated kebab-case `name` and concise `description` frontmatter.
    - **Packaged Skill Uploads** (available on the **Skills** tab dropzone and the **Upload** button):
@@ -389,13 +384,11 @@ Click **Library** in the top navigation bar to open the full-page **Markdown Lib
 
    ![Library Skills tab showing packaged .zip or .md + binary upload dropzone and attached file badges](./images/library-skills.png)
 
-   - **Managing Attached Files Inside the Edit Skill Modal**:
-     - Open any Skill you own in the **Edit Skill** modal to view and manage its **Attached Files** (`N / 50`) right alongside the Markdown editor.
-     - **Drag and drop** new files from your desktop—or drag existing files from the Library Files list—directly onto the **Attached Files** dropzone (or anywhere on the Edit Skill modal) to upload and attach them immediately.
-     - Click **`Upload Files`** to pick files from disk, click **`Attach from Library`** to link existing shared binary files without re-uploading, edit any attachment's relative subfolder path (e.g., `scripts/lint.sh`), or detach files individually.
+   - **Managing Attached Files in the Skill Editor**:
+     - Open an editable Skill in its editor tab to manage **Attached Files** (`N / 50`) alongside the Markdown editor.
+     - **Drag and drop** files from your desktop—or existing files from the Library—onto the editor or its **Attached Files** dropzone.
+     - Click **`Upload file`** to choose files from disk, or use the existing-file selector to link shared files without re-uploading. Edit attachment paths (e.g., `scripts/lint.sh`) or detach files individually.
      - All files uploaded with a Skill also appear in the general **Files** library so they can be reused across skills, stations, workflows, and Workspaces.
-
-   ![Edit Skill modal displaying the Attached Files section with relative paths and attachment count](./images/skill-modal-attachments.png)
 
    - You can also import community or internal skills directly from external HTTPS catalogs via **Settings → Skills catalog** (see [Chapter 10](#10-settings-security-skills-catalog--api-sync)).
 4. **Workflow Policies (`.md`)**:
@@ -637,10 +630,10 @@ For the full OpenAPI-style endpoint reference and a complete Node.js/shell synch
 The Editor's Library sidebar automatically filters items to match your active workflow's **Target AI Harness** (`OpenCode` vs. `GitHub / Claude`), indicated by the badge at the top of the sidebar (e.g., `OpenCode · 5 hidden`). To see every item regardless of harness, open the full-page **Library** view and set the Harness dropdown to `All Harnesses`.
 
 **Why can't I edit an Agent or Skill when I click it in the Station Inspector?**
-Clicking an attached Agent or Skill inside the **Inspector** intentionally opens a **read-only Markdown preview** so you can verify prompts safely while working on the canvas without accidentally modifying shared definitions. To edit a definition you own, click its view/edit icon in the **Library sidebar** or open it from the full-page **Library** view.
+Clicking an attached Agent or Skill inside the **Inspector** opens a **read-only Markdown preview**. Use its edit button or the preview's **Open in Editor Tab** button to open the definition, subject to your edit permissions.
 
-**Why does Diagnostics show an `unbounded-cycle` error on my feedback loop?**
-Every cycle in a PipeSpec graph must include at least one edge whose Transition Type is set to **`Retry Loop`** with a positive **`Max Retries`** value (1–10). Select the backward edge in the canvas, switch its type to **Retry Loop**, and set a retry limit.
+**Why does Diagnostics report a cycle or unbounded retry on my feedback loop?**
+Cycles remaining after retry edges are excluded produce a `cycle` error. A retry edge without a positive **Max Retries** value produces an `unbounded-retry` warning. Mark an appropriate back-edge as a **Retry Loop** and set its retry limit.
 
 **Why does a station show `Missing upstream` under Artifact Contracts?**
 One of the station's declared `inputs` (from its Markdown frontmatter) does not match any `outputs` declared by upstream stations (or edge handoff labels) along incoming non-retry paths. Either connect an upstream station that produces that artifact, add a matching handoff label, or edit the station's source `.md` frontmatter if the input is no longer required.

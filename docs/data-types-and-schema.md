@@ -1,6 +1,6 @@
 # Data Types, Persistence & Database Schema
 
-PipeSpec uses a unified TypeScript domain model (`src/types/pipeline.ts`) shared across the browser editor, compilation engine, and Express API, backed by **9 PostgreSQL tables** (`src/db/schema.ts`) and lightweight browser-local `localStorage` persistence for unsaved drafts and UI preferences.
+PipeSpec uses a unified TypeScript domain model (`src/types/pipeline.ts`) shared across the browser editor, compilation engine, and Express API, backed by **10 PostgreSQL tables** (`src/db/schema.ts`) and lightweight browser-local `localStorage` persistence for unsaved drafts and UI preferences.
 
 ---
 
@@ -73,9 +73,17 @@ export interface McpServerConfig {
   key: string;                   // JSON object key (pattern: /^[a-zA-Z0-9_.-]+$/)
   name: string;
   description: string;
-  opencodeJson: string;          // JSON snippet for OpenCode ("mcp" block)
-  githubJson: string;            // JSON snippet for GitHub Copilot / VS Code / Claude Code
-  tags: string[];
+  opencodeJson?: string;         // JSON snippet for OpenCode ("mcp" block)
+  githubJson?: string;           // JSON snippet for GitHub Copilot / VS Code / Claude Code
+  tags?: string[];
+  transport?: 'stdio' | 'http'; // Legacy structured configuration
+  command?: string;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string;
+  headers?: Record<string, string>;
+  oauth?: boolean;
+  disabled?: boolean;
 }
 ```
 
@@ -94,7 +102,7 @@ export interface CanvasStation {
   agentIds: string[];            // Station-scoped AI Agents
   skillIds: string[];            // Station-scoped Skills
   binaryFileIds?: string[];      // Station-scoped Binary/Reference files
-  customNotes: string;           // Station-specific runtime override notes
+  notes?: string;                // Station-specific runtime override notes
   optional?: boolean;            // Skippable if not applicable; failure is never treated as skip
 }
 
@@ -102,9 +110,9 @@ export interface PipelineEdge {
   id: string;
   sourceId: string;
   targetId: string;
-  condition?: string;            // Free-text condition summary
+  label?: string;                // Optional handoff condition or artifact label
   conditionType?: EdgeConditionType; // 'default' | 'on-pass' | 'on-fail' | 'retry'
-  maxRetries?: number;           // Bounded retry count for 'retry' / 'on-fail' loops
+  maxRetries?: number;           // Retry limit
   requiresApproval?: boolean;    // Human-in-the-loop approval gate before target station
   approvalPrompt?: string;       // Optional prompt shown at the approval gate
 }
@@ -117,7 +125,7 @@ export interface WorkflowVariable {
   id: string;
   key: string;                   // Referenced in Markdown via {{key}}
   defaultValue: string;
-  description: string;
+  description?: string;
 }
 
 export interface NetworkDestination {
@@ -142,11 +150,11 @@ export interface WorkflowConfig {
   globalAgentIds: string[];
   globalSkillIds: string[];
   globalBinaryFileIds?: string[];
-  mcpServerIds: string[];
+  mcpServerIds?: string[];
   workflowTemplateId: string | null;    // Legacy single-policy field (kept for compatibility)
   workflowPolicyIds?: string[];         // Preferred multi-policy list (includes mandatory policies)
   inlineDefinitions: boolean;           // Inline station/agent/skill bodies into WORKFLOW.md
-  variables: WorkflowVariable[];
+  variables?: WorkflowVariable[];
   networkPolicy?: WorkflowNetworkPolicy;
 }
 ```
@@ -159,7 +167,7 @@ export interface PipelineState {
   stations: CanvasStation[];
   edges: PipelineEdge[];
   definitions: MarkdownDefinition[];
-  mcpServers: McpServerConfig[];
+  mcpServers?: McpServerConfig[];
   binaryFiles?: BinaryFileAsset[];
 }
 
@@ -193,11 +201,14 @@ export type WorkflowCollection = Workspace;
 export interface ExportFileEntry {
   path: string;                  // Relative path inside exported ZIP / repo
   content: string;               // UTF-8 text content (empty for binary entries)
-  description: string;
+  category: 'workflow' | 'station' | 'agent' | 'skill' | 'config' | 'asset';
+  sizeBytes: number;
+  isBinary?: boolean;
   binaryFileId?: string;         // Present for binary files downloaded/embedded from DB
+  description?: string;
+  storagePath?: string;
   downloadUrl?: string;
   mimeType?: string;
-  sizeBytes?: number;
 }
 ```
 
@@ -238,7 +249,7 @@ All shared data is stored in PostgreSQL (Cloud SQL) using Drizzle ORM. All resou
 ### Entity Relationship Overview
 
 ```text
-users (uid PK-unique, admin only)
+users (id PK, uid unique, admin only)
   ├──< auth_sessions        (token_hash PK, expires_at)
   ├──< definitions          (id PK, kind, content, inputs, outputs, mandatory, attached_files, content_hash)
   ├──< mcp_servers          (id PK, key, opencode_json, github_json, content_hash)
@@ -264,9 +275,10 @@ Contains the sole local `admin` account, provisioned by `npm run db:migrate-admi
 | `password_hash` | `text` | Nullable until provisioning | Salted scrypt hash; login is unavailable until configured |
 | `created_at` | `timestamp` | `DEFAULT now() NOT NULL` | First-seen timestamp |
 
-`auth_sessions` stores `token_hash` (SHA-256 primary key), `owner_id` (foreign key to `users.uid`, cascading delete), and `expires_at` (required timestamp). Raw session tokens and passwords are never stored. Sessions expire after 12 hours; expired rows are cleaned up on login.
+#### 2. `auth_sessions`
+Stores `token_hash` (SHA-256 primary key), `owner_id` (foreign key to `users.uid`, cascading delete), and `expires_at` (required timestamp). Raw session tokens and passwords are never stored. Sessions expire after 12 hours; expired rows are cleaned up on login.
 
-#### 2. `definitions`
+#### 3. `definitions`
 Stores Stations, AI Agents, Skills, and Workflow Policies.
 
 | Column | Type | Constraints / Default | Notes |
@@ -286,7 +298,7 @@ Stores Stations, AI Agents, Skills, and Workflow Policies.
 | `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
 | `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Audit timestamps |
 
-#### 3. `mcp_servers`
+#### 4. `mcp_servers`
 Stores dual-format MCP server configurations.
 
 | Column | Type | Constraints / Default | Notes |
@@ -302,7 +314,7 @@ Stores dual-format MCP server configurations.
 | `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
 | `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Audit timestamps |
 
-#### 4. `binary_files`
+#### 5. `binary_files`
 Stores uploaded binary/reference files directly in PostgreSQL (`bytea`).
 
 | Column | Type | Constraints / Default | Notes |
@@ -318,7 +330,7 @@ Stores uploaded binary/reference files directly in PostgreSQL (`bytea`).
 | `content` | `bytea` | `NOT NULL` | Raw file bytes |
 | `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Audit timestamps |
 
-#### 5. `workflows`
+#### 6. `workflows`
 Stores published visual pipelines.
 
 | Column | Type | Constraints / Default | Notes |
@@ -343,7 +355,7 @@ Stores published visual pipelines.
 | `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
 | `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Server audit timestamps |
 
-#### 6. `workflow_collections` (Workspaces)
+#### 7. `workflow_collections` (Workspaces)
 Stores Workspaces (retained under the SQL table name `workflow_collections` for compatibility).
 
 | Column | Type | Constraints / Default | Notes |
@@ -362,7 +374,7 @@ Stores Workspaces (retained under the SQL table name `workflow_collections` for 
 | `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
 | `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Server audit timestamps |
 
-#### 7. `skill_catalogs`
+#### 8. `skill_catalogs`
 Stores registered external HTTP skill catalog URLs (`https://` or local dev `http://localhost`).
 
 | Column | Type | Constraints / Default |
@@ -372,7 +384,7 @@ Stores registered external HTTP skill catalog URLs (`https://` or local dev `htt
 | `url` | `text` | `NOT NULL` |
 | `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` |
 
-#### 8. `api_keys`
+#### 9. `api_keys`
 Stores personal scoped API keys for external synchronizers and automation. Plaintext secrets are **never** stored.
 
 | Column | Type | Constraints / Default | Notes |
@@ -388,7 +400,7 @@ Stores personal scoped API keys for external synchronizers and automation. Plain
 | `revoked_at` | `timestamp` | nullable | Soft-revocation timestamp |
 | `created_at` | `timestamp` | `DEFAULT now() NOT NULL` | Creation timestamp |
 
-#### 9. `sync_events`
+#### 10. `sync_events`
 Append-only monotonic revision ledger enabling efficient incremental polling by external synchronizers.
 
 | Column | Type | Constraints / Default | Notes |

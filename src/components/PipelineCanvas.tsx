@@ -75,6 +75,7 @@ interface PipelineCanvasProps {
   onConnectStations: (sourceId: string, targetId: string) => void;
   onDeleteStation: (stationId: string) => void;
   onDuplicateStation: (stationId: string) => void;
+  onEditStationDefinition: (definition: MarkdownDefinition) => void;
   onDeleteEdge: (edgeId: string) => void;
   onOpenLibrary: () => void;
   onOpenInspector: () => void;
@@ -150,6 +151,7 @@ export function PipelineCanvas({
   onConnectStations,
   onDeleteStation,
   onDuplicateStation,
+  onEditStationDefinition,
   onDeleteEdge,
   onOpenLibrary,
   onOpenInspector,
@@ -1006,8 +1008,17 @@ export function PipelineCanvas({
     ];
   } else if (contextMenu?.kind === 'station') {
     const id = contextMenu.id;
+    const station = stationMap.get(id);
+    const definition = station ? defMap.get(station.definitionId) : undefined;
     menuItems = [
       { label: 'Inspect station', action: onOpenInspector },
+      {
+        label: 'Edit station',
+        action: () => {
+          if (definition?.kind === 'station') onEditStationDefinition(definition);
+        },
+        disabled: definition?.kind !== 'station',
+      },
       { label: 'Duplicate station', action: () => onDuplicateStation(id) },
       { label: 'Start connection', action: () => setClickConnectSourceId(id) },
       { label: 'View diagnostics', action: handleOpenDiagnostics },

@@ -53,28 +53,29 @@ PipeSpec distinguishes between:
 
 ---
 
-## 3. Pipeline Linter (16 Diagnostic Rules)
+## 3. Pipeline Linter (15 Diagnostic Rules)
 
 `lintPipeline()` (`src/utils/pipelineLinter.ts`) continuously inspects the active workflow and produces a `PipelineLintReport` (`errors`, `warnings`, `infos`) with click-to-focus targets in the UI.
 
 | Rule Code | Default Severity | What It Detects |
 | --- | --- | --- |
 | `empty-pipeline` | `warning` | Workflow has zero stations on the canvas. |
-| `orphan-station` | `warning` | Multi-station workflow contains a station with zero incoming and zero outgoing edges. |
-| `missing-definition` | `error` | A station, agent, skill, policy, or binary file reference points to a deleted/missing library item. |
+| `isolated-station` | `warning` | A station in a multi-station workflow has no incoming or outgoing edges. |
+| `missing-definition` | `error` | A station references a missing station definition or assigned agent or skill. |
 | `missing-skill-file` | `warning` | An assigned Skill (station-scoped or workflow-wide) links to a `binaryFileId` that is missing or deleted from the Files catalog. |
-| `missing-agent-assignment` | `info` | A station has no station-specific or workflow-wide AI agent assigned. |
-| `duplicate-station-label` | `warning` | Two or more canvas stations share the same display label. |
-| `unbounded-cycle` | `error` | Directed cycle in the graph that is not guarded by a `retry` edge with a positive `maxRetries` bound. |
-| `missing-retry-limit` | `warning` | A `retry` or `on-fail` loop edge lacks an explicit `maxRetries` value. |
-| `ambiguous-branch` | `warning` | A station has multiple outgoing edges with conflicting or unlabeled conditions. |
-| `approval-without-prompt` | `info` | An edge has `requiresApproval: true` without an `approvalPrompt` explaining what the human should verify. |
-| `undefined-variable` | `warning` | A `{{variable}}` placeholder appears in station/workflow text but is not declared in `workflow.variables`. |
-| `unused-variable` | `info` | A variable is declared in `workflow.variables` but never referenced. |
+| `unassigned-agent` | `warning` | A station has no station-specific or workflow-wide AI agent assigned. |
+| `unassigned-skill` | `info` | A station has no station-specific or workflow-wide skill assigned. |
+| `duplicate-station-title` | `warning` | Two or more canvas stations share the same display label. |
+| `cycle` | `error` | The graph contains a cycle after retry edges are excluded from forward ordering. |
+| `unbounded-retry` | `warning` | A retry edge lacks a positive `maxRetries` value. |
+| `undefined-variable` | `warning` | A `{{variable}}` placeholder appears in workflow text, station notes, or edge labels/prompts but is not declared in `workflow.variables`. |
 | `missing-artifact-input` | `warning` | A non-entry station declares an `input` artifact that no upstream station produces (and no incoming edge label satisfies). |
-| `invalid-frontmatter` | `error` / `warning` | An assigned agent or skill fails YAML frontmatter validation for the workflow's `targetHarness`. |
-| `harness-incompatible-definition` | `error` | An assigned agent, skill, or MCP server is incompatible with the workflow's `targetHarness`. |
-| `mandatory-policy-missing` | `error` | A library Workflow Policy marked `mandatory: true` is missing from `workflow.workflowPolicyIds`. |
+| `frontmatter-error` | `error` | A referenced agent or skill fails both supported frontmatter standards. |
+| `harness-mismatch` | `error` | A referenced agent or skill does not conform to the workflow's `targetHarness`. |
+| `mcp-harness-mismatch` | `warning` | An assigned MCP server lacks configuration for the workflow's `targetHarness`. |
+| `mcp-schema-warning` | `warning` | An assigned MCP server's configuration has schema warnings for the active harness. |
+
+A blank edge label does not produce a diagnostic. Artifact input and retry checks still apply independently.
 
 ---
 
@@ -115,7 +116,7 @@ Skills support attaching up to **50** shared binary/reference files (`SkillAttac
   1. **Single `.zip` skill package**: Must contain exactly one `SKILL.md` (allowing an optional single top-level wrapper folder) plus optional binary files; enforces max 50 attachments, 10 MB per file, and 50 MB total uncompressed bytes while stripping OS metadata (`__MACOSX/`, `.DS_Store`) and preserving safe relative subfolders.
   2. **Multi-file skill drop (`1 .md` + binaries)**: Creates one Skill from the Markdown file and uploads + links all accompanying binary files.
   3. **Batch standalone `.md` files**: Allowed when *only* `.md` files are uploaded; rejected with an explicit validation error if mixed with binaries or `.zip` archives, or if multiple `.zip` archives are dropped at once.
-- **Edit Skill Modal Drag-and-Drop (`uploadSkillAttachmentsBatch`)**: Dragging desktop files or Library Files into the Edit Skill modal validates sizes and counts, preserves `webkitRelativePath` where available, deduplicates by `binaryFileId`, and retains successfully uploaded attachments even if a later file fails.
+- **Skill Editor Drag-and-Drop (`uploadSkillAttachmentsBatch`)**: Dragging desktop files or Library Files into the Skill editor validates sizes and counts, preserves `webkitRelativePath` where available, deduplicates by `binaryFileId`, and retains successfully uploaded attachments even if a later file fails.
 - **Path Sanitization (`sanitizeSkillRelativePath`)**: Rejects absolute paths, Windows drive letters, `..` traversal, hidden dotfile segments, null bytes, paths > 240 characters, and collisions with `SKILL.md`.
 
 ---
@@ -124,7 +125,7 @@ Skills support attaching up to **50** shared binary/reference files (`SkillAttac
 
 ### Workflow Policies & Mandatory Enforcement (`src/utils/workflowPolicies.ts`)
 - Multiple `'workflow'`-kind policy definitions can be attached to any workflow (`workflowPolicyIds`).
-- Any policy marked `mandatory: true` is automatically attached to newly created, loaded, imported, and saved workflows (`applyMandatoryWorkflowPolicies`) and guarded by the `mandatory-policy-missing` linter rule.
+- Any policy marked `mandatory: true` is automatically included in workflow policy assignments by `getWorkflowPolicyIds` / `applyMandatoryWorkflowPolicies`; the pipeline linter does not emit a missing-policy rule.
 
 ### Workflow Variables (`src/utils/workflowVariables.ts`)
 - Scans workflow descriptions, execution notes, station custom notes, and edge prompts for `{{var_name}}` tokens.
@@ -136,7 +137,7 @@ Skills support attaching up to **50** shared binary/reference files (`SkillAttac
 
 ### Advisory Air-Gapped Network Policy (`src/utils/networkPolicy.ts`)
 - Stored browser-locally (`pipespec_shared_network_policy_v1`), defaulting to `enabled: true` with an empty destination allowlist (**deny-by-default air-gap posture**).
-- Supports up to **50** explicit allowlist entries (`protocol`: `http | https | tcp | udp`, `host`, optional `port`, exact `path` for HTTP/HTTPS, `operations`, `note`).
+- Supports up to **50** explicit allowlist entries (`protocol`: `http | https | tcp | udp`, `host`, optional `port`, exact `path` for HTTP/HTTPS, and `operations`).
 - When disabled (`enabled: false`), **Settings → Security** (`NetworkPolicySettings.tsx`) disables both the **Allowed destinations** (`Remove`) controls and the **Add allowed destination** form while preserving saved entries for re-enabling, since destinations are only exported when the policy is enabled.
 - Emits advisory policy instructions in `WORKFLOW.md` and synthesizes OpenCode V2 permission rules in `opencode.json` (denying `webfetch`, `websearch`, `browser`, `execute` by default and allowing only explicit `GET` HTTP(S) destinations via `openCodeAllowedFetchUrls`).
 - **Important:** This policy is **advisory** inside exported specs and configs; true network enforcement must be configured in the host/container/harness runtime.

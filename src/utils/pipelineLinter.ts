@@ -28,7 +28,6 @@ export type LintRuleCode =
   | 'isolated-station'
   | 'unassigned-agent'
   | 'unassigned-skill'
-  | 'empty-edge-label'
   | 'duplicate-station-title'
   | 'empty-pipeline'
   | 'missing-artifact-input'
@@ -256,28 +255,12 @@ export function lintPipeline(state: PipelineState): PipelineLintReport {
     }
   }
 
-  // 4. Edge checks: blank handoff labels & unbounded retry loops
+  // 4. Edge checks: unbounded retry loops
   for (const edge of state.edges) {
     const src = stationMap.get(edge.sourceId);
     const tgt = stationMap.get(edge.targetId);
     if (!src || !tgt) continue;
     const edgeName = `${src.label} → ${tgt.label}`;
-
-    const hasStructuredCondition =
-      (edge.conditionType && edge.conditionType !== 'default') || Boolean(edge.requiresApproval);
-
-    if (!edge.label?.trim() && !hasStructuredCondition) {
-      diagnostics.push({
-        id: `empty-edge-${edge.id}`,
-        severity: 'warning',
-        code: 'empty-edge-label',
-        title: 'Blank handoff condition',
-        detail: `Edge "${edgeName}" has no handoff label explaining what artifact or gate triggers the next station.`,
-        subjectName: edgeName,
-        target: { kind: 'edge', edgeId: edge.id },
-      });
-      escalateSeverity(edgeSeverity, edge.id, 'warning');
-    }
 
     if (edge.conditionType === 'retry' && (!edge.maxRetries || edge.maxRetries < 1)) {
       diagnostics.push({

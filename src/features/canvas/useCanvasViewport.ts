@@ -29,6 +29,8 @@ export function useCanvasViewport({
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartRef = useRef<{ dist: number; zoom: number } | null>(null);
   const hasAutoFittedRef = useRef(false);
+  const handledFocusRef = useRef<typeof focusRequest>(null);
+  const handledZoomRef = useRef<typeof zoomCommand>(null);
 
   const [zoom, setZoom] = useState(0.94);
   const [pan, setPan] = useState({ x: 18, y: 18 });
@@ -119,7 +121,7 @@ export function useCanvasViewport({
   }, [viewportRef, handleFitView, stations.length]);
 
   useEffect(() => {
-    if (!focusRequest) return;
+    if (!focusRequest || handledFocusRef.current === focusRequest) return;
     const rect = viewportRef.current?.getBoundingClientRect();
     if (!rect || rect.width === 0) return;
 
@@ -145,6 +147,7 @@ export function useCanvasViewport({
     }
 
     if (targetX !== null && targetY !== null) {
+      handledFocusRef.current = focusRequest;
       setPan({
         x: Math.round(rect.width / 2 - targetX * viewRef.current.zoom),
         y: Math.round(rect.height / 2 - targetY * viewRef.current.zoom),
@@ -153,7 +156,8 @@ export function useCanvasViewport({
   }, [viewportRef, focusRequest, stationMap, edges]);
 
   useEffect(() => {
-    if (!zoomCommand) return;
+    if (!zoomCommand || handledZoomRef.current === zoomCommand) return;
+    handledZoomRef.current = zoomCommand;
     if (zoomCommand.kind === 'in') {
       setZoom((z) => Math.min(1.5, Number((z + 0.1).toFixed(2))));
     } else if (zoomCommand.kind === 'out') {

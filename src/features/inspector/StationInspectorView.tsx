@@ -20,7 +20,6 @@ import {
   getSkillAttachedFiles,
   resolveSkillLinkedFilesForSkillIds,
 } from '../../utils/skillAttachments';
-import { getTagColors } from '../../utils/tagColors';
 
 interface StationInspectorViewProps {
   station: CanvasStation;
@@ -73,32 +72,28 @@ export function StationInspectorView({
             Station Configuration
           </h3>
           {sourceDef && (
-            <button
-              type="button"
-              onClick={() => onEditDefinition(sourceDef)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:text-blue-900 dark:hover:text-blue-300 whitespace-nowrap"
-            >
-              Edit Source .md
-              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => onEditDefinition(sourceDef, { previewOnly: true })}
+                aria-label="Preview station"
+                title="Preview station"
+                className="p-1 text-slate-500 hover:text-blue-700 dark:hover:text-blue-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onEditDefinition(sourceDef)}
+                aria-label="Edit station source"
+                title="Edit station source"
+                className="p-1 text-slate-500 hover:text-blue-700 dark:hover:text-blue-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+              >
+                <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           )}
         </div>
-        {(sourceDef?.tags || []).length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(sourceDef?.tags || []).map((tag) => {
-              const palette = getTagColors(tag);
-              return (
-                <span
-                  key={tag}
-                  className={`inline-flex items-center px-1.5 py-0.5 rounded border font-mono text-[10.5px] font-medium ${palette.chip}`}
-                >
-                  #{tag}
-                </span>
-              );
-            })}
-          </div>
-        )}
-
         <div>
           <div className="flex items-center justify-between gap-2 mb-1">
             <label
@@ -302,44 +297,42 @@ export function StationInspectorView({
                 );
               }
               return (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`inspect-station-agent-${agent.id}`}
-                  onClick={() => onEditDefinition(agent, { previewOnly: true })}
-                  title={`Preview ${agent.name}`}
-                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
-                      {agent.name}
-                    </span>
-                    {agent.description && (
-                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
-                        {agent.description}
+                <div key={id} className="relative">
+                  <button
+                    type="button"
+                    data-testid={`inspect-station-agent-${agent.id}`}
+                    onClick={() => onEditDefinition(agent, { previewOnly: true })}
+                    title={`Preview ${agent.name}`}
+                    className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 pr-10 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                        {agent.name}
                       </span>
-                    )}
-                    <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
-                      agents/{agent.filename}
-                    </span>
-                    {agent.tags && agent.tags.length > 0 && (
-                      <span className="mt-1.5 flex flex-wrap gap-1">
-                        {agent.tags.map((t) => (
-                          <span
-                            key={t}
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium ${getTagColors(t).chip}`}
-                          >
-                            #{t}
-                          </span>
-                        ))}
+                      {agent.description && (
+                        <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                          {agent.description}
+                        </span>
+                      )}
+                      <span className="mt-1 block font-mono text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                        agents/{agent.filename}
                       </span>
-                    )}
-                  </span>
-                  <Eye
-                    className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
-                    aria-hidden="true"
-                  />
-                </button>
+                    </span>
+                    <Eye
+                      className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                      aria-hidden="true"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEditDefinition(agent)}
+                    aria-label={`Edit ${agent.name}`}
+                    title={`Edit ${agent.name}`}
+                    className="absolute top-2 right-2 p-1 text-slate-500 hover:text-blue-700 dark:hover:text-blue-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -386,50 +379,48 @@ export function StationInspectorView({
                 );
               }
               return (
-                <button
-                  key={id}
-                  type="button"
-                  data-testid={`inspect-station-skill-${skill.id}`}
-                  onClick={() => onEditDefinition(skill, { previewOnly: true })}
-                  title={`Preview ${skill.name}`}
-                  className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
-                >
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
-                      {skill.name}
-                    </span>
-                    {skill.description && (
-                      <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
-                        {skill.description}
+                <div key={id} className="relative">
+                  <button
+                    type="button"
+                    data-testid={`inspect-station-skill-${skill.id}`}
+                    onClick={() => onEditDefinition(skill, { previewOnly: true })}
+                    title={`Preview ${skill.name}`}
+                    className="w-full text-left flex items-start justify-between gap-2.5 p-2.5 pr-10 rounded-md border border-slate-200 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 transition-colors group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs font-medium text-slate-900 dark:text-slate-100 group-hover:text-blue-700 dark:group-hover:text-blue-400 transition-colors truncate">
+                        {skill.name}
                       </span>
-                    )}
-                    <span className="mt-1 block font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
-                      skills/{skill.filename}
-                      {getSkillAttachedFiles(skill).length > 0 && (
-                        <span>
-                          {' '}· {getSkillAttachedFiles(skill).length}{' '}
-                          {getSkillAttachedFiles(skill).length === 1 ? 'file' : 'files'}
+                      {skill.description && (
+                        <span className="mt-0.5 block text-[11px] leading-snug text-slate-600 dark:text-slate-400 line-clamp-2">
+                          {skill.description}
                         </span>
                       )}
-                    </span>
-                    {skill.tags && skill.tags.length > 0 && (
-                      <span className="mt-1.5 flex flex-wrap gap-1">
-                        {skill.tags.map((t) => (
-                          <span
-                            key={t}
-                            className={`inline-flex items-center px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium ${getTagColors(t).chip}`}
-                          >
-                            #{t}
+                      <span className="mt-1 block font-mono tabular-nums text-[10.5px] text-slate-400 dark:text-slate-500 truncate">
+                        skills/{skill.filename}
+                        {getSkillAttachedFiles(skill).length > 0 && (
+                          <span>
+                            {' '}· {getSkillAttachedFiles(skill).length}{' '}
+                            {getSkillAttachedFiles(skill).length === 1 ? 'file' : 'files'}
                           </span>
-                        ))}
+                        )}
                       </span>
-                    )}
-                  </span>
-                  <Eye
-                    className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
-                    aria-hidden="true"
-                  />
-                </button>
+                    </span>
+                    <Eye
+                      className="w-3.5 h-3.5 mt-0.5 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 shrink-0 transition-colors"
+                      aria-hidden="true"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEditDefinition(skill)}
+                    aria-label={`Edit ${skill.name}`}
+                    title={`Edit ${skill.name}`}
+                    className="absolute top-2 right-2 p-1 text-slate-500 hover:text-blue-700 dark:hover:text-blue-400 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               );
             })}
           </div>

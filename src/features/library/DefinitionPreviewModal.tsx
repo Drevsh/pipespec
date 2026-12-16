@@ -143,7 +143,7 @@ export function DefinitionPreviewModal({
         {/* Footer */}
         <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <span className="text-[11px] text-slate-500 dark:text-slate-400">
-            Preview only · Edit in the Library drawer
+            {onOpenInEditor ? 'Preview only' : 'Preview only · Edit in the Library drawer'}
           </span>
           <div className="flex items-center gap-2 shrink-0">
             {onOpenInEditor && (

@@ -89,7 +89,7 @@ export function StationEditorTab({
   const [inputDraft, setInputDraft] = useState('');
   const [outputDraft, setOutputDraft] = useState('');
   const [markdownMode, setMarkdownMode] = useState<EditorMarkdownMode>(
-    initialMarkdownView || 'split',
+    initialMarkdownView || 'source',
   );
   const [error, setError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -388,9 +388,6 @@ export function StationEditorTab({
               <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                 Artifact Contracts
               </h2>
-              <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                Synced with YAML frontmatter for handoff validation across connected stations.
-              </p>
             </div>
 
             {/* Expected Inputs */}

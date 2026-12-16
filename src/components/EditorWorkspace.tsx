@@ -434,6 +434,9 @@ export function EditorWorkspace() {
           onConnectStations={handleConnectStations}
           onDeleteStation={handleDeleteStation}
           onDuplicateStation={handleDuplicateStation}
+          onEditStationDefinition={(definition) =>
+            openModal({ type: 'definition', definition, defaultKind: 'station' })
+          }
           onDeleteEdge={handleDeleteEdge}
           onOpenLibrary={() => {
             if (window.innerWidth < 1280) {

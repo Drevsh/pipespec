@@ -53,6 +53,9 @@ test('station inspector shows clickable summary cards with descriptions instead 
   assert.match(html, /Acceptance Spec Writing/);
   assert.match(html, /data-testid="inspect-station-agent-agent-systems-architect"/);
   assert.match(html, /data-testid="inspect-station-skill-skill-spec-writing"/);
+  for (const label of ['Preview station', 'Edit station source', 'Edit Systems Architect', 'Edit Acceptance Spec Writing']) {
+    assert.match(html, new RegExp(`<button[^>]*aria-label="${label}"[^>]*><svg[^>]*>[\\s\\S]*?<\\/svg><\\/button>`));
+  }
   assert.equal((html.match(/type="checkbox"/g) || []).length, 1);
   assert.match(html, /<label[^>]*><input type="checkbox"[^>]*\/>Optional<\/label>/);
   assert.doesNotMatch(html, /May be skipped when not applicable/);
@@ -74,6 +77,21 @@ test('station inspector distinguishes optional stations from legacy required sta
   assert.doesNotMatch(renderInspector(state, station.id), /type="checkbox"[^>]*checked/);
 });
 
+test('station inspector does not display station, agent, or skill tags', () => {
+  const state = createInitialPipelineState();
+  const station = state.stations[0];
+  const ids = [station.definitionId, station.agentIds[0], station.skillIds[0]];
+  const tags = ['station-filter-tag', 'agent-filter-tag', 'skill-filter-tag'];
+  ids.forEach((id, index) => {
+    const definition = state.definitions.find((item) => item.id === id);
+    assert.ok(definition);
+    definition.tags = [tags[index]];
+  });
+
+  const html = renderInspector(state, station.id);
+  for (const tag of tags) assert.doesNotMatch(html, new RegExp(tag));
+});
+
 test('workflow inspector shows inspectable global summary cards even when a definition is incompatible', () => {
   const state = createInitialPipelineState();
   state.workflow.targetHarness = 'github-claude';
@@ -86,6 +104,9 @@ test('workflow inspector shows inspectable global summary cards even when a defi
   assert.match(html, /Unit Test Verification/);
   assert.match(html, /data-testid="inspect-global-agent-agent-orchestrator"/);
   assert.match(html, /data-testid="inspect-global-skill-skill-tdd-verification"/);
+  for (const label of ['Edit Pipeline Orchestrator', 'Edit Unit Test Verification']) {
+    assert.match(html, new RegExp(`<button[^>]*aria-label="${label}"[^>]*><svg[^>]*>[\\s\\S]*?<\\/svg><\\/button>`));
+  }
   assert.match(html, /Unavailable skill \(missing-skill\)/);
   assert.match(html, /Remove unavailable global skill missing-skill/);
   assert.doesNotMatch(html, /Systems Architect/);
@@ -137,6 +158,25 @@ test('DefinitionModal previewOnly mode renders non-editable markdown preview wit
   assert.doesNotMatch(html, /Update Skill/);
   assert.doesNotMatch(html, /Delete Skill/);
   assert.doesNotMatch(html, /definition-readonly-banner/);
+});
+
+test('station preview offers an editor tab when the action is available', () => {
+  const state = createInitialPipelineState();
+  const station = state.definitions.find((d) => d.id === state.stations[0].definitionId);
+  assert.ok(station);
+  const html = renderToStaticMarkup(
+    <DefinitionModal
+      initialDefinition={station}
+      defaultKind="station"
+      previewOnly
+      onOpenInEditor={() => {}}
+      onSave={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  assert.match(html, /Station: Requirements Intake/);
+  assert.match(html, />Open in Editor Tab<\/button>/);
+  assert.doesNotMatch(html, /Edit in the Library drawer/);
 });
 
 test('DefinitionModal default mode remains editable for the Library drawer', () => {

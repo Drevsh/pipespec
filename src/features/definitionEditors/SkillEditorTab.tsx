@@ -107,7 +107,7 @@ export function SkillEditorTab({
   );
   const [contentTouched, setContentTouched] = useState(!isNew);
   const [markdownMode, setMarkdownMode] = useState<EditorMarkdownMode>(
-    initialMarkdownView || 'split',
+    initialMarkdownView || 'source',
   );
   const [validationTarget, setValidationTarget] = useState<ValidationTarget>(
     isNew ? workflowHarness : 'either',

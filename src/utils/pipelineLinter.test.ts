@@ -12,12 +12,12 @@ test('lintPipeline reports zero errors on starter pipeline', () => {
   assert.equal(report.diagnostics.length, 0);
 });
 
-test('lintPipeline detects cyclic edges, isolated stations, and blank edge labels', () => {
+test('lintPipeline detects cyclic edges and isolated stations without warning on blank edge labels', () => {
   const state = createInitialPipelineState();
   const first = state.stations[0];
   const last = state.stations[state.stations.length - 1];
 
-  // Add a cycle back-edge with blank label AND an isolated station with duplicate title
+  // Add a cycle back-edge and an isolated station with duplicate title
   const mutated = {
     ...state,
     stations: [
@@ -61,14 +61,18 @@ test('lintPipeline detects cyclic edges, isolated stations, and blank edge label
     ),
     true,
   );
-  assert.equal(
-    report.diagnostics.some(
-      (d) => d.code === 'empty-edge-label' && d.target.kind === 'edge' && d.target.edgeId === 'edge-back',
-    ),
-    true,
-  );
   assert.equal(report.stationSeverity[first.id], 'error');
-  assert.equal(report.edgeSeverity['edge-back'], 'warning');
+  assert.equal(report.edgeSeverity['edge-back'], undefined);
+  assert.equal(report.diagnostics.some((d) => d.id === 'empty-edge-edge-back'), false);
+});
+
+test('blank labels do not suppress retry loop warnings', () => {
+  const state = createInitialPipelineState();
+  state.edges[0] = { ...state.edges[0], label: '', conditionType: 'retry', maxRetries: 0 };
+  const report = lintPipeline(state);
+  assert.equal(report.edgeSeverity[state.edges[0].id], 'warning');
+  assert.equal(report.diagnostics.some((d) => d.code === 'unbounded-retry'), true);
+  assert.equal(report.diagnostics.some((d) => d.id === `empty-edge-${state.edges[0].id}`), false);
 });
 
 test('lintPipeline flags missing definitions, invalid assigned frontmatter, and unassigned agents/skills', () => {

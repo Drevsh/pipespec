@@ -72,7 +72,7 @@ From `package.json`:
 | `npm start` | Starts the production server directly with native Node.js (`node server.ts`), serving APIs and static `dist/`. |
 | `npm run lint` | Runs strict TypeScript type-checking across the entire repo (`tsc --noEmit`). |
 | `npm run db:migrate-admin` | Transactionally transfers existing data to admin and provisions its password from `ADMIN_PASSWORD`. |
-| `npm run clean` | Removes `dist/`. |
+| `npm run clean` | Removes `dist/` and `server.js`. |
 
 ---
 
