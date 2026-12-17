@@ -35,15 +35,6 @@ import {
   downloadPipelineZip,
   formatBytes,
 } from '../utils/zipExporter';
-import {
-  copyText,
-  downloadDiagramPng,
-  downloadTextFile,
-  generateDiagramSvg,
-  generateMermaidFlowchart,
-  slugifyDiagramName,
-  DEFAULT_DIAGRAM_EXPORT_OPTIONS,
-} from '../utils/diagramExporter';
 
 interface ExportModalProps {
   state: PipelineState;
@@ -80,7 +71,6 @@ export function ExportModal({
   const [mcpCompatUserToggled, setMcpCompatUserToggled] = useState<boolean | null>(null);
   const [copiedShell, setCopiedShell] = useState<'bash' | 'powershell' | null>(null);
   const [copyError, setCopyError] = useState<string | null>(null);
-  const [diagramBusy, setDiagramBusy] = useState<'svg' | 'png' | 'mermaid' | null>(null);
   const [commandMenuOpen, setCommandMenuOpen] = useState(false);
   const commandButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -711,48 +701,6 @@ export function ExportModal({
                 {activeEntry?.content}
               </pre>
             )}
-          </div>
-        </div>
-
-        <div className="px-4 sm:px-6 py-2.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-          <div className="text-xs font-semibold text-slate-700 dark:text-slate-200">Pipeline Diagram</div>
-          <div className="flex items-center gap-1.5">
-            {([
-              ['svg', 'SVG'],
-              ['png', 'PNG (2×)'],
-              ['mermaid', 'Copy Mermaid'],
-            ] as const).map(([kind, label]) => (
-              <button
-                key={kind}
-                type="button"
-                disabled={diagramBusy !== null || state.stations.length === 0}
-                onClick={async () => {
-                  setDiagramBusy(kind);
-                  try {
-                    const isDark = document.documentElement.classList.contains('dark');
-                    const stem = slugifyDiagramName(state.workflow.title.trim() || 'Untitled AI Pipeline');
-                    if (kind === 'mermaid') {
-                      await copyText(generateMermaidFlowchart(state, 'LR'));
-                      setExportError(null);
-                    } else {
-                      const svg = generateDiagramSvg(state, DEFAULT_DIAGRAM_EXPORT_OPTIONS, isDark);
-                      if (kind === 'png') {
-                        await downloadDiagramPng(svg, `${stem}.png`);
-                      } else {
-                        downloadTextFile(`${stem}.svg`, svg, 'image/svg+xml;charset=utf-8');
-                      }
-                    }
-                  } catch (error) {
-                    setExportError(error instanceof Error ? error.message : 'Could not export the diagram');
-                  } finally {
-                    setDiagramBusy(null);
-                  }
-                }}
-                className="h-8 px-2.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {diagramBusy === kind ? 'Working…' : label}
-              </button>
-            ))}
           </div>
         </div>
 

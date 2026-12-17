@@ -142,8 +142,6 @@ The canvas renders your stations and directed edges on a smooth, pannable, zooma
 - **Magnetic Alignment Guides**: Dragging a station automatically displays subtle alignment guide lines and snaps gently when its edges or center align with neighboring stations.
 - **Resizing Cards**: Drag the vertical resize handle on the right edge of a hovered or selected station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
 - **Artifact Dependency Links Overlay**: Enable **Artifact links** inside the bottom toolbar's **`View`** menu to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
-- **Exporting Pipeline Diagrams (SVG / PNG / Mermaid)**: Click the bottom-right toolbar's **`Diagram`** popover beside **`View`** to export the active canvas as a standalone SVG, a high-DPI 2× PNG, or Mermaid flowchart syntax. Appearance defaults to **Match UI** and can be overridden to Light, Dark, or Transparent; title-header and artifact-link options are editable before export. Copy actions write SVG or raw Mermaid to the clipboard, while download actions create `.svg`, `.png`, or `.mmd` files.
-
 ### Canvas Bottom Toolbar & Collapsible Minimap
 
 The unified floating toolbar along the bottom of the canvas groups high-frequency navigation controls up front and tucks display toggles into a clean **`View`** popover:

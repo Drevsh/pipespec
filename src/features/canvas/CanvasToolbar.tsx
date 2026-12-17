@@ -13,10 +13,6 @@ import {
   Keyboard,
   LayoutGrid,
   Link2,
-  Image as ImageIcon,
-  Download,
-  Copy,
-  FileCode2,
   Map as MapIcon,
   Maximize2,
   Minus,
@@ -26,14 +22,6 @@ import {
   Undo2,
 } from 'lucide-react';
 import type { PipelineLintReport } from '../../utils/pipelineLinter';
-import type { DiagramExportOptions } from '../../utils/diagramExporter';
-
-export type DiagramExportAction =
-  | 'download-svg'
-  | 'download-png'
-  | 'copy-svg'
-  | 'copy-mermaid'
-  | 'download-mermaid';
 
 interface CanvasToolbarProps {
   zoom: number;
@@ -67,7 +55,6 @@ interface CanvasToolbarProps {
   onToggleAllArtifacts?: () => void;
   onToggleMinimap?: () => void;
   onAutoLayout: () => void;
-  onDiagramExport?: (action: DiagramExportAction, options: DiagramExportOptions) => Promise<void>;
 }
 
 export function CanvasToolbar({
@@ -102,20 +89,9 @@ export function CanvasToolbar({
   onToggleAllArtifacts,
   onToggleMinimap,
   onAutoLayout,
-  onDiagramExport,
 }: CanvasToolbarProps) {
   const [viewMenuOpen, setViewMenuOpen] = useState(defaultViewMenuOpen);
   const viewMenuRef = useRef<HTMLDivElement>(null);
-  const [diagramMenuOpen, setDiagramMenuOpen] = useState(false);
-  const [diagramBusy, setDiagramBusy] = useState<DiagramExportAction | null>(null);
-  const [copiedAction, setCopiedAction] = useState<DiagramExportAction | null>(null);
-  const [diagramOptions, setDiagramOptions] = useState<DiagramExportOptions>({
-    theme: 'auto',
-    includeTitle: true,
-    includeArtifactLinks: showArtifactDependencies,
-    mermaidDirection: 'LR',
-  });
-  const diagramMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!viewMenuOpen) return;
@@ -134,24 +110,6 @@ export function CanvasToolbar({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [viewMenuOpen]);
-
-  useEffect(() => {
-    if (!diagramMenuOpen) return;
-    const handleOutside = (event: MouseEvent) => {
-      if (diagramMenuRef.current && !diagramMenuRef.current.contains(event.target as Node | null)) {
-        setDiagramMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setDiagramMenuOpen(false);
-    };
-    window.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [diagramMenuOpen]);
 
   const activeOverlaysCount =
     (showArtifactDependencies ? 1 : 0) +
@@ -335,7 +293,6 @@ export function CanvasToolbar({
             aria-label="Canvas view options"
             title="Canvas view options (Snap, Artifact links, I/O, Minimap)"
             onClick={() => {
-              setDiagramMenuOpen(false);
               setViewMenuOpen((prev) => !prev);
             }}
             className={`min-h-[30px] sm:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
@@ -455,127 +412,6 @@ export function CanvasToolbar({
                     aria-hidden="true"
                   />
                 </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="relative" ref={diagramMenuRef}>
-          <button
-            type="button"
-            data-testid="canvas-diagram-menu-toggle"
-            aria-expanded={diagramMenuOpen}
-            aria-haspopup="menu"
-            aria-label="Diagram export options"
-            title="Export pipeline diagram"
-            onClick={() => {
-              setViewMenuOpen(false);
-              setDiagramMenuOpen((open) => !open);
-            }}
-            className={`min-h-[30px] sm:min-h-0 inline-flex items-center gap-1 px-2 py-1 text-xs font-medium rounded transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 ${
-              diagramMenuOpen
-                ? 'bg-blue-50 dark:bg-blue-950/70 text-blue-800 dark:text-blue-200'
-                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
-            }`}
-          >
-            <ImageIcon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Diagram</span>
-          </button>
-
-          {diagramMenuOpen && (
-            <div
-              role="menu"
-              aria-label="Diagram export"
-              data-testid="canvas-diagram-menu"
-              className="absolute right-0 bottom-full mb-2 w-72 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-xl p-2 z-30"
-            >
-              {stationCount === 0 ? (
-                <div className="px-2 py-3 text-xs text-slate-500 dark:text-slate-400">
-                  Add at least one station to the canvas to export a diagram
-                </div>
-              ) : (
-                <>
-                  <div className="px-1 pb-2">
-                    <label className="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mb-1">Appearance</label>
-                    <div className="grid grid-cols-4 gap-1">
-                      {(['auto', 'light', 'dark', 'transparent'] as const).map((theme) => (
-                        <button
-                          key={theme}
-                          type="button"
-                          onClick={() => setDiagramOptions((current) => ({ ...current, theme }))}
-                          className={`px-1 py-1 text-[10px] rounded border ${diagramOptions.theme === theme ? 'border-blue-600 text-blue-700 dark:text-blue-300 bg-blue-50 dark:bg-blue-950/60' : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'}`}
-                        >
-                          {theme === 'auto' ? 'Match UI' : theme[0].toUpperCase() + theme.slice(1)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <label className="flex items-center justify-between px-1 py-1.5 text-xs text-slate-700 dark:text-slate-200">
-                    <span>Include title header</span>
-                    <input
-                      type="checkbox"
-                      checked={diagramOptions.includeTitle}
-                      onChange={(event) => setDiagramOptions((current) => ({ ...current, includeTitle: event.target.checked }))}
-                    />
-                  </label>
-                  {showArtifactDependencies && (
-                    <label className="flex items-center justify-between px-1 py-1.5 text-xs text-slate-700 dark:text-slate-200">
-                      <span>Show artifact links</span>
-                      <input
-                        type="checkbox"
-                        checked={diagramOptions.includeArtifactLinks}
-                        onChange={(event) => setDiagramOptions((current) => ({ ...current, includeArtifactLinks: event.target.checked }))}
-                      />
-                    </label>
-                  )}
-                  <div className="flex items-center justify-between px-1 py-1.5 text-xs text-slate-700 dark:text-slate-200">
-                    <span>Mermaid direction</span>
-                    <div className="flex gap-1">
-                      {(['LR', 'TD'] as const).map((direction) => (
-                        <button
-                          key={direction}
-                          type="button"
-                          onClick={() => setDiagramOptions((current) => ({ ...current, mermaidDirection: direction }))}
-                          className={`px-2 py-0.5 font-mono text-[10px] rounded border ${diagramOptions.mermaidDirection === direction ? 'border-blue-600 text-blue-700 dark:text-blue-300' : 'border-slate-200 dark:border-slate-700'}`}
-                        >
-                          {direction}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="border-t border-slate-200 dark:border-slate-700 my-1" />
-                  {([
-                    ['download-svg', 'Download SVG', '.svg', <Download className="w-3.5 h-3.5" />],
-                    ['download-png', 'Download PNG (2×)', '2×', <ImageIcon className="w-3.5 h-3.5" />],
-                    ['copy-svg', 'Copy SVG', '.svg', <Copy className="w-3.5 h-3.5" />],
-                    ['copy-mermaid', 'Copy Mermaid', 'raw', <Copy className="w-3.5 h-3.5" />],
-                    ['download-mermaid', 'Download Mermaid', '.mmd', <FileCode2 className="w-3.5 h-3.5" />],
-                  ] as const).map(([action, label, hint, icon]) => (
-                    <button
-                      key={action}
-                      type="button"
-                      disabled={diagramBusy !== null}
-                      onClick={async () => {
-                        if (!onDiagramExport) return;
-                        setDiagramBusy(action);
-                        try {
-                          await onDiagramExport(action, diagramOptions);
-                          if (action === 'copy-svg' || action === 'copy-mermaid') {
-                            setCopiedAction(action);
-                            window.setTimeout(() => setCopiedAction(null), 1800);
-                          }
-                        } finally {
-                          setDiagramBusy(null);
-                        }
-                      }}
-                      className="w-full h-9 px-2 flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded transition-colors"
-                    >
-                      {copiedAction === action ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : icon}
-                      <span className="flex-1 text-left">{diagramBusy === action && action === 'download-png' ? 'Rendering PNG…' : label}</span>
-                      <span className="font-mono text-[10px] text-slate-400">{hint}</span>
-                    </button>
-                  ))}
-                </>
               )}
             </div>
           )}
