@@ -130,7 +130,7 @@ Feature-sliced sub-modules that keep domain logic and focused sub-components coh
 
 | Directory | Contents & Responsibility |
 | --- | --- |
-| `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasToolbar.tsx` *(with grouped `View` display-options popover)*, `CanvasContextMenu.tsx`, `QuickAddStationPopover.tsx`, `CanvasMinimap.tsx`, `useCanvasViewport.ts`, `useCanvasMarquee.ts`, `canvasGeometry.ts` (node dimensions, port anchor math, obstacle-aware inter-row edge routing, hit testing), `alignmentGuides.ts` (magnetic snap math), `canvasClipboard.ts` (subgraph copy/paste preserving internal edges). |
+| `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasToolbar.tsx` *(with grouped `View` display-options and `Diagram` export popovers)*, `CanvasContextMenu.tsx`, `QuickAddStationPopover.tsx`, `CanvasMinimap.tsx`, `useCanvasViewport.ts`, `useCanvasMarquee.ts`, `canvasGeometry.ts` (node dimensions, port anchor math, obstacle-aware inter-row edge routing, hit testing), `alignmentGuides.ts` (magnetic snap math), `canvasClipboard.ts` (subgraph copy/paste preserving internal edges). |
 | `src/features/definitionEditors/` | Station, agent, skill, and policy editor tabs, shared editor controls, `OpenEditorTabsBar.tsx` *(distinct workspace anchor tab + bulk `Close other tabs` / `Close all tabs` menu)*, tab state helpers, and the editor workspace. Tabs default to Source view unless an initial preview is requested. |
 | `src/features/editor/` | `SidebarMcpSection.tsx`, `SidebarFilesSection.tsx` — modular left-sidebar drawers for MCP servers and binary files. |
 | `src/features/inspector/` | `StationInspectorView.tsx`, `EdgeInspectorView.tsx`, `WorkflowSettingsView.tsx` *(collapsible Metadata, Global Attachments, Variables, and Execution Instructions sections)*, `WorkflowPreviewPane.tsx`. |
@@ -162,7 +162,7 @@ PipeSpec separates authentication, domain state, undo/redo history, UI chrome st
 
 Most domain logic is framework-agnostic TypeScript with co-located `*.test.ts` unit test suites:
 
-- **Compilers & Exporters**: `workflowGenerator.ts`, `harnessPresets.ts`, `harnessRegistry.ts`, `multiWorkflowExporter.ts`, `zipExporter.ts`
+- **Compilers & Exporters**: `workflowGenerator.ts`, `workflowMermaid.ts`, `diagramExporter.ts`, `harnessPresets.ts`, `harnessRegistry.ts`, `multiWorkflowExporter.ts`, `zipExporter.ts`
 - **Validators & Analyzers**: `pipelineLinter.ts`, `frontmatterValidator.ts`, `stationFrontmatter.ts`, `artifactContracts.ts`, `workflowVariables.ts`, `workflowPolicies.ts`, `networkPolicy.ts`, `mcpConfig.ts`, `binaryFiles.ts`, `skillAttachments.ts`
 - **Importers & Migrations**: `bundleImporter.ts`, `skillPackageUpload.ts`, `markdownParser.ts`, `workspaceMigrations.ts`, `workspaceStore.ts`, `catalogSerializer.ts` *(pure wire-format validator/serializer used by PostgreSQL & backups)*
 - **Editor Helpers**: `bulkStations.ts`, `workflowDirtyState.ts` *(deterministic unpublished-changes diffing against published snapshots)*, `userPreferences.ts` *(theme mode, default target harness, and canvas defaults persistence)*, `commandPalette.ts`, `droppedBinaryFiles.ts`, `collectionLink.ts`, `workflowCollectionFilters.ts`, `workflowDefaults.ts`, `tagColors.ts`, `tourStorage.ts`

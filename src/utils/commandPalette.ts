@@ -36,6 +36,10 @@ export type CommandAction =
   | { type: 'toggle-right-sidebar' }
   | { type: 'toggle-theme' }
   | { type: 'toggle-snap' }
+  | { type: 'export-diagram-svg' }
+  | { type: 'export-diagram-png' }
+  | { type: 'copy-diagram-svg' }
+  | { type: 'copy-diagram-mermaid' }
   | { type: 'create-definition'; kind: 'station' | 'agent' | 'skill' };
 
 export interface PaletteCommand {
@@ -217,6 +221,38 @@ export function buildPaletteCommands(input: BuildCommandsInput): PaletteCommand[
       keywords: ['snap', 'grid', 'align'],
       shortcut: 'G',
       action: { type: 'toggle-snap' },
+    },
+    {
+      id: 'canvas-export-diagram-svg',
+      group: 'canvas',
+      label: 'Export diagram as SVG',
+      subtitle: 'Download a standalone SVG vector',
+      keywords: ['export', 'diagram', 'svg', 'vector', 'download'],
+      action: { type: 'export-diagram-svg' },
+    },
+    {
+      id: 'canvas-export-diagram-png',
+      group: 'canvas',
+      label: 'Export diagram as PNG (2×)',
+      subtitle: 'Download a high-resolution PNG image',
+      keywords: ['export', 'diagram', 'png', 'image', '2x', 'retina'],
+      action: { type: 'export-diagram-png' },
+    },
+    {
+      id: 'canvas-copy-diagram-svg',
+      group: 'canvas',
+      label: 'Copy diagram as SVG',
+      subtitle: 'Copy standalone SVG markup',
+      keywords: ['copy', 'diagram', 'svg', 'vector'],
+      action: { type: 'copy-diagram-svg' },
+    },
+    {
+      id: 'canvas-copy-diagram-mermaid',
+      group: 'canvas',
+      label: 'Copy diagram as Mermaid',
+      subtitle: 'Copy flowchart syntax for Markdown',
+      keywords: ['copy', 'diagram', 'mermaid', 'flowchart', 'markdown'],
+      action: { type: 'copy-diagram-mermaid' },
     },
   );
 

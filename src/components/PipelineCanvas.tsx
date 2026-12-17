@@ -6,6 +6,7 @@ import type {
   DefinitionKind,
   MarkdownDefinition,
   PipelineEdge,
+  PipelineState,
 } from '../types/pipeline';
 import type { LintDiagnostic, PipelineLintReport } from '../utils/pipelineLinter';
 import { findArtifactDependencies, findArtifactMatches, normalizeArtifactName } from '../utils/artifactContracts';
@@ -28,7 +29,7 @@ import {
   CanvasArtifactDependencies,
 } from '../features/canvas/CanvasEdgeLayer';
 import { StationNodeCard } from '../features/canvas/StationNodeCard';
-import { CanvasToolbar } from '../features/canvas/CanvasToolbar';
+import { CanvasToolbar, type DiagramExportAction } from '../features/canvas/CanvasToolbar';
 import { CanvasContextMenu, type CanvasMenuItem } from '../features/canvas/CanvasContextMenu';
 import { CanvasMinimap } from '../features/canvas/CanvasMinimap';
 import { QuickAddStationPopover } from '../features/canvas/QuickAddStationPopover';
@@ -40,11 +41,21 @@ import {
 } from '../features/canvas/canvasClipboard';
 import { useCanvasViewport } from '../features/canvas/useCanvasViewport';
 import { useCanvasMarquee } from '../features/canvas/useCanvasMarquee';
+import {
+  copyText,
+  downloadDiagramPng,
+  downloadTextFile,
+  generateDiagramSvg,
+  generateMermaidFlowchart,
+  slugifyDiagramName,
+  type DiagramExportOptions,
+} from '../utils/diagramExporter';
 
 export { STATION_CARD_WIDTH };
 
 interface PipelineCanvasProps {
   workflowId: string;
+  pipelineState?: PipelineState;
   stations: CanvasStation[];
   edges: PipelineEdge[];
   definitions: MarkdownDefinition[];
@@ -127,6 +138,7 @@ interface NodeDragState {
 
 export function PipelineCanvas({
   workflowId,
+  pipelineState,
   stations,
   edges,
   definitions,
@@ -1038,6 +1050,45 @@ export function PipelineCanvas({
     ];
   }
 
+  const handleDiagramExport = useCallback(async (
+    action: DiagramExportAction,
+    options: DiagramExportOptions,
+  ) => {
+    if (!pipelineState) {
+      onShowNotice?.('Diagram export is unavailable');
+      return;
+    }
+    if (pipelineState.stations.length === 0) {
+      onShowNotice?.('Add at least one station to the canvas to export a diagram');
+      return;
+    }
+    try {
+      const title = pipelineState.workflow.title.trim() || 'Untitled AI Pipeline';
+      const stem = slugifyDiagramName(title);
+      if (action === 'copy-mermaid') {
+        await copyText(generateMermaidFlowchart(pipelineState, options.mermaidDirection));
+        onShowNotice?.('Copied Mermaid flowchart to clipboard');
+      } else if (action === 'download-mermaid') {
+        downloadTextFile(`${stem}.mmd`, generateMermaidFlowchart(pipelineState, options.mermaidDirection), 'text/plain;charset=utf-8');
+        onShowNotice?.(`Downloaded ${stem}.mmd`);
+      } else {
+        const svg = generateDiagramSvg(pipelineState, options, isDark);
+        if (action === 'copy-svg') {
+          await copyText(svg);
+          onShowNotice?.('Copied SVG diagram to clipboard');
+        } else if (action === 'download-svg') {
+          downloadTextFile(`${stem}.svg`, svg, 'image/svg+xml;charset=utf-8');
+          onShowNotice?.(`Downloaded ${stem}.svg`);
+        } else {
+          await downloadDiagramPng(svg, `${stem}.png`);
+          onShowNotice?.(`Downloaded ${stem}.png (2x)`);
+        }
+      }
+    } catch (error) {
+      onShowNotice?.(error instanceof Error ? error.message : 'Could not export the diagram');
+    }
+  }, [pipelineState, isDark, onShowNotice]);
+
   return (
     <div
       ref={viewportRef}
@@ -1395,6 +1446,7 @@ export function PipelineCanvas({
         }}
         onToggleMinimap={() => setMinimapOpen((open) => !open)}
         onAutoLayout={onAutoLayout}
+        onDiagramExport={handleDiagramExport}
       />
       {contextMenu && (
         <CanvasContextMenu

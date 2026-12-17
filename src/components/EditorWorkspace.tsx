@@ -381,6 +381,7 @@ export function EditorWorkspace() {
 
         <PipelineCanvas
           workflowId={workspace.activeWorkflowId}
+          pipelineState={state}
           stations={state.stations}
           edges={state.edges}
           definitions={state.definitions}

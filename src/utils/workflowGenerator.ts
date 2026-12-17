@@ -33,6 +33,12 @@ import {
   resolveSkillAttachmentExportPaths,
 } from './skillAttachments.ts';
 import { applyMandatoryWorkflowPolicies, getWorkflowPolicyIds, workflowPolicyExportContent } from './workflowPolicies.ts';
+import {
+  escapeMermaidLabel,
+  formatEdgeSummary,
+  generateMermaidFlowchart,
+  mermaidSafeId,
+} from './workflowMermaid.ts';
 
 export interface TopologyResult {
   stages: CanvasStation[][];
@@ -179,42 +185,7 @@ export function autoLayoutStations(
   });
 }
 
-function mermaidSafeId(id: string): string {
-  const cleaned = id.replace(/[^a-zA-Z0-9_]/g, '_');
-  return /^[a-zA-Z]/.test(cleaned) ? cleaned : `n_${cleaned}`;
-}
-
-function escapeMermaidLabel(label: string): string {
-  return label.replace(/"/g, "'").replace(/\n/g, ' ');
-}
-
-export function formatEdgeConditionLabel(edge: PipelineEdge): string | null {
-  switch (edge.conditionType) {
-    case 'on-pass':
-      return 'On pass';
-    case 'on-fail':
-      return 'On fail';
-    case 'retry': {
-      const cap = edge.maxRetries && edge.maxRetries > 0 ? `max ${edge.maxRetries}x` : 'unbounded';
-      return `Retry (${cap})`;
-    }
-    default:
-      return null;
-  }
-}
-
-export function formatEdgeSummary(
-  edge: PipelineEdge,
-  resolveText: (text: string) => string = (t) => t,
-): string {
-  const parts: string[] = [];
-  const condLabel = formatEdgeConditionLabel(edge);
-  if (condLabel) parts.push(condLabel);
-  if (edge.requiresApproval) parts.push('Approval gate');
-  const rawLabel = edge.label?.trim();
-  if (rawLabel) parts.push(resolveText(rawLabel));
-  return parts.join(' · ');
-}
+export { formatEdgeConditionLabel, formatEdgeSummary } from './workflowMermaid';
 
 export interface WorkflowMarkdownOptions {
   harness?: ExportHarnessPreset;
@@ -509,25 +480,7 @@ export function generateWorkflowMarkdown(
     }
 
     lines.push('```mermaid');
-    lines.push('flowchart LR');
-    for (const station of topology.ordered) {
-      const nodeId = mermaidSafeId(station.id);
-      lines.push(`  ${nodeId}["${escapeMermaidLabel(station.label)}"]`);
-    }
-    for (const edge of state.edges) {
-      if (!stationMap.has(edge.sourceId) || !stationMap.has(edge.targetId)) {
-        continue;
-      }
-      const src = mermaidSafeId(edge.sourceId);
-      const tgt = mermaidSafeId(edge.targetId);
-      const arrow = edge.conditionType === 'retry' ? '-.->' : '-->';
-      const summary = formatEdgeSummary(edge, resolveText);
-      if (summary) {
-        lines.push(`  ${src} ${arrow}|"${escapeMermaidLabel(summary)}"| ${tgt}`);
-      } else {
-        lines.push(`  ${src} ${arrow} ${tgt}`);
-      }
-    }
+    lines.push(generateMermaidFlowchart(state, 'LR', resolveText));
     lines.push('```');
     lines.push('');
 

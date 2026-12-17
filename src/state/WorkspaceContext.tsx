@@ -86,6 +86,15 @@ import {
 } from '../utils/networkPolicy';
 import { hasWorkflowUnpublishedChanges } from '../utils/workflowDirtyState';
 import {
+  copyText,
+  downloadDiagramPng,
+  downloadTextFile,
+  generateDiagramSvg,
+  generateMermaidFlowchart,
+  slugifyDiagramName,
+  type DiagramExportOptions,
+} from '../utils/diagramExporter';
+import {
   isTabEditableKind,
   type EditableDefinitionKind,
   type OpenEditorTab,
@@ -777,6 +786,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         snapToGridEnabled: ui.snapToGridEnabled,
       }),
     [
+      state,
       state.definitions,
       state.mcpServers,
       state.workflow.mcpServerIds,
@@ -885,12 +895,53 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         case 'toggle-snap':
           toggleSnapToGrid();
           break;
+        case 'export-diagram-svg':
+        case 'export-diagram-png':
+        case 'copy-diagram-svg':
+        case 'copy-diagram-mermaid': {
+          if (state.stations.length === 0) {
+            showNotice('Add at least one station to the canvas to export a diagram');
+            break;
+          }
+          const options: DiagramExportOptions = {
+            theme: 'auto',
+            includeTitle: true,
+            includeArtifactLinks: false,
+            mermaidDirection: 'LR',
+          };
+          const title = state.workflow.title.trim() || 'Untitled AI Pipeline';
+          const stem = slugifyDiagramName(title);
+          void (async () => {
+            try {
+              if (action.type === 'copy-diagram-mermaid') {
+                await copyText(generateMermaidFlowchart(state, 'LR'));
+                showNotice('Copied Mermaid flowchart to clipboard');
+              } else if (action.type === 'copy-diagram-svg') {
+                await copyText(generateDiagramSvg(state, options, theme === 'dark'));
+                showNotice('Copied SVG diagram to clipboard');
+              } else {
+                const svg = generateDiagramSvg(state, options, theme === 'dark');
+                if (action.type === 'export-diagram-png') {
+                  await downloadDiagramPng(svg, `${stem}.png`);
+                  showNotice(`Downloaded ${stem}.png (2x)`);
+                } else {
+                  downloadTextFile(`${stem}.svg`, svg, 'image/svg+xml;charset=utf-8');
+                  showNotice(`Downloaded ${stem}.svg`);
+                }
+              }
+            } catch (error) {
+              showNotice(error instanceof Error ? error.message : 'Could not export the diagram');
+            }
+          })();
+          break;
+        }
         case 'create-definition':
           openModal({ type: 'definition', definition: null, defaultKind: action.kind });
           break;
       }
     },
     [
+      state,
       state.definitions,
       userPreferences.defaultTargetHarness,
       canvasHandlers,
@@ -899,6 +950,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       toggleSnapToGrid,
       openModal,
       showNotice,
+      theme,
     ],
   );
 

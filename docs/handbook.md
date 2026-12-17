@@ -142,6 +142,7 @@ The canvas renders your stations and directed edges on a smooth, pannable, zooma
 - **Magnetic Alignment Guides**: Dragging a station automatically displays subtle alignment guide lines and snaps gently when its edges or center align with neighboring stations.
 - **Resizing Cards**: Drag the vertical resize handle on the right edge of a hovered or selected station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
 - **Artifact Dependency Links Overlay**: Enable **Artifact links** inside the bottom toolbar's **`View`** menu to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
+- **Exporting Pipeline Diagrams (SVG / PNG / Mermaid)**: Click the bottom-right toolbar's **`Diagram`** popover beside **`View`** to export the active canvas as a standalone SVG, a high-DPI 2× PNG, or Mermaid flowchart syntax. Appearance defaults to **Match UI** and can be overridden to Light, Dark, or Transparent; title-header and artifact-link options are editable before export. Copy actions write SVG or raw Mermaid to the clipboard, while download actions create `.svg`, `.png`, or `.mmd` files.
 
 ### Canvas Bottom Toolbar & Collapsible Minimap
 
@@ -503,6 +504,7 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
    - **`Inline definitions in WORKFLOW.md`**: Embeds agent, skill, station, and policy Markdown inline inside `WORKFLOW.md` for single-file portability.
    - **`Export MCP for both OpenCode & Copilot`**: Emits both `opencode.json` and `.vscode/mcp.json` / `.mcp.json` side-by-side for mixed-tool teams.
 4. **Inspect Archive Contents**: Click any file in the left **Archive Contents** tree (complete with byte sizes) to preview its exact generated contents in the right pane before downloading.
+   - Use the **`Pipeline Diagram`** quick bar above the footer to download SVG or 2× PNG, or copy Mermaid syntax without leaving the bundle preview.
 5. **Download**:
    - Click **`Download (.zip)`** to download the complete repository-ready archive, including all workflow/station binary files under `files/` and every assigned Skill's attached binary files nested inside its skill folder (preserving original ZIP subfolders).
    - Use the **`Copy command`** dropdown to copy a Bash or PowerShell command that downloads and extracts the published workflow into the current directory with the selected harness. The script prompts before overwriting files. Publish the workflow first; the command uses the server's published version, not unpublished changes or the dialog's export options.
