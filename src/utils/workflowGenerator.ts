@@ -826,6 +826,40 @@ export interface ExportBundleOptions {
   extraMcpServers?: McpServerConfig[];
 }
 
+export function buildWorkflowCommand(
+  harness: Exclude<ExportHarnessPreset, 'generic'>,
+  workflowId: string,
+  markdownPath: string,
+): ExportFileEntry {
+  const commandDirectory = {
+    opencode: '.opencode/commands',
+    'claude-code': '.claude/commands',
+    'github-copilot': '.github/commands',
+  }[harness];
+  const instructions = markdownPath === 'WORKFLOW.md'
+    ? 'Read `WORKFLOW.md` from the project root and execute the workflow described there.'
+    : `Read \`WORKFLOW.md\` and \`${markdownPath}\` from the project root. Execute the workflow described in \`${markdownPath}\`, using any applicable workspace-wide instructions and resources from \`WORKFLOW.md\`.`;
+  const content = [
+    '---',
+    `description: "Run the ${workflowId} workflow"`,
+    '---',
+    '',
+    instructions,
+    'Follow its station instructions, transitions, approval gates, and execution and recovery protocol.',
+    '',
+    ...(harness === 'github-copilot'
+      ? ["Use the user's request as the workflow request."]
+      : ['Workflow request:', '$ARGUMENTS']),
+    '',
+  ].join('\n');
+  return {
+    path: `${commandDirectory}/${workflowId}.md`,
+    content,
+    category: 'workflow',
+    sizeBytes: new TextEncoder().encode(content).length,
+  };
+}
+
 export function buildExportManifest(
   state: PipelineState,
   options: ExportBundleOptions = {},
@@ -921,6 +955,13 @@ export function buildExportManifest(
     category: 'workflow',
     sizeBytes: new TextEncoder().encode(workflowMd).length,
   });
+
+  if (harness !== 'generic') {
+    const workflowId = slugify(state.workflow.slug || state.workflow.title.trim() || 'Untitled AI Pipeline');
+    const command = buildWorkflowCommand(harness, workflowId, 'WORKFLOW.md');
+    usedPaths.add(command.path);
+    entries.push(command);
+  }
 
   // Emit referenced (or all library) binary/reference files under files/<filename>
   const sortedBinaryFiles = [...binaryFilesToExport].sort((a, b) =>

@@ -108,6 +108,28 @@ test('stripCommonRootFolder strips repository archive root while keeping harness
   );
 });
 
+test('Claude and GitHub command files are not imported as definitions', () => {
+  const starter = createInitialPipelineState('github-claude');
+  for (const [harness, directory] of [
+    ['claude-code', '.claude/commands'],
+    ['github-copilot', '.github/commands'],
+  ] as const) {
+    const files = buildExportManifest(starter, { harness }).map(({ path, content }) => ({ path, content }));
+    assert.ok(files.some((file) => file.path.startsWith(`${directory}/`)));
+    for (const includeSnapshot of [true, false]) {
+      const input = files.filter((file) => includeSnapshot || file.path !== 'pipeline.json');
+      const imported = analyzeImportedFiles(input, 'bundle.zip');
+      const withoutCommands = analyzeImportedFiles(
+        input.filter((file) => !file.path.startsWith(`${directory}/`)),
+        'bundle.zip',
+      );
+      const definitions = (bundle: typeof imported) =>
+        bundle.definitions.map(({ kind, filename, content }) => ({ kind, filename, content }));
+      assert.deepEqual(definitions(imported), definitions(withoutCommands));
+    }
+  }
+});
+
 test('analyzeImportedFiles round-trips a full exported PipeSpec zip bundle faithfully', async () => {
   const starter = createInitialPipelineState('opencode');
   starter.stations[0].optional = true;
@@ -128,6 +150,7 @@ test('analyzeImportedFiles round-trips a full exported PipeSpec zip bundle faith
   }
   const bytes = await zip.generateAsync({ type: 'uint8array' });
   const loaded = await JSZip.loadAsync(bytes);
+  assert.ok(loaded.file('.opencode/commands/feature-delivery-pipeline.md'));
 
   const rawFiles: { path: string; content: string }[] = [];
   for (const entry of Object.values(loaded.files)) {
@@ -136,6 +159,21 @@ test('analyzeImportedFiles round-trips a full exported PipeSpec zip bundle faith
   }
 
   const bundle = analyzeImportedFiles(rawFiles, 'feature-delivery-opencode.zip');
+  const withoutCommands = analyzeImportedFiles(
+    rawFiles.filter((file) => !file.path.startsWith('.opencode/commands/')),
+    'feature-delivery-opencode.zip',
+  );
+  assert.deepEqual(bundle.definitions, withoutCommands.definitions);
+  const markdownFiles = rawFiles.filter((file) => file.path !== 'pipeline.json');
+  const markdownImport = analyzeImportedFiles(markdownFiles, 'feature-delivery-opencode.zip');
+  const markdownWithoutCommands = analyzeImportedFiles(
+    markdownFiles.filter((file) => !file.path.startsWith('.opencode/commands/')),
+    'feature-delivery-opencode.zip',
+  );
+  assert.deepEqual(
+    markdownImport.definitions.map(({ kind, filename, content }) => ({ kind, filename, content })),
+    markdownWithoutCommands.definitions.map(({ kind, filename, content }) => ({ kind, filename, content })),
+  );
   assert.equal(bundle.sourceKind, 'pipespec-bundle');
   assert.equal(bundle.detectedHarness, 'opencode');
   assert.equal(bundle.stations?.length, starter.stations.length);

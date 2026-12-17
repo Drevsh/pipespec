@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Copy,
   Download,
   FileText,
   FolderOpen,
@@ -29,14 +30,16 @@ import {
   buildExportManifest,
   collectReferencedDefinitions,
 } from '../utils/workflowGenerator';
+import { buildWorkflowCliCommands } from '../utils/workspaceCliCommands';
 import {
   downloadPipelineZip,
-  downloadSingleMarkdown,
   formatBytes,
 } from '../utils/zipExporter';
 
 interface ExportModalProps {
   state: PipelineState;
+  workflowId: string;
+  isPublished: boolean;
   harness: ExportHarnessPreset;
   onChangeHarness: (harness: ExportHarnessPreset) => void;
   onToggleInlineDefinitions: (inline: boolean) => void;
@@ -47,6 +50,8 @@ interface ExportModalProps {
 
 export function ExportModal({
   state,
+  workflowId,
+  isPublished,
   harness,
   onChangeHarness,
   onToggleInlineDefinitions,
@@ -64,17 +69,26 @@ export function ExportModal({
   const [isExporting, setIsExporting] = useState(false);
   const [compatExpanded, setCompatExpanded] = useState(false);
   const [mcpCompatUserToggled, setMcpCompatUserToggled] = useState<boolean | null>(null);
+  const [copiedShell, setCopiedShell] = useState<'bash' | 'powershell' | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [commandMenuOpen, setCommandMenuOpen] = useState(false);
+  const commandButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !isExporting) {
         event.preventDefault();
-        onClose();
+        if (commandMenuOpen) {
+          setCommandMenuOpen(false);
+          commandButtonRef.current?.focus();
+        } else {
+          onClose();
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isExporting, onClose]);
+  }, [isExporting, commandMenuOpen, onClose]);
 
   const harnessMeta = getHarnessPresetMeta(harness);
   const mcpServersToExport = useMemo(() => {
@@ -128,11 +142,15 @@ export function ExportModal({
   const handleSelectHarness = (next: ExportHarnessPreset) => {
     onChangeHarness(next);
     setDownloadedName(null);
+    setCopiedShell(null);
+    setCopyError(null);
   };
 
   const handleDownloadZip = async () => {
     setIsExporting(true);
     setExportError(null);
+    setCopyError(null);
+    setCopiedShell(null);
     try {
       const filename = await downloadPipelineZip(
         state.workflow.title,
@@ -151,11 +169,20 @@ export function ExportModal({
     }
   };
 
-  const handleDownloadWorkflowOnly = () => {
-    const wf = manifest.find((e) => e.path === 'WORKFLOW.md');
-    if (wf) {
-      downloadSingleMarkdown('WORKFLOW.md', wf.content);
-      setDownloadedName('WORKFLOW.md');
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:3000';
+  const cliCommands = buildWorkflowCliCommands(origin, workflowId, harness);
+  const copyCommand = async (shell: 'bash' | 'powershell') => {
+    try {
+      await navigator.clipboard.writeText(cliCommands[shell]);
+      setCopiedShell(shell);
+      setCopyError(null);
+      setExportError(null);
+      setDownloadedName(null);
+      setCommandMenuOpen(false);
+      commandButtonRef.current?.focus();
+    } catch {
+      setCopiedShell(null);
+      setCopyError('Could not copy the command. Check your clipboard permissions and try again.');
     }
   };
 
@@ -678,15 +705,20 @@ export function ExportModal({
         </div>
 
         {/* Footer */}
-        <div className="px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div data-testid="export-footer" className="px-4 sm:px-6 py-3.5 sm:py-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="text-xs text-slate-600 dark:text-slate-400 min-w-0">
-            {exportError ? (
+            {copyError || exportError ? (
               <span
                 role="alert"
                 className="inline-flex items-start gap-1.5 text-red-700 dark:text-red-400 font-medium"
               >
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                <span>{exportError}</span>
+                <span>{copyError || exportError}</span>
+              </span>
+            ) : copiedShell ? (
+              <span role="status" className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                Copied {copiedShell === 'bash' ? 'Bash' : 'PowerShell'} command
               </span>
             ) : downloadedName ? (
               <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
@@ -709,13 +741,47 @@ export function ExportModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleDownloadWorkflowOnly}
-              className="flex-1 sm:flex-none px-3.5 py-2.5 sm:py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap text-center"
+            <div
+              className="relative flex-1 sm:flex-none"
+              onBlur={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setCommandMenuOpen(false);
+              }}
             >
-              WORKFLOW.md
-            </button>
+              <button
+                ref={commandButtonRef}
+                type="button"
+                aria-expanded={commandMenuOpen}
+                aria-controls="export-command-menu"
+                onClick={() => setCommandMenuOpen((open) => !open)}
+                className="w-full inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 sm:py-2 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 rounded-md transition-colors whitespace-nowrap"
+              >
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                Copy command
+                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+              <div
+                id="export-command-menu"
+                hidden={!commandMenuOpen}
+                className="absolute bottom-full right-0 mb-1 w-56 z-10 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-1 shadow-lg"
+              >
+                {!isPublished && (
+                  <p className="px-2.5 py-2 text-xs text-slate-500 dark:text-slate-400">
+                    Publish this workflow to enable terminal downloads.
+                  </p>
+                )}
+                {(['powershell', 'bash'] as const).map((shell) => (
+                  <button
+                    key={shell}
+                    type="button"
+                    disabled={!isPublished}
+                    onClick={() => void copyCommand(shell)}
+                    className="w-full px-2.5 py-2 text-left text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed rounded"
+                  >
+                    Copy {shell === 'bash' ? 'Bash' : 'PowerShell'} command
+                  </button>
+                ))}
+              </div>
+            </div>
             <button
               type="button"
               disabled={isExporting}
@@ -723,9 +789,7 @@ export function ExportModal({
               className="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 dark:bg-blue-600 dark:hover:bg-blue-500 disabled:opacity-60 rounded-md transition-colors whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              {isExporting
-                ? 'Packaging...'
-                : `Download ${harnessMeta.shortLabel} (.zip)`}
+              {isExporting ? 'Packaging...' : 'Download (.zip)'}
             </button>
           </div>
         </div>

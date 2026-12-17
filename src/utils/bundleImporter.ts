@@ -563,6 +563,7 @@ export function analyzeImportedFiles(
   for (const file of mdFiles) {
     const lowerPath = file.path.toLowerCase();
     const baseLower = (file.path.split('/').pop() || '').toLowerCase();
+    if (/(^|\/)\.(?:opencode|claude|github)\/commands\//.test(lowerPath)) continue;
     if (baseLower === 'readme.md' || baseLower === 'license.md' || baseLower === 'changelog.md') {
       continue;
     }

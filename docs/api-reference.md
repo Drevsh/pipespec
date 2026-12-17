@@ -228,7 +228,7 @@ Returns an ordered page of `sync_events` occurring strictly after `sinceRevision
 - **`GET /api/v1/collections/:id/bundle`** — Compiles an entire Workspace (all member workflows plus global Workspace agents, skills, MCP servers, and files) into a unified multi-workflow repository bundle.
   - **Query Parameters**: `harness` (`'opencode' | 'github-copilot' | 'claude-code' | 'generic'`; defaults to `collection.preferredHarness` or auto-detected), `format` (`'json' | 'zip'`).
   - **Validation**: Returns `409 Conflict` with `{ "error": "...", "missing": { ... } }` if any referenced workflow, agent, skill, MCP server, or binary file has been deleted or is unavailable.
-  - **ZIP output**: Embeds all workflows under `workflows/<slug>/WORKFLOW.md`, shared `agents/`, `skills/` (including attached binary files nested inside each skill folder), `stations/`, `files/`, merged MCP configs, and root `WORKFLOW.md` + `pipelines.json`.
+  - **ZIP output**: For multiple workflows, embeds specifications under `workflows/<slug>.md`, shared definitions and files, merged MCP configs, and root `WORKFLOW.md` + `pipelines.json`. A single workflow uses root `WORKFLOW.md` + `pipeline.json`. OpenCode, Claude Code, and GitHub Copilot exports also include workflow command files under their respective `.opencode/commands/`, `.claude/commands/`, and `.github/commands/` directories. GitHub Copilot does not automatically discover `.github/commands/` as slash commands.
 
 ---
 
@@ -284,6 +284,8 @@ PipeSpec serves ready-to-run **Bash** and **PowerShell** scripts with the server
 
 Both scripts query `GET /api/v1/collections`, interactively prompt the user to select a Workspace and export target harness (pre-selecting the Workspace's preferred harness), download `/api/v1/collections/:id/bundle?format=zip`, validate archive entries against path traversal, prompt before overwriting existing files, and unzip directly into the current directory (or `--dir` / `-OutDir`).
 
+Use `--workflow <id>` or `-Workflow <id>` instead to download and extract a published single workflow via `/api/v1/workflows/:id/bundle?format=zip`, without fetching the Workspace list. The harness defaults to the workflow's server-selected default if omitted. `--workflow` / `-Workflow` cannot be combined with an explicit Workspace selection or list mode. The same conflict prompts, extraction checks, API key, destination, and force options apply.
+
 Optional CLI flags and environment variables (`PIPESPEC_URL`, `PIPESPEC_API_KEY`, `PIPESPEC_WORKSPACE`, `PIPESPEC_HARNESS`, `PIPESPEC_DIR`) allow non-interactive use in CI/CD:
 
 ```bash
@@ -293,6 +295,10 @@ curl -fsSL 'https://your-pipespec-host/scripts/download-workspace.sh' | bash
 # Non-interactive (Bash)
 curl -fsSL 'https://your-pipespec-host/scripts/download-workspace.sh' | bash -s -- \
   --workspace platform-engineering --harness opencode --force
+
+# Published workflow (Bash)
+(set -o pipefail; curl -fsSL 'https://your-pipespec-host/scripts/download-workspace.sh' | bash -s -- \
+  --workflow wf-123 --harness opencode --force)
 ```
 
 ```powershell
@@ -302,6 +308,10 @@ irm 'https://your-pipespec-host/scripts/download-workspace.ps1' | iex
 # Non-interactive (PowerShell)
 & ([scriptblock]::Create((irm 'https://your-pipespec-host/scripts/download-workspace.ps1'))) `
   -Workspace platform-engineering -Harness opencode -Force
+
+# Published workflow (PowerShell)
+& ([scriptblock]::Create((irm -UseBasicParsing -ErrorAction Stop 'https://your-pipespec-host/scripts/download-workspace.ps1'))) `
+  -Workflow wf-123 -Harness opencode -Force
 ```
 
 ---

@@ -66,3 +66,17 @@ export function buildWorkspaceCliCommands(
     powershellDirect,
   };
 }
+
+export function buildWorkflowCliCommands(
+  rawOrigin: string,
+  workflowId: string,
+  harness: string,
+): { bash: string; powershell: string } {
+  const origin = normalizeOrigin(rawOrigin);
+  const bashScriptUrl = escapeBashSingleQuote(`${origin}/scripts/download-workspace.sh`);
+  const powershellScriptUrl = escapePowerShellSingleQuote(`${origin}/scripts/download-workspace.ps1`);
+  return {
+    bash: `(set -o pipefail; curl -fsSL '${bashScriptUrl}' | bash -s -- --workflow '${escapeBashSingleQuote(workflowId)}' --harness '${escapeBashSingleQuote(harness)}')`,
+    powershell: `& ([scriptblock]::Create((irm -UseBasicParsing -ErrorAction Stop '${powershellScriptUrl}'))) -Workflow '${escapePowerShellSingleQuote(workflowId)}' -Harness '${escapePowerShellSingleQuote(harness)}'`,
+  };
+}

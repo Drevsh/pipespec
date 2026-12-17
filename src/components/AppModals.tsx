@@ -69,6 +69,7 @@ export function AppModals({
     canDeleteMcpServer,
     canEditBinaryFile,
     canDeleteBinaryFile,
+    isWorkflowPublished,
   } = useWorkspace();
 
   const modal = ui.activeModal;
@@ -208,6 +209,8 @@ export function AppModals({
       {modal?.type === 'export' && (
         <ExportModal
           state={exportState}
+          workflowId={workspace.activeWorkflowId}
+          isPublished={isWorkflowPublished(workspace.activeWorkflowId)}
           harness={exportHarness}
           onChangeHarness={setExportHarness}
           onToggleInlineDefinitions={(inline) =>

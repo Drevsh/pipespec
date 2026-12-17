@@ -25,6 +25,7 @@ import { applyMandatoryWorkflowPolicies, workflowPolicyExportContent } from './w
 import { buildMcpExportFiles, checkMcpServerHarnessCompatibility } from './mcpConfig.ts';
 import {
   buildExportManifest,
+  buildWorkflowCommand,
   collectAssignedMcpServers,
   collectReferencedDefinitions,
   generateWorkflowMarkdown,
@@ -155,9 +156,9 @@ export function resolveRecommendedExportHarness(
 function resolveUniqueWorkflowSlugs(records: SavedWorkflowRecord[]): string[] {
   const used = new Set<string>();
   return records.map((rec, idx) => {
-    const base = slugify(
-      rec.state.workflow.slug || rec.state.workflow.title || rec.id || `workflow-${idx + 1}`,
-    );
+    const base = slugify(records.length === 1
+      ? rec.state.workflow.slug || rec.state.workflow.title.trim() || 'Untitled AI Pipeline'
+      : rec.state.workflow.slug || rec.state.workflow.title || rec.id || `workflow-${idx + 1}`);
     let candidate = base;
     let suffix = 2;
     while (used.has(candidate)) {
@@ -646,6 +647,11 @@ export function buildMultiWorkflowExportManifest(
     sizeBytes: byteLength(indexMd),
   });
   entries.push(...workflowEntries);
+  if (harness !== 'generic') {
+    for (const workflow of workflowMetas) {
+      entries.push(buildWorkflowCommand(harness, workflow.workflowId, workflow.markdownPath));
+    }
+  }
   entries.push(...definitionEntries);
   entries.push(...binaryEntries);
 

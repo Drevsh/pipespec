@@ -14,7 +14,7 @@ import {
   sanitizeScriptOrigin,
 } from './workspaceScriptGenerator.ts';
 import { createWorkspaceScriptRouter } from './workspaceScriptRoutes.ts';
-import { buildWorkspaceCliCommands } from '../utils/workspaceCliCommands.ts';
+import { buildWorkflowCliCommands, buildWorkspaceCliCommands } from '../utils/workspaceCliCommands.ts';
 
 function isPureAscii(text: string): boolean {
   for (let i = 0; i < text.length; i += 1) {
@@ -319,4 +319,107 @@ describe('buildWorkspaceCliCommands', () => {
     assert.equal(cmds.bashDirect.includes('--harness'), false);
     assert.equal(cmds.powershellDirect.includes('-Harness'), false);
   });
+
+  it('builds workflow commands with safely quoted arguments', () => {
+    const commands = buildWorkflowCliCommands('https://pipes.example.com/', "wf'123", 'claude-code');
+    assert.equal(commands.bash, "(set -o pipefail; curl -fsSL 'https://pipes.example.com/scripts/download-workspace.sh' | bash -s -- --workflow 'wf'\\''123' --harness 'claude-code')");
+    assert.equal(commands.powershell, "& ([scriptblock]::Create((irm -UseBasicParsing -ErrorAction Stop 'https://pipes.example.com/scripts/download-workspace.ps1'))) -Workflow 'wf''123' -Harness 'claude-code'");
+  });
+});
+
+describe('workflow downloader commands', () => {
+  for (const shell of ['bash', 'powershell'] as const) {
+    it(`downloads and extracts a workflow using ${shell}, preserving conflicts`, async (t) => {
+      const executable = shell === 'bash' ? 'bash' : process.platform === 'win32' ? 'powershell.exe' : 'pwsh';
+      const probe = spawnSync(executable, shell === 'bash' ? ['--version'] : ['-NoProfile', '-Command', '$PSVersionTable.PSVersion.Major'], { encoding: 'utf8' });
+      if (probe.error || probe.status !== 0) {
+        t.skip(`${executable} is unavailable`);
+        return;
+      }
+
+      const zip = new JSZip();
+      zip.file('WORKFLOW.md', '# Published workflow\n');
+      zip.file('.opencode/agents/example.md', '# Agent\n');
+      const bytes = await zip.generateAsync({ type: 'nodebuffer' });
+      const maliciousZip = new JSZip();
+      maliciousZip.file('../pipespec-workflow-escaped.txt', 'unsafe');
+      const maliciousBytes = await maliciousZip.generateAsync({ type: 'nodebuffer' });
+      const app = express();
+      app.use('/scripts', createWorkspaceScriptRouter());
+      const requests: { url: string; auth?: string }[] = [];
+      app.get('/api/v1/workflows/:id/bundle', (req, res) => {
+        requests.push({ url: req.originalUrl, auth: req.headers.authorization });
+        if (req.params.id === 'wf-evil') {
+          res.type('application/zip').send(maliciousBytes);
+          return;
+        }
+        if (req.params.id !== 'wf-123') {
+          res.status(404).send('Workflow not found');
+          return;
+        }
+        res.type('application/zip').send(bytes);
+      });
+      const server = await new Promise<http.Server>((resolve) => {
+        const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
+      });
+      const address = server.address();
+      assert.ok(address && typeof address === 'object');
+      const origin = `http://127.0.0.1:${address.port}`;
+      const projectDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pipespec-workflow-test-'));
+      const commands = buildWorkflowCliCommands(origin, 'wf-123', 'claude-code');
+      const run = (command: string) => new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve, reject) => {
+        const args = shell === 'bash' ? ['-c', command] : ['-NoProfile', '-NonInteractive', '-Command', command];
+        const child = spawn(executable, args, {
+          cwd: projectDir,
+          env: { ...process.env, PIPESPEC_API_KEY: 'test-token', PIPESPEC_WORKSPACE: 'unrelated-workspace' },
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let stdout = '';
+        let stderr = '';
+        child.stdout.on('data', (chunk: Buffer) => { stdout += chunk.toString('utf8'); });
+        child.stderr.on('data', (chunk: Buffer) => { stderr += chunk.toString('utf8'); });
+        child.on('error', reject);
+        child.on('close', (status) => resolve({ status, stdout, stderr }));
+      });
+
+      try {
+        const result = await run(commands[shell]);
+        assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+        assert.deepEqual(requests[0], {
+          url: '/api/v1/workflows/wf-123/bundle?format=zip&harness=claude-code',
+          auth: 'Bearer test-token',
+        });
+        assert.equal(fs.readFileSync(path.join(projectDir, 'WORKFLOW.md'), 'utf8'), '# Published workflow\n');
+        assert.equal(fs.readFileSync(path.join(projectDir, '.opencode', 'agents', 'example.md'), 'utf8'), '# Agent\n');
+
+        fs.writeFileSync(path.join(projectDir, 'WORKFLOW.md'), 'local changes');
+        const conflict = await run(commands[shell]);
+        assert.notEqual(conflict.status, 0, 'non-interactive conflict must not overwrite');
+        assert.equal(fs.readFileSync(path.join(projectDir, 'WORKFLOW.md'), 'utf8'), 'local changes');
+        const forcedCommand = shell === 'bash'
+          ? commands.bash.replace(/\)$/, ' --force)')
+          : `${commands.powershell} -Force`;
+        const forced = await run(forcedCommand);
+        assert.equal(forced.status, 0, `${forced.stdout}\n${forced.stderr}`);
+        assert.equal(fs.readFileSync(path.join(projectDir, 'WORKFLOW.md'), 'utf8'), '# Published workflow\n');
+
+        const missing = buildWorkflowCliCommands(origin, 'wf-missing', 'generic');
+        const failed = await run(missing[shell]);
+        assert.notEqual(failed.status, 0, 'missing workflow must fail');
+        const invalid = buildWorkflowCliCommands(origin, '..', 'generic');
+        const invalidResult = await run(invalid[shell]);
+        assert.notEqual(invalidResult.status, 0, 'invalid workflow ID must fail');
+        const malicious = buildWorkflowCliCommands(origin, 'wf-evil', 'generic');
+        const unsafe = await run(malicious[shell]);
+        assert.notEqual(unsafe.status, 0, 'unsafe archive must fail');
+        assert.match(`${unsafe.stdout}\n${unsafe.stderr}`, /Refusing to extract/);
+        const missingScript = commands[shell].replace('/scripts/download-workspace.', '/scripts/missing.');
+        const scriptFailure = await run(missingScript);
+        assert.notEqual(scriptFailure.status, 0, 'script download failure must not report success');
+      } finally {
+        await new Promise<void>((resolve) => server.close(() => resolve()));
+        fs.rmSync(projectDir, { recursive: true, force: true });
+      }
+    });
+  }
 });

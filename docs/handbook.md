@@ -259,7 +259,7 @@ Workflow Settings is organized into four collapsible sections—**Workflow Metad
 - **Target AI Harness**: Choose between **`OpenCode`** and **`GitHub / Claude`**.
   - Changing the target harness updates Library filtering and frontmatter validation immediately.
   - If existing assignments on the canvas are incompatible with the new target harness, PipeSpec notifies you and automatically prunes incompatible items so your workflow remains valid.
-- **Workflow Name & Workflow ID (slug)**: Editing the Workflow Name automatically keeps the kebab-case Workflow ID slug synchronized (used for exported folder paths like `workflows/<slug>/WORKFLOW.md` and run state `.pipespec/runs/<slug>.json`). You can also override the slug manually.
+- **Workflow Name & Workflow ID (slug)**: Editing the Workflow Name automatically keeps the kebab-case Workflow ID slug synchronized (used for multi-workflow paths like `workflows/<slug>.md`, command file names, and run state `.pipespec/runs/<slug>.json`). You can also override the slug manually.
 - **Overview Description**: Summarizes the workflow's goal at the top of the generated `WORKFLOW.md`.
 - **Workflow Policies (`.md`)**: Toggle reusable governance policies on or off for this workflow. Policies flagged **Mandatory** in the Library appear checked and locked (disabled) so required organizational rules are never accidentally dropped.
 - **Inline Definitions in `WORKFLOW.md`**: Check **`Inline agent, skill, and station definitions`** if you want to distribute a **single self-contained `WORKFLOW.md`** file instead of a multi-file ZIP bundle. When enabled, PipeSpec embeds the full text of every referenced station, agent, skill, and policy directly inside `WORKFLOW.md`.
@@ -493,9 +493,9 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
 
 1. **Choose a Target Harness**:
    - **PipeSpec** (`Generic`): Standard root-level layout (`WORKFLOW.md`, `agents/`, `skills/<slug>/SKILL.md` + attached skill files, `stations/`, `policies/`, `files/`, `pipeline.json`).
-   - **OpenCode**: Native `.opencode/` structure (`.opencode/agents/<slug>.md`, `.opencode/skills/<slug>/SKILL.md` + attached skill files under `.opencode/skills/<slug>/<relativePath>`, `opencode.json` with MCP servers + air-gapped permissions, `WORKFLOW.md`).
-   - **Claude Code**: Native `.claude/` structure (`.claude/agents/<slug>.md`, `.claude/skills/<slug>/SKILL.md` + attached skill files under `.claude/skills/<slug>/<relativePath>`, `.mcp.json`, `WORKFLOW.md`).
-   - **GitHub Copilot**: Native `.github/` structure (`.github/agents/<slug>.agent.md`, `.github/skills/<slug>/SKILL.md` + attached skill files under `.github/skills/<slug>/<relativePath>`, `.vscode/mcp.json`, `WORKFLOW.md`).
+   - **OpenCode**: Native `.opencode/` structure (`.opencode/agents/<slug>.md`, `.opencode/skills/<slug>/SKILL.md` + attached skill files, `.opencode/commands/<workflow-id>.md`, `opencode.json`, `WORKFLOW.md`). After extracting the bundle into the project root, run the workflow in OpenCode with `/<workflow-id>`, for example `/feature-delivery-pipeline Build a login page`. Arguments are passed to the workflow as the request.
+   - **Claude Code**: Native `.claude/` structure (`.claude/agents/<slug>.md`, `.claude/skills/<slug>/SKILL.md` + attached skill files, `.claude/commands/<workflow-id>.md`, `.mcp.json`, `WORKFLOW.md`). Run the workflow with `/<workflow-id>`; arguments are passed to it as the request.
+   - **GitHub Copilot**: `.github/` structure (`.github/agents/<slug>.agent.md`, `.github/skills/<slug>/SKILL.md` + attached skill files, `.github/commands/<workflow-id>.md`, `.vscode/mcp.json`, `WORKFLOW.md`). The command file is a reusable prompt, but Copilot does not automatically discover `.github/commands/` as slash commands; provide its contents to Copilot along with your request.
 2. **Check the Validation Banner**: Directly under the harness buttons, PipeSpec displays real-time frontmatter compliance (e.g., `✓ 7/7 agents & skills valid for OpenCode`) so you know before downloading whether every exported file satisfies the target harness's schema.
 3. **Configure Export Options**:
    - **`Include unused library files`**: Bundles compatible catalog items even if they are not currently placed on the canvas.
@@ -504,8 +504,8 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
    - **`Export MCP for both OpenCode & Copilot`**: Emits both `opencode.json` and `.vscode/mcp.json` / `.mcp.json` side-by-side for mixed-tool teams.
 4. **Inspect Archive Contents**: Click any file in the left **Archive Contents** tree (complete with byte sizes) to preview its exact generated contents in the right pane before downloading.
 5. **Download**:
-   - Click **`WORKFLOW.md`** to download just the compiled workflow specification.
-   - Click **`Download <Harness> (.zip)`** to download the complete repository-ready archive, including all workflow/station binary files under `files/` and every assigned Skill's attached binary files nested inside its skill folder (preserving original ZIP subfolders).
+   - Click **`Download (.zip)`** to download the complete repository-ready archive, including all workflow/station binary files under `files/` and every assigned Skill's attached binary files nested inside its skill folder (preserving original ZIP subfolders).
+   - Use the **`Copy command`** dropdown to copy a Bash or PowerShell command that downloads and extracts the published workflow into the current directory with the selected harness. The script prompts before overwriting files. Publish the workflow first; the command uses the server's published version, not unpublished changes or the dialog's export options.
 
 ### Running an Exported Bundle in Your Repository
 
@@ -519,7 +519,8 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
 
 From a Workspace's header or Settings tab, click **Export Workspace** to download a unified multi-workflow `.zip`:
 - Root `WORKFLOW.md` acts as a master index linking every member workflow.
-- Individual workflows live under `workflows/<workflow-slug>/WORKFLOW.md`.
+- When the bundle contains multiple workflows, individual specifications live under `workflows/<workflow-slug>.md`; a single-workflow bundle uses the root `WORKFLOW.md`.
+- OpenCode, Claude Code, and GitHub Copilot exports include a command file for each workflow in their respective command directories. Duplicate workflow IDs receive numeric suffixes (for example, `release-flow-2`); each command points to its corresponding specification. GitHub command files are not automatically discovered as Copilot slash commands.
 - All Agents, Skills, Stations, Policies, Binary Files, and MCP Servers across member workflows and Workspace-wide attachments are **automatically deduplicated** and merged into a single clean harness layout alongside `pipelines.json`.
 
 ### Importing Existing Pipelines, Folders & Configs

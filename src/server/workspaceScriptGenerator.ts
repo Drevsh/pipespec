@@ -94,7 +94,7 @@ export function resolveScriptOrigin(input: ScriptOriginInput): string {
  * Generates an interactive Bash script that lists PipeSpec workspaces,
  * prompts the user to pick a workspace and export harness (with the workspace's
  * default pre-selected), downloads the ZIP bundle, and safely unzips it into
- * the current directory (or --dir).
+ * the current directory (or --dir). A workflow ID can be supplied instead.
  *
  * Pure ASCII only to guarantee maximum shell/terminal compatibility.
  */
@@ -110,6 +110,7 @@ export function generateBashWorkspaceScript(baseOrigin: string): string {
 #
 # Non-interactive usage:
 #   curl -fsSL '${safeOrigin}${WORKSPACE_SCRIPT_PATHS.bash}' | bash -s -- --workspace <slug-or-id> [--harness opencode] [--dir .] [--force]
+#   curl -fsSL '${safeOrigin}${WORKSPACE_SCRIPT_PATHS.bash}' | bash -s -- --workflow <id> [--harness opencode] [--dir .] [--force]
 
 set -euo pipefail
 
@@ -117,6 +118,8 @@ DEFAULT_BASE_URL='${safeOrigin}'
 BASE_URL="\${PIPESPEC_URL:-$DEFAULT_BASE_URL}"
 API_KEY="\${PIPESPEC_API_KEY:-}"
 WORKSPACE_ARG="\${PIPESPEC_WORKSPACE:-}"
+WORKSPACE_OPTION=0
+WORKFLOW_ARG=""
 HARNESS_ARG="\${PIPESPEC_HARNESS:-}"
 TARGET_DIR="\${PIPESPEC_DIR:-.}"
 FORCE_OVERWRITE=0
@@ -143,6 +146,7 @@ Usage:
 Options:
   -u, --url <url>             PipeSpec server URL (default: baked server URL or $PIPESPEC_URL)
   -w, --workspace <id|slug>   Select workspace by ID, slug, or name (skip workspace prompt)
+      --workflow <id>         Download a published workflow by ID instead of a workspace
   -H, --harness <harness>     Export harness: auto, opencode, claude-code, github-copilot, generic
   -d, --dir <path>            Destination directory to unzip into (default: current directory '.')
   -k, --api-key <token>       Optional API key (recommended: use $PIPESPEC_API_KEY env var instead)
@@ -177,6 +181,12 @@ while [[ $# -gt 0 ]]; do
     -w|--workspace)
       [[ $# -ge 2 ]] || { err "Missing value for $1"; exit 1; }
       WORKSPACE_ARG="$2"
+      WORKSPACE_OPTION=1
+      shift 2
+      ;;
+    --workflow)
+      [[ $# -ge 2 && -n "$2" ]] || { err "Missing value for $1"; exit 1; }
+      WORKFLOW_ARG="$2"
       shift 2
       ;;
     -H|--harness)
@@ -213,6 +223,11 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ -n "$WORKFLOW_ARG" && ( "$WORKSPACE_OPTION" -eq 1 || "$LIST_ONLY" -eq 1 ) ]]; then
+  err "--workflow cannot be combined with --workspace or --list."
+  exit 1
+fi
+
 BASE_URL="\${BASE_URL%/}"
 if [[ ! "$BASE_URL" =~ ^https?:// ]]; then
   err "Invalid server URL '$BASE_URL'. Expected http:// or https:// URL."
@@ -224,6 +239,7 @@ if ! command -v curl >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ -z "$WORKFLOW_ARG" ]]; then
 JSON_TOOL=""
 if command -v python3 >/dev/null 2>&1; then
   JSON_TOOL="python3"
@@ -235,6 +251,7 @@ else
   err "One of 'python3', 'jq', or 'node' is required to parse the workspace catalog JSON."
   exit 1
 fi
+fi
 
 ZIP_TOOL=""
 if command -v unzip >/dev/null 2>&1; then
@@ -242,7 +259,7 @@ if command -v unzip >/dev/null 2>&1; then
 elif command -v python3 >/dev/null 2>&1; then
   ZIP_TOOL="python3"
 else
-  err "Either 'unzip' or 'python3' is required to extract workspace archives."
+  err "Either 'unzip' or 'python3' is required to extract bundle archives."
   exit 1
 fi
 
@@ -295,6 +312,7 @@ validate_harness() {
   esac
 }
 
+if [[ -z "$WORKFLOW_ARG" ]]; then
 COLLECTIONS_JSON="$TEMP_DIR/collections.json"
 HTTP_CODE="$(curl -sS -L "\${CURL_AUTH_ARGS[@]}" -H 'Accept: application/json' -o "$COLLECTIONS_JSON" -w '%{http_code}' "$BASE_URL/api/v1/collections")"
 
@@ -495,23 +513,45 @@ else
   done
 fi
 
+else
+  if [[ ! "$WORKFLOW_ARG" =~ ^[A-Za-z0-9_-]+$ || "\${#WORKFLOW_ARG}" -gt 128 ]]; then
+    err "Invalid workflow ID: $WORKFLOW_ARG"
+    exit 1
+  fi
+  SELECTED_ID="$WORKFLOW_ARG"
+  SELECTED_NAME="$WORKFLOW_ARG"
+  SELECTED_SLUG="$WORKFLOW_ARG"
+  SELECTED_HARNESS="\${HARNESS_ARG:-auto}"
+  SELECTED_HARNESS="$(printf '%s' "$SELECTED_HARNESS" | tr '[:upper:]' '[:lower:]')"
+  if ! validate_harness "$SELECTED_HARNESS"; then
+    err "Invalid harness '$HARNESS_ARG'. Expected one of: auto, opencode, claude-code, github-copilot, generic."
+    exit 1
+  fi
+fi
+
 if [[ ! "$SELECTED_ID" =~ ^[A-Za-z0-9._-]+$ ]]; then
-  err "Invalid workspace ID received from server: $SELECTED_ID"
+  err "Invalid resource ID: $SELECTED_ID"
   exit 1
 fi
 
-BUNDLE_URL="$BASE_URL/api/v1/collections/$SELECTED_ID/bundle?format=zip"
+RESOURCE_TYPE="workspace"
+RESOURCE_PATH="collections"
+if [[ -n "$WORKFLOW_ARG" ]]; then
+  RESOURCE_TYPE="workflow"
+  RESOURCE_PATH="workflows"
+fi
+BUNDLE_URL="$BASE_URL/api/v1/$RESOURCE_PATH/$SELECTED_ID/bundle?format=zip"
 if [[ "$SELECTED_HARNESS" != "auto" ]]; then
   BUNDLE_URL="$BUNDLE_URL&harness=$SELECTED_HARNESS"
 fi
 
 ZIP_FILE="$TEMP_DIR/workspace.zip"
 info ""
-info "Downloading workspace '$SELECTED_NAME' (harness: $SELECTED_HARNESS)..."
+info "Downloading $RESOURCE_TYPE '$SELECTED_NAME' (harness: $SELECTED_HARNESS)..."
 DL_CODE="$(curl -sS -L "\${CURL_AUTH_ARGS[@]}" -o "$ZIP_FILE" -w '%{http_code}' "$BUNDLE_URL")"
 
 if [[ "$DL_CODE" != "200" ]]; then
-  err "Failed to download workspace bundle (HTTP $DL_CODE)."
+  err "Failed to download $RESOURCE_TYPE bundle (HTTP $DL_CODE)."
   if [[ -s "$ZIP_FILE" ]]; then
     head -c 400 "$ZIP_FILE" >&2
     printf '\\n' >&2
@@ -601,7 +641,7 @@ with zipfile.ZipFile(zip_path, 'r') as zf:
 PYEOF
 fi
 
-info "Done! Extracted workspace '$SELECTED_NAME' ($SELECTED_SLUG) into '$TARGET_DIR'."
+info "Done! Extracted $RESOURCE_TYPE '$SELECTED_NAME' ($SELECTED_SLUG) into '$TARGET_DIR'."
 `;
 }
 
@@ -609,7 +649,7 @@ info "Done! Extracted workspace '$SELECTED_NAME' ($SELECTED_SLUG) into '$TARGET_
  * Generates an interactive PowerShell script (Windows PowerShell 5.1+ & PowerShell 7+)
  * that lists PipeSpec workspaces, prompts the user to pick a workspace and export harness
  * (with the workspace's default pre-selected), downloads the ZIP bundle, and safely unzips
- * it directly into the current directory (or -OutDir).
+ * it directly into the current directory (or -OutDir). A workflow ID can be supplied instead.
  *
  * Pure ASCII only so Windows PowerShell 5.1 parses it reliably without a UTF-8 BOM.
  */
@@ -624,11 +664,13 @@ export function generatePowerShellWorkspaceScript(baseOrigin: string): string {
 #
 # Non-interactive usage:
 #   & ([scriptblock]::Create((irm '${safeOrigin}${WORKSPACE_SCRIPT_PATHS.powershell}'))) -Workspace <slug-or-id> [-Harness opencode] [-OutDir .] [-Force]
+#   & ([scriptblock]::Create((irm '${safeOrigin}${WORKSPACE_SCRIPT_PATHS.powershell}'))) -Workflow <id> [-Harness opencode] [-OutDir .] [-Force]
 
 [CmdletBinding()]
 param(
     [string]$Url = $env:PIPESPEC_URL,
     [string]$Workspace = $env:PIPESPEC_WORKSPACE,
+    [string]$Workflow,
     [string]$Harness = $env:PIPESPEC_HARNESS,
     [string]$OutDir = $(if ($env:PIPESPEC_DIR) { $env:PIPESPEC_DIR } else { '.' }),
     [string]$ApiKey = $env:PIPESPEC_API_KEY,
@@ -654,6 +696,7 @@ Usage:
 Parameters:
   -Url <url>              PipeSpec server URL (default: baked server URL or $env:PIPESPEC_URL)
   -Workspace <id|slug>    Select workspace by ID, slug, or name (skip workspace prompt)
+  -Workflow <id>          Download a published workflow by ID instead of a workspace
   -Harness <harness>      Export harness: auto, opencode, claude-code, github-copilot, generic
   -OutDir <path>          Destination directory to unzip into (default: current directory '.')
   -ApiKey <token>         Optional API key (recommended: use $env:PIPESPEC_API_KEY instead)
@@ -673,6 +716,13 @@ Environment variables:
 if ($Help) {
     Show-Usage
     return
+}
+
+if (-not [string]::IsNullOrWhiteSpace($Workflow) -and ($PSBoundParameters.ContainsKey('Workspace') -or $List)) {
+    throw '-Workflow cannot be combined with -Workspace or -List.'
+}
+if ($PSBoundParameters.ContainsKey('Workflow') -and [string]::IsNullOrWhiteSpace($Workflow)) {
+    throw '-Workflow requires a workflow ID.'
 }
 
 if ([string]::IsNullOrWhiteSpace($Url)) {
@@ -702,6 +752,7 @@ if (-not [string]::IsNullOrWhiteSpace($ApiKey)) {
     $DownloadHeaders['Authorization'] = "Bearer $ApiKey"
 }
 
+if ([string]::IsNullOrWhiteSpace($Workflow)) {
 $CollectionsUrl = "$BaseUrl/api/v1/collections"
 try {
     $Response = Invoke-RestMethod -Uri $CollectionsUrl -Method Get -Headers $ApiHeaders
@@ -834,9 +885,23 @@ if (-not [string]::IsNullOrWhiteSpace($Harness)) {
         }
     }
 }
+    $ResourceType = 'workspace'
+    $ResourcePath = 'collections'
+} else {
+    if ($Workflow -notmatch '^[A-Za-z0-9_-]+$' -or $Workflow.Length -gt 128) {
+        throw "Invalid workflow ID: $Workflow"
+    }
+    $Selected = @{ id = $Workflow; name = $Workflow; slug = $Workflow }
+    $SelectedHarness = if ([string]::IsNullOrWhiteSpace($Harness)) { 'auto' } else { $Harness.Trim().ToLowerInvariant() }
+    if ($ValidHarnesses -notcontains $SelectedHarness) {
+        throw "Invalid harness '$Harness'. Expected one of: $($ValidHarnesses -join ', ')."
+    }
+    $ResourceType = 'workflow'
+    $ResourcePath = 'workflows'
+}
 
 $EncodedId = [System.Uri]::EscapeDataString([string]$Selected.id)
-$BundleUrl = "$BaseUrl/api/v1/collections/$EncodedId/bundle?format=zip"
+$BundleUrl = "$BaseUrl/api/v1/$ResourcePath/$EncodedId/bundle?format=zip"
 if ($SelectedHarness -ne 'auto') {
     $EncodedHarness = [System.Uri]::EscapeDataString($SelectedHarness)
     $BundleUrl = "$BundleUrl&harness=$EncodedHarness"
@@ -846,7 +911,7 @@ $TempZipPath = Join-Path ([System.IO.Path]::GetTempPath()) ("pipespec-workspace-
 
 try {
     Write-Host ''
-    Write-Host ("Downloading workspace '{0}' (harness: {1})..." -f $Selected.name, $SelectedHarness)
+    Write-Host ("Downloading {0} '{1}' (harness: {2})..." -f $ResourceType, $Selected.name, $SelectedHarness)
     $iwrParams = @{
         Uri     = $BundleUrl
         OutFile = $TempZipPath
@@ -923,7 +988,7 @@ try {
         $Archive.Dispose()
     }
 
-    Write-Host ("Done! Extracted workspace '{0}' ({1}) into '{2}'." -f $Selected.name, $Selected.slug, $OutDir)
+    Write-Host ("Done! Extracted {0} '{1}' ({2}) into '{3}'." -f $ResourceType, $Selected.name, $Selected.slug, $OutDir)
 } finally {
     if (Test-Path -LiteralPath $TempZipPath) {
         Remove-Item -LiteralPath $TempZipPath -Force -ErrorAction SilentlyContinue

@@ -41,6 +41,7 @@ test('workspace exports include direct files with zero, one, or multiple workflo
       extraBinaryFiles: [file, file], extraMcpServers: [mcp],
     });
     assert.equal(result.summary.workflowCount, records.length);
+    assert.equal(result.entries.filter((entry) => entry.path.startsWith('.opencode/commands/')).length, records.length);
     assert.equal(result.summary.binaryFileCount, 1);
     assert.equal(result.entries.filter((entry) => entry.binaryFileId === file.id).length, 1);
     assert.match(result.entries.find((entry) => entry.path === 'WORKFLOW.md')!.content, /files\/brief\.pdf/);
@@ -69,9 +70,21 @@ test('single selected workflow delegates cleanly to canonical WORKFLOW.md bundle
   assert.equal(result.summary.workflowCount, 1);
   assert.equal(result.workflows[0].workflowId, 'delivery-flow');
   assert.equal(result.workflows[0].markdownPath, 'WORKFLOW.md');
+  const command = result.entries.find((entry) => entry.path === '.opencode/commands/delivery-flow.md');
+  assert.ok(command);
+  assert.match(command.content, /Read `WORKFLOW\.md` from the project root/);
   assert.ok(result.entries.some((e) => e.path === 'WORKFLOW.md'));
   assert.ok(result.entries.some((e) => e.path === 'pipeline.json'));
   assert.equal(result.harnessMismatches.length, 0);
+});
+
+test('single workflow command and metadata use the same fallback ID', () => {
+  const rec = makeRecord('record-id', 0, 'opencode');
+  rec.state.workflow.slug = '';
+  rec.state.workflow.title = '';
+  const result = buildMultiWorkflowExportManifest([rec], { harness: 'opencode' });
+  assert.equal(result.workflows[0].workflowId, 'untitled-ai-pipeline');
+  assert.ok(result.entries.some((entry) => entry.path === '.opencode/commands/untitled-ai-pipeline.md'));
 });
 
 test('workspace global resources export separately without changing workflow assignments', () => {
@@ -267,6 +280,26 @@ test('deduplicates colliding workflow slugs cleanly and flags mixed-harness mism
   );
   assert.ok(result.entries.some((e) => e.path === 'workflows/release-flow.md'));
   assert.ok(result.entries.some((e) => e.path === 'workflows/release-flow-2.md'));
+  for (const [harness, directory] of [
+    ['opencode', '.opencode/commands'],
+    ['claude-code', '.claude/commands'],
+    ['github-copilot', '.github/commands'],
+  ] as const) {
+    for (const records of [[], [wf1], [wf1, wf2]]) {
+      const bundle = buildMultiWorkflowExportManifest(records, { harness });
+      assert.equal(bundle.entries.filter((entry) => entry.path.startsWith(`${directory}/`)).length, records.length);
+      for (const workflow of bundle.workflows) {
+        const command = bundle.entries.find((entry) => entry.path === `${directory}/${workflow.workflowId}.md`);
+        assert.ok(command);
+        assert.ok(command.content.includes('`WORKFLOW.md`'));
+        assert.ok(command.content.includes(`\`${workflow.markdownPath}\``));
+        if (harness !== 'github-copilot') assert.ok(command.content.includes('$ARGUMENTS'));
+        assert.equal(command.sizeBytes, new TextEncoder().encode(command.content).length);
+      }
+    }
+  }
+  assert.ok(!buildMultiWorkflowExportManifest([wf1, wf2], { harness: 'generic' }).entries
+    .some((entry) => /\/commands\//.test(entry.path)));
   assert.equal(result.harnessMismatches.length, 1);
   assert.equal(result.harnessMismatches[0].workflowId, 'release-flow-2');
 });

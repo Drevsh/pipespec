@@ -140,6 +140,32 @@ test('buildExportManifest includes WORKFLOW.md, referenced markdowns, and pipeli
   assert.ok(!fullPaths.includes('pipeline.json'));
 });
 
+test('harness single-workflow bundles include a command for the exported workflow', () => {
+  const state = createInitialPipelineState('opencode');
+  state.workflow.slug = 'feature-delivery-pipeline';
+  for (const [harness, directory] of [
+    ['opencode', '.opencode/commands'],
+    ['claude-code', '.claude/commands'],
+    ['github-copilot', '.github/commands'],
+  ] as const) {
+    const entries = buildExportManifest(state, { harness });
+    const command = entries.find((entry) => entry.path === `${directory}/feature-delivery-pipeline.md`);
+    assert.ok(command);
+    assert.match(command.content, /^---\ndescription: "Run the feature-delivery-pipeline workflow"\n---\n/);
+    assert.match(command.content, /Read `WORKFLOW\.md` from the project root/);
+    assert.match(command.content, /approval gates.*recovery protocol/);
+    if (harness === 'github-copilot') {
+      assert.match(command.content, /Use the user's request/);
+      assert.doesNotMatch(command.content, /\$ARGUMENTS/);
+    } else {
+      assert.match(command.content, /\$ARGUMENTS/);
+    }
+    assert.equal(command.sizeBytes, new TextEncoder().encode(command.content).length);
+    assert.equal(entries.filter((entry) => /\/commands\//.test(entry.path)).length, 1);
+  }
+  assert.ok(!buildExportManifest(state, { harness: 'generic' }).some((entry) => /\/commands\//.test(entry.path)));
+});
+
 test('GitHub starter orchestrator exports the agent delegation tool', () => {
   const state = createInitialPipelineState('github-claude');
   const manifest = buildExportManifest(state, { harness: 'github-copilot' });

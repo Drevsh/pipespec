@@ -23,12 +23,14 @@ PipeSpec distinguishes between:
 
 - **Single Workflow Export** (`zipExporter.ts` / `GET /api/v1/workflows/:id/bundle`):
   - `WORKFLOW.md` — Compiled declarative pipeline specification (references both direct `files/<filename>` entries and dynamically linked skill files under each skill folder)
+  - `.opencode/commands/<workflow-id>.md`, `.claude/commands/<workflow-id>.md`, or `.github/commands/<workflow-id>.md` — Harness-specific command prompt that reads and runs `WORKFLOW.md`. OpenCode and Claude Code support slash-command discovery and pass through `$ARGUMENTS`; GitHub Copilot does not automatically discover `.github/commands/`.
   - `pipeline.json` — Machine-readable graph & metadata snapshot
   - `files/<filename>` — Referenced workflow-wide and station-scoped binary/reference files
   - `<skills-dir>/<slug>/<relativePath>` — Binary/reference files dynamically linked to assigned Skills, preserving relative ZIP subfolders
 - **Multi-Workflow / Workspace Export** (`multiWorkflowExporter.ts` / `GET /api/v1/collections/:id/bundle`):
   - Root `WORKFLOW.md` — Master index linking all workflows in the Workspace and listing Workspace-wide agents, skills, MCP servers, and files
-  - `workflows/<slug>/WORKFLOW.md` — Individual compiled spec per member workflow
+  - `workflows/<slug>.md` — Individual compiled spec per member workflow when multiple workflows are exported
+  - Harness-specific command files point to the matching workflow and workspace index; duplicate IDs receive numeric suffixes
   - `pipelines.json` — Combined manifest of all workflows and Workspace metadata
   - Deduplicated shared `agents/`, `skills/` (including skill-attached binary files nested inside each skill folder), `stations/`, `files/`, and merged MCP config across all member workflows plus Workspace global resources (`extraAgentIds`, `extraSkillIds`, `extraMcpServerIds`, `fileIds`). Path collisions are resolved automatically via numeric suffixes (e.g. `my-skill-2/SKILL.md`).
 
