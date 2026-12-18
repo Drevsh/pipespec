@@ -153,6 +153,51 @@ export async function updateBinaryFileMetadataInApi(params: {
   return toClientAsset(data.file);
 }
 
+export async function replaceBinaryFileInApi(params: {
+  asset: BinaryFileAsset;
+  file: File;
+  idToken: string;
+}): Promise<BinaryFileAsset> {
+  const { asset, file, idToken } = params;
+  const validation = validateBinaryFileUpload({
+    name: file.name,
+    size: file.size,
+    type: file.type,
+  });
+  if (!validation.valid) {
+    throw new Error(validation.error);
+  }
+
+  const formData = new FormData();
+  formData.append('file', file, validation.sanitizedFilename);
+  formData.append('name', asset.name.trim() || validation.sanitizedFilename);
+  formData.append('description', asset.description.trim());
+  formData.append('mimeType', validation.mimeType);
+  formData.append('tags', JSON.stringify(asset.tags));
+
+  const response = await fetch(`/api/binary-files/${encodeURIComponent(asset.id)}`, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: formData,
+    credentials: 'same-origin',
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, 'Failed to replace binary file'));
+  }
+
+  const data = (await response.json()) as { file?: ApiBinaryFileRecord };
+  if (!data.file || typeof data.file.id !== 'string') {
+    throw new Error('Server returned an unexpected replacement response.');
+  }
+
+  const updated = toClientAsset(data.file);
+  cacheBinaryFileBlob(updated.id, file);
+  return updated;
+}
+
 export async function deleteBinaryFileFromApi(params: {
   fileId: string;
   idToken: string;

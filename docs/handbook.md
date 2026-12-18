@@ -414,6 +414,7 @@ Station, AI Agent, Skill, and Workflow Policy definitions open in dedicated full
 
 6. **Binary Files (`Files` tab)**:
    - Upload any file up to **10 MB** (PDFs, architecture PNGs/SVGs, JSON schemas, sample fixtures, helper scripts, spreadsheets).
+   - **Replace Files In Place**: Open **Edit Attached File** on any file you own and drag a new file onto the modal (or click the **Replace** dropzone) to stage a replacement file up to **10 MB**, review the preview or click **Keep current** to cancel, and click **Save & Replace File** to update the stored bytes and filename in place without breaking existing Workflow, Station, Skill, or Workspace attachments.
    - Files are stored in PostgreSQL and automatically downloaded and packaged into `files/` (or inside the skill's folder when linked to a Skill) whenever you export a workflow or Workspace `.zip` bundle.
    - Like MCP Servers, the Library **Files** tab focuses on managing shared catalog assets. Assign files to stations or globally to a workflow from the **Editor**, attach them to a Skill in its **Skill editor tab**, or attach them Workspace-wide in **Workspaces**.
 

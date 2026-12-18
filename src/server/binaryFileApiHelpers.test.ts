@@ -8,6 +8,7 @@ import {
   generateServerBinaryFileId,
   isValidBinaryFileId,
   parseBinaryFileTags,
+  resolveBinaryFileReplacementFields,
   sanitizeMimeType,
 } from './binaryFileApiHelpers.ts';
 
@@ -73,4 +74,56 @@ test('buildContentDispositionHeader enforces attachment disposition with sanitiz
   assert.ok(!header.includes('\r'));
   assert.ok(!header.includes('\n'));
   assert.ok(!header.includes('..'));
+});
+
+test('resolveBinaryFileReplacementFields preserves omitted metadata and sanitizes uploaded file fields', () => {
+  const existing = {
+    name: 'Architecture Diagram',
+    filename: 'arch-v1.png',
+    description: 'System diagram',
+    tags: ['architecture', 'v1'],
+  };
+
+  const preserved = resolveBinaryFileReplacementFields({
+    existing,
+    body: {},
+    uploadedFilename: '../arch-v2 final.pdf',
+    uploadedMimeType: 'application/pdf; charset=binary',
+  });
+  assert.equal(preserved.ok, true);
+  if (preserved.ok) {
+    assert.equal(preserved.name, 'Architecture Diagram');
+    assert.equal(preserved.description, 'System diagram');
+    assert.deepEqual(preserved.tags, ['architecture', 'v1']);
+    assert.equal(preserved.filename, 'arch-v2-final.pdf');
+    assert.equal(preserved.mimeType, 'application/pdf');
+  }
+
+  const overridden = resolveBinaryFileReplacementFields({
+    existing,
+    body: {
+      name: '  Updated Diagram  ',
+      description: 'New revision',
+      tags: '["architecture", "v2"]',
+      mimeType: 'image/webp\r\nX-Injected: 1',
+    },
+    uploadedFilename: 'diagram.webp',
+    uploadedMimeType: 'application/octet-stream',
+  });
+  assert.equal(overridden.ok, true);
+  if (overridden.ok) {
+    assert.equal(overridden.name, 'Updated Diagram');
+    assert.equal(overridden.description, 'New revision');
+    assert.deepEqual(overridden.tags, ['architecture', 'v2']);
+    assert.equal(overridden.filename, 'diagram.webp');
+    assert.equal(overridden.mimeType, 'image/webp');
+  }
+
+  const emptyName = resolveBinaryFileReplacementFields({
+    existing,
+    body: { name: '   ' },
+    uploadedFilename: 'diagram.webp',
+    uploadedMimeType: 'image/webp',
+  });
+  assert.equal(emptyName.ok, false);
 });

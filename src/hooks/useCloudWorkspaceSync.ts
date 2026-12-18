@@ -8,6 +8,7 @@ import type {
 } from '../types/pipeline';
 import {
   deleteBinaryFileFromApi,
+  replaceBinaryFileInApi,
   updateBinaryFileMetadataInApi,
   uploadBinaryFileToApi,
 } from '../utils/binaryFileApiClient';
@@ -78,7 +79,10 @@ export interface PublicCatalogSyncState {
   persistMcpServer: (server: McpServerConfig) => Promise<boolean>;
   removeMcpServer: (serverId: string) => Promise<boolean>;
   uploadAndPersistBinaryFile: (input: UploadBinaryFileInput, onFailure?: (message: string) => void) => Promise<BinaryFileAsset | null>;
-  persistBinaryFileMetadata: (asset: BinaryFileAsset) => Promise<boolean>;
+  persistBinaryFileMetadata: (
+    asset: BinaryFileAsset,
+    replacementFile?: File | null,
+  ) => Promise<BinaryFileAsset | null>;
   removeBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
   persistWorkflow: (record: SavedWorkflowRecord) => Promise<boolean>;
   removeWorkflow: (workflowId: string) => Promise<boolean>;
@@ -512,27 +516,32 @@ export function useCloudWorkspaceSync(params: {
   );
 
   const persistBinaryFileMetadata = useCallback(
-    async (asset: BinaryFileAsset): Promise<boolean> => {
+    async (
+      asset: BinaryFileAsset,
+      replacementFile?: File | null,
+    ): Promise<BinaryFileAsset | null> => {
       if (!canContribute || !uid || !user) {
         onNotifyRef.current('Sign in as admin to update file details.');
-        return false;
+        return null;
       }
       const existingOwner = ownersRef.current.binaryFiles[asset.id];
       if (!existingOwner || existingOwner !== uid) {
         onNotifyRef.current('Only the original uploader can edit this file.');
-        return false;
+        return null;
       }
       setCloudSyncStatus('saving');
       setCloudError(null);
       try {
         const idToken = await user.getAccessToken();
-        await updateBinaryFileMetadataInApi({ asset, idToken });
+        const saved = replacementFile
+          ? await replaceBinaryFileInApi({ asset, file: replacementFile, idToken })
+          : await updateBinaryFileMetadataInApi({ asset, idToken });
         setCloudSyncStatus('ready');
         setLastSyncedAt(new Date().toISOString());
-        return true;
+        return saved;
       } catch (error) {
         handleError(error);
-        return false;
+        return null;
       }
     },
     [canContribute, uid, user, handleError],

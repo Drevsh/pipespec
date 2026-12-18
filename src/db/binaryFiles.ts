@@ -41,6 +41,16 @@ export interface UpdateBinaryFileMetadataInput {
   tags: string[];
 }
 
+export interface UpdateBinaryFileContentInput {
+  name: string;
+  filename: string;
+  description: string;
+  mimeType: string;
+  sizeBytes: number;
+  tags: string[];
+  content: Buffer;
+}
+
 export async function listBinaryFiles(): Promise<StoredBinaryFileMetadata[]> {
   try {
     const rows = await db
@@ -210,6 +220,49 @@ export async function updateBinaryFileMetadata(
   } catch (error) {
     console.error('Database update failed in updateBinaryFileMetadata:', error);
     throw new Error('Failed to update file details. Please try again later.', { cause: error });
+  }
+}
+
+export async function updateBinaryFileContent(
+  fileId: string,
+  input: UpdateBinaryFileContentInput,
+): Promise<StoredBinaryFileMetadata | null> {
+  try {
+    const rows = await db
+      .update(binaryFiles)
+      .set({
+        name: input.name,
+        filename: input.filename,
+        description: input.description,
+        mimeType: input.mimeType,
+        sizeBytes: input.sizeBytes,
+        tags: input.tags,
+        content: input.content,
+        updatedAt: new Date(),
+      })
+      .where(eq(binaryFiles.id, fileId))
+      .returning({
+        id: binaryFiles.id,
+        ownerId: binaryFiles.ownerId,
+        name: binaryFiles.name,
+        filename: binaryFiles.filename,
+        description: binaryFiles.description,
+        mimeType: binaryFiles.mimeType,
+        sizeBytes: binaryFiles.sizeBytes,
+        tags: binaryFiles.tags,
+        createdAt: binaryFiles.createdAt,
+        updatedAt: binaryFiles.updatedAt,
+      });
+
+    if (rows.length === 0) return null;
+    const row = rows[0];
+    return {
+      ...row,
+      tags: Array.isArray(row.tags) ? row.tags : [],
+    };
+  } catch (error) {
+    console.error('Database update failed in updateBinaryFileContent:', error);
+    throw new Error('Failed to replace binary file. Please try again later.', { cause: error });
   }
 }
 

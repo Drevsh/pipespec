@@ -5,6 +5,7 @@ import {
   File as FileIcon,
   Lock,
   Paperclip,
+  RefreshCw,
   Trash2,
   Upload,
   X,
@@ -39,7 +40,7 @@ interface BinaryFileModalProps {
   readOnlyReason?: string;
   onRequestSignIn?: () => void;
   onUpload: (input: BinaryFileUploadSubmit) => Promise<boolean>;
-  onUpdate: (asset: BinaryFileAsset) => Promise<boolean>;
+  onUpdate: (asset: BinaryFileAsset, replacementFile?: File | null) => Promise<boolean>;
   onDelete?: (asset: BinaryFileAsset) => Promise<boolean>;
   onClose: () => void;
 }
@@ -61,6 +62,7 @@ export function BinaryFileModal({
 }: BinaryFileModalProps) {
   const isEditing = Boolean(initialFile);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
 
   const [selectedFile, setSelectedFile] = useState<File | null>(initialSelectedFile);
   const [name, setName] = useState(
@@ -77,6 +79,8 @@ export function BinaryFileModal({
   const [validationError, setValidationError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+
+  const canAcceptFileDrop = !readOnly && !submitting && (isEditing || canContribute);
 
   useEffect(() => {
     if (initialSelectedFile) {
@@ -123,10 +127,41 @@ export function BinaryFileModal({
     }
   };
 
+  const handleDragEnter = (e: React.DragEvent) => {
+    if (!canAcceptFileDrop) return;
+    if (
+      e.dataTransfer.types &&
+      e.dataTransfer.types.length > 0 &&
+      !Array.from(e.dataTransfer.types).includes('Files')
+    ) {
+      return;
+    }
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsDragOver(true);
+  };
+
+  const handleDragOver = (e: React.DragEvent) => {
+    if (!canAcceptFileDrop) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isDragOver) setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent) => {
+    if (!canAcceptFileDrop) return;
+    e.preventDefault();
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsDragOver(false);
+    }
+  };
+
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    dragDepthRef.current = 0;
     setIsDragOver(false);
-    if (isEditing || submitting) return;
+    if (!canAcceptFileDrop) return;
     const dropped = e.dataTransfer.files?.[0];
     if (dropped) {
       handlePickFile(dropped);
@@ -149,16 +184,30 @@ export function BinaryFileModal({
         setValidationError('Display name is required.');
         return;
       }
+      if (selectedFile) {
+        const check = validateBinaryFileUpload({
+          name: selectedFile.name,
+          size: selectedFile.size,
+          type: selectedFile.type,
+        });
+        if (!check.valid) {
+          setValidationError(check.error);
+          return;
+        }
+      }
       setSubmitting(true);
       setValidationError(null);
       try {
-        const ok = await onUpdate({
-          ...initialFile,
-          name: name.trim(),
-          description: description.trim(),
-          tags,
-          updatedAt: new Date().toISOString(),
-        });
+        const ok = await onUpdate(
+          {
+            ...initialFile,
+            name: name.trim(),
+            description: description.trim(),
+            tags,
+            updatedAt: new Date().toISOString(),
+          },
+          selectedFile,
+        );
         if (ok) onClose();
       } finally {
         setSubmitting(false);
@@ -224,11 +273,24 @@ export function BinaryFileModal({
       aria-modal="true"
       aria-labelledby="binary-file-modal-title"
       data-testid="binary-file-modal"
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => e.preventDefault()}
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !submitting) onClose();
       }}
     >
-      <div className="w-full max-w-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div
+        data-testid="binary-file-modal-card"
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        className={`w-full max-w-lg bg-white dark:bg-slate-900 border rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh] transition-colors ${
+          isDragOver
+            ? 'border-blue-500 ring-2 ring-blue-500/30 dark:border-blue-400'
+            : 'border-slate-200 dark:border-slate-700'
+        }`}
+      >
         {/* Header */}
         <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
@@ -292,37 +354,30 @@ export function BinaryFileModal({
             </div>
           )}
 
-          {/* Upload dropzone OR existing file metadata card */}
+          {/* Hidden file input shared by upload and replace flows */}
+          {(!isEditing || !readOnly) && (
+            <input
+              ref={fileInputRef}
+              type="file"
+              data-testid="binary-file-input"
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                handlePickFile(f);
+                e.target.value = '';
+              }}
+              className="hidden"
+            />
+          )}
+
+          {/* Upload dropzone OR existing file metadata card + replacement dropzone */}
           {!isEditing ? (
             <div>
-              <input
-                ref={fileInputRef}
-                type="file"
-                data-testid="binary-file-input"
-                onChange={(e) => {
-                  const f = e.target.files?.[0] ?? null;
-                  handlePickFile(f);
-                  e.target.value = '';
-                }}
-                className="hidden"
-              />
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDragOver(true);
-                }}
-                onDragLeave={() => setIsDragOver(false)}
-                onDrop={handleDrop}
+              <button
+                type="button"
+                data-testid="binary-file-dropzone"
+                disabled={submitting}
                 onClick={() => fileInputRef.current?.click()}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-                className={`p-5 rounded-lg border-2 border-dashed text-center cursor-pointer transition-colors ${
+                className={`w-full p-5 rounded-lg border-2 border-dashed text-center cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
                   isDragOver
                     ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
                     : 'border-slate-300 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-500 bg-slate-50/60 dark:bg-slate-800/40'
@@ -357,30 +412,115 @@ export function BinaryFileModal({
                     </p>
                   </div>
                 )}
-              </div>
+              </button>
             </div>
           ) : (
             initialFile && (
-              <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="font-mono text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
-                    files/{initialFile.filename}
+              <div className="space-y-2.5">
+                <div className="p-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/50 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="font-mono text-xs font-medium text-slate-900 dark:text-slate-100 truncate">
+                      files/{initialFile.filename}
+                    </div>
+                    <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                      {formatBinaryFileSize(initialFile.sizeBytes)} · {initialFile.mimeType}
+                    </div>
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                    {formatBinaryFileSize(initialFile.sizeBytes)} · {initialFile.mimeType}
-                  </div>
+                  {safeDownloadHref && (
+                    <a
+                      href={safeDownloadHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download={initialFile.filename}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md shrink-0"
+                    >
+                      <Download className="w-3.5 h-3.5" aria-hidden="true" />
+                      Download
+                    </a>
+                  )}
                 </div>
-                {safeDownloadHref && (
-                  <a
-                    href={safeDownloadHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    download={initialFile.filename}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md shrink-0"
-                  >
-                    <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                    Download
-                  </a>
+
+                {!readOnly && (
+                  selectedFile ? (
+                    <div
+                      data-testid="binary-file-replacement-preview"
+                      className={`p-3 rounded-lg border-2 border-dashed transition-colors ${
+                        isDragOver
+                          ? 'border-blue-600 bg-blue-50/90 dark:bg-blue-950/60'
+                          : 'border-blue-300 dark:border-blue-700 bg-blue-50/50 dark:bg-blue-950/30'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-900 dark:text-blue-200">
+                            <RefreshCw className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400 shrink-0" aria-hidden="true" />
+                            <span className="truncate">{selectedFile.name}</span>
+                          </div>
+                          <div className="mt-0.5 font-mono text-[11px] text-blue-800/80 dark:text-blue-300/80">
+                            {formatBinaryFileSize(selectedFile.size)} ·{' '}
+                            {selectedFile.type || 'application/octet-stream'}
+                          </div>
+                          <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
+                            Will replace <span className="font-mono">files/{initialFile.filename}</span> when saved.
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="px-2 py-1 text-[11px] font-medium text-blue-700 dark:text-blue-300 bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 hover:bg-blue-50 dark:hover:bg-blue-950/60 rounded"
+                          >
+                            Change
+                          </button>
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => {
+                              setSelectedFile(null);
+                              setValidationError(null);
+                            }}
+                            aria-label="Keep current file"
+                            className="px-2 py-1 text-[11px] font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-slate-100 rounded"
+                          >
+                            Keep current
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="binary-file-dropzone"
+                      disabled={submitting}
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`w-full px-4 py-3.5 rounded-lg border-2 border-dashed text-center cursor-pointer transition-colors disabled:opacity-60 disabled:cursor-not-allowed ${
+                        isDragOver
+                          ? 'border-blue-600 bg-blue-50/70 dark:bg-blue-950/40'
+                          : 'border-slate-300 dark:border-slate-700 hover:border-blue-500 dark:hover:border-blue-500 bg-slate-50/40 dark:bg-slate-800/30'
+                      }`}
+                    >
+                      <div className="flex items-center justify-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-200">
+                        <Upload
+                          className={`w-4 h-4 shrink-0 ${
+                            isDragOver
+                              ? 'text-blue-600 dark:text-blue-400'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {isDragOver
+                            ? 'Drop file to replace attachment'
+                            : 'Drop a new file here or click to replace'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                        Replaces stored file content in place · Max{' '}
+                        <span className="font-mono font-medium">{MAX_BINARY_FILE_LABEL}</span>
+                      </p>
+                    </button>
+                  )
                 )}
               </div>
             )
@@ -535,10 +675,14 @@ export function BinaryFileModal({
                 >
                   {submitting
                     ? isEditing
-                      ? 'Saving...'
+                      ? selectedFile
+                        ? 'Updating File...'
+                        : 'Saving...'
                       : 'Uploading...'
                     : isEditing
-                      ? 'Save Changes'
+                      ? selectedFile
+                        ? 'Save & Replace File'
+                        : 'Save Changes'
                       : 'Upload File'}
                 </button>
               )}

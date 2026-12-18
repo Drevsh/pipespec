@@ -129,3 +129,59 @@ export function buildContentDispositionHeader(filename: string): string {
   const encoded = encodeURIComponent(safe);
   return `attachment; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
+
+export interface BinaryFileReplacementFieldsResult {
+  ok: true;
+  name: string;
+  filename: string;
+  description: string;
+  mimeType: string;
+  tags: string[];
+}
+
+export type BinaryFileReplacementFieldsOutcome =
+  | BinaryFileReplacementFieldsResult
+  | { ok: false; error: string };
+
+/**
+ * Resolves metadata fields for a `PUT /api/binary-files/:id` file replacement.
+ * Explicit fields override existing values (with an explicitly empty `name` rejected);
+ * omitted fields preserve existing metadata.
+ */
+export function resolveBinaryFileReplacementFields(params: {
+  existing: Pick<StoredBinaryFileMetadata, 'name' | 'filename' | 'description' | 'tags'>;
+  body: Record<string, unknown>;
+  uploadedFilename: string;
+  uploadedMimeType: string;
+}): BinaryFileReplacementFieldsOutcome {
+  const { existing, body, uploadedFilename, uploadedMimeType } = params;
+
+  const hasName = Object.prototype.hasOwnProperty.call(body, 'name') && body.name !== undefined;
+  const resolvedName = hasName
+    ? sanitizeBinaryFileText(body.name, MAX_BINARY_NAME_LENGTH)
+    : existing.name;
+  if (!resolvedName) {
+    return { ok: false, error: 'Display name is required.' };
+  }
+
+  const hasDescription =
+    Object.prototype.hasOwnProperty.call(body, 'description') && body.description !== undefined;
+  const resolvedDescription = hasDescription
+    ? sanitizeBinaryFileText(body.description, MAX_BINARY_DESCRIPTION_LENGTH)
+    : existing.description;
+
+  const hasTags = Object.prototype.hasOwnProperty.call(body, 'tags') && body.tags !== undefined;
+  const resolvedTags = hasTags ? parseBinaryFileTags(body.tags) : existing.tags;
+
+  const filename = sanitizeBinaryFilename(uploadedFilename || existing.filename || 'attachment.bin');
+  const mimeType = sanitizeMimeType(body.mimeType || uploadedMimeType);
+
+  return {
+    ok: true,
+    name: resolvedName,
+    filename,
+    description: resolvedDescription,
+    mimeType,
+    tags: resolvedTags,
+  };
+}

@@ -79,6 +79,7 @@ PipeSpec accepts two Bearer token types in the `Authorization: Bearer <token>` h
 | **Binary Files** | `GET /api/v1/binary-files` *(alias `/api/binary-files`)* | Optional | List binary file metadata (no bytea content) |
 | **Binary Files** | `GET /api/v1/binary-files/:id/content` | Optional | Download raw binary bytes (sandboxed attachment headers) |
 | **Binary Files** | `POST /api/v1/binary-files` | Write | Multipart upload (`file` field, max 10 MB) |
+| **Binary Files** | `PUT /api/v1/binary-files/:id` | Write (owner) | Multipart replace stored binary bytes (`file` field, max 10 MB) + optional `name`, `description`, `mimeType`, `tags` |
 | **Binary Files** | `PATCH /api/v1/binary-files/:id` | Write (owner) | Update `name`, `description`, `tags` |
 | **Binary Files** | `DELETE /api/v1/binary-files/:id` | Write (owner) | Delete binary file |
 | **API Keys** | `GET /api/v1/api-keys` | Admin Session | List admin's API keys (metadata only) |
@@ -241,8 +242,9 @@ Both `/api/v1/binary-files` and the legacy alias `/api/binary-files` mount the s
   - `Content-Disposition: attachment; filename="..."`
   - `X-Content-Type-Options: nosniff`
   - `Content-Security-Policy: sandbox`
-  - `Cache-Control: public, max-age=3600`
+  - `Cache-Control: public, no-cache`
 - **`POST /`** *(Write)* — `multipart/form-data` upload with field `file` (max **10 MB**, enforced by `multer`, returns `413` if exceeded) and optional text fields `name`, `description`, `mimeType`, `tags` (JSON array or comma-separated). Records a `binary_file` `upsert` sync event.
+- **`PUT /:id`** *(Owner only)* — `multipart/form-data` in-place replacement with field `file` (max **10 MB**, returns `413` if exceeded) and optional text fields `name`, `description`, `mimeType`, `tags` (omitted fields preserve existing metadata). Updates stored bytes, filename, size, MIME type, and `updated_at` while preserving `id` so existing workflow, station, skill, and Workspace references stay intact, and records a `binary_file` `upsert` sync event.
 - **`PATCH /:id`** *(Owner only)* — JSON body `{ "name", "description", "tags" }` (max 64 KB).
 - **`DELETE /:id`** *(Owner only)* — Removes the row and records a `binary_file` `delete` sync event.
 

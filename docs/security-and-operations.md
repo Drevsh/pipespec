@@ -96,7 +96,7 @@ Key covered areas:
 - **Validators & Linters**: `pipelineLinter.test.ts`, `frontmatterValidator.test.ts`, `stationFrontmatter.test.ts`, `artifactContracts.test.ts`, `mcpConfig.test.ts`, `networkPolicy.test.ts`, `workflowVariables.test.ts`, `binaryFiles.test.ts`
 - **Importers & Serialization**: `bundleImporter.test.ts`, `skillPackageUpload.test.ts`, `markdownParser.test.ts`, `catalogSerializer.test.ts`, `workspaceMigrations.test.ts`, `workspaceStore.test.ts`
 - **Backend & Sync**: `catalogApiHelpers.test.ts`, `apiKeysHelpers.test.ts`, `binaryFileApiHelpers.test.ts`, `demoSkillCatalog.test.ts`, `catalog.test.ts`, `catalogSkillImport.test.ts`
-- **UI & Components**: `EditorTour.test.tsx`, `WorkspaceEditor.test.tsx`, `WorkflowsView.test.tsx`, `LibraryManagerView.test.tsx`, `DefinitionModal.test.tsx`, `DefinitionEditors.test.tsx`, `McpServerModal.test.tsx`, `ExportModal.test.tsx`, `InspectorAssignments.test.tsx`, `NetworkPolicySettings.test.tsx`, `MarkdownPreview.test.tsx`, `ResizableLibraryPanel.test.tsx`, `useLibraryHandlers.test.tsx`
+- **UI & Components**: `EditorTour.test.tsx`, `WorkspaceEditor.test.tsx`, `WorkflowsView.test.tsx`, `LibraryManagerView.test.tsx`, `DefinitionModal.test.tsx`, `DefinitionEditors.test.tsx`, `McpServerModal.test.tsx`, `BinaryFileModal.test.tsx`, `ExportModal.test.tsx`, `InspectorAssignments.test.tsx`, `NetworkPolicySettings.test.tsx`, `MarkdownPreview.test.tsx`, `ResizableLibraryPanel.test.tsx`, `useLibraryHandlers.test.tsx`
 
 ---
 

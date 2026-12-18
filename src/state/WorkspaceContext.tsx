@@ -214,7 +214,10 @@ export interface WorkspaceContextValue
   handleUploadBinaryFile: (input: BinaryFileUploadSubmit) => Promise<boolean>;
   handleUploadFileForSkill: (file: File) => Promise<BinaryFileAsset | null>;
   handleDropBinaryFiles: (files: File[], target: BinaryFileDropTarget | null) => Promise<void>;
-  handleUpdateBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
+  handleUpdateBinaryFile: (
+    asset: BinaryFileAsset,
+    replacementFile?: File | null,
+  ) => Promise<boolean>;
   handleDeleteBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
   handleToggleWorkflowBinaryFile: (fileId: string) => void;
   handleAssignBinaryFileToStation: (stationId: string, fileId: string) => void;

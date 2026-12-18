@@ -53,7 +53,10 @@ export interface UseLibraryHandlersDeps {
     input: { file: File; name: string; description: string; tags: string[] },
     onError?: (message: string) => void,
   ) => Promise<BinaryFileAsset | null>;
-  persistBinaryFileMetadata: (asset: BinaryFileAsset) => Promise<boolean>;
+  persistBinaryFileMetadata: (
+    asset: BinaryFileAsset,
+    replacementFile?: File | null,
+  ) => Promise<BinaryFileAsset | null>;
   removeBinaryFile: (asset: BinaryFileAsset) => Promise<boolean>;
   commitState: (updater: (prev: PipelineState) => PipelineState, label: string) => void;
   openModal: (modal: Exclude<ActiveModal, null>) => void;
@@ -804,26 +807,39 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
   );
 
   const handleUpdateBinaryFile = useCallback(
-    async (asset: BinaryFileAsset): Promise<boolean> => {
+    async (asset: BinaryFileAsset, replacementFile?: File | null): Promise<boolean> => {
       if (!canContribute || !canEditBinaryFile(asset.id)) {
         showNotice(
           !canContribute
-            ? 'Sign in as admin to edit shared file metadata.'
+            ? 'Sign in as admin to edit shared files.'
             : 'Only the contributor who uploaded this file can edit it.',
         );
         return false;
       }
-      const saved = await persistBinaryFileMetadata(asset);
+      if (replacementFile) {
+        const check = validateBinaryFileUpload({
+          name: replacementFile.name,
+          size: replacementFile.size,
+          type: replacementFile.type,
+        });
+        if (!check.valid) {
+          showNotice(check.error);
+          return false;
+        }
+      }
+      const saved = await persistBinaryFileMetadata(asset, replacementFile);
       if (!saved) return false;
 
       commitState(
         (prev) => ({
           ...prev,
-          binaryFiles: (prev.binaryFiles || []).map((f) => (f.id === asset.id ? asset : f)),
+          binaryFiles: (prev.binaryFiles || []).map((f) => (f.id === saved.id ? saved : f)),
         }),
-        `Update file ${asset.name}`,
+        replacementFile ? `Replace file ${saved.name}` : `Update file ${saved.name}`,
       );
-      showNotice(`Updated ${asset.name}`);
+      showNotice(
+        replacementFile ? `Updated ${saved.name} (${saved.filename})` : `Updated ${saved.name}`,
+      );
       return true;
     },
     [canContribute, canEditBinaryFile, persistBinaryFileMetadata, commitState, showNotice],

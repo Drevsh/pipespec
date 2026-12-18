@@ -7,6 +7,7 @@ import {
   getBinaryFileContentById,
   getBinaryFileMetadataById,
   listBinaryFiles,
+  updateBinaryFileContent,
   updateBinaryFileMetadata,
 } from '../db/binaryFiles.ts';
 import { recordStandaloneSyncEvent } from '../db/catalog.ts';
@@ -27,6 +28,7 @@ import {
   MAX_BINARY_DESCRIPTION_LENGTH,
   MAX_BINARY_NAME_LENGTH,
   parseBinaryFileTags,
+  resolveBinaryFileReplacementFields,
   sanitizeBinaryFileText,
   sanitizeMimeType,
 } from './binaryFileApiHelpers.ts';
@@ -228,6 +230,114 @@ export function createBinaryFileRouter() {
         error: error instanceof Error ? error.message : 'Failed to update file details.',
       });
     }
+  });
+
+  // Authenticated binary replacement (owner only): replaces stored bytes + metadata atomically
+  router.put('/:id', requireAuth, async (req: AuthRequest, res: Response) => {
+    const fileId = req.params.id;
+    if (!isValidBinaryFileId(fileId)) {
+      res.status(400).json({ error: 'Invalid binary file ID.' });
+      return;
+    }
+
+    const uid = req.user?.uid;
+    if (!uid) {
+      res.status(401).json({ error: 'Unauthorized.' });
+      return;
+    }
+
+    let existing;
+    try {
+      existing = await getBinaryFileMetadataById(fileId);
+    } catch (error) {
+      console.error(`PUT /api/binary-files/${fileId} lookup failed:`, error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Failed to look up binary file.',
+      });
+      return;
+    }
+
+    if (!existing) {
+      res.status(404).json({ error: 'File not found.' });
+      return;
+    }
+    if (existing.ownerId !== uid) {
+      res.status(403).json({ error: 'Only the original uploader can update this file.' });
+      return;
+    }
+
+    upload.single('file')(req, res, async (uploadErr: unknown) => {
+      if (uploadErr) {
+        if (uploadErr instanceof multer.MulterError && uploadErr.code === 'LIMIT_FILE_SIZE') {
+          res.status(413).json({
+            error: `File exceeds the ${MAX_BINARY_FILE_LABEL} upload limit.`,
+          });
+          return;
+        }
+        const message =
+          uploadErr instanceof Error ? uploadErr.message : 'Invalid file upload payload.';
+        res.status(400).json({ error: message });
+        return;
+      }
+
+      const file = req.file;
+      if (!file || !Buffer.isBuffer(file.buffer)) {
+        res.status(400).json({ error: 'No replacement file was provided in the request.' });
+        return;
+      }
+
+      if (file.buffer.byteLength > MAX_BINARY_FILE_BYTES) {
+        res.status(413).json({
+          error: `File exceeds the ${MAX_BINARY_FILE_LABEL} upload limit.`,
+        });
+        return;
+      }
+
+      const resolved = resolveBinaryFileReplacementFields({
+        existing,
+        body: (req.body ?? {}) as Record<string, unknown>,
+        uploadedFilename: file.originalname || '',
+        uploadedMimeType: file.mimetype || '',
+      });
+      if (!resolved.ok) {
+        res.status(400).json({ error: resolved.error });
+        return;
+      }
+
+      try {
+        const updated = await updateBinaryFileContent(fileId, {
+          name: resolved.name,
+          filename: resolved.filename,
+          description: resolved.description,
+          mimeType: resolved.mimeType,
+          sizeBytes: file.buffer.byteLength,
+          tags: resolved.tags,
+          content: file.buffer,
+        });
+
+        if (!updated) {
+          res.status(404).json({ error: 'File not found.' });
+          return;
+        }
+
+        await recordStandaloneSyncEvent({
+          resourceType: 'binary_file',
+          resourceId: updated.id,
+          action: 'upsert',
+          contentHash: computeBinaryFileContentHash(updated),
+          actorId: uid,
+        });
+
+        res.status(200).json({
+          file: formatBinaryFileApiRecord(updated),
+        });
+      } catch (error) {
+        console.error(`PUT /api/binary-files/${fileId} failed:`, error);
+        res.status(500).json({
+          error: error instanceof Error ? error.message : 'Failed to replace binary file.',
+        });
+      }
+    });
   });
 
   // Authenticated delete (owner only)
