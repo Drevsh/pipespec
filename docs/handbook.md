@@ -142,7 +142,10 @@ The canvas renders your stations and directed edges on a smooth, pannable, zooma
 - **Magnetic Alignment Guides**: Dragging a station automatically displays subtle alignment guide lines and snaps gently when its edges or center align with neighboring stations.
 - **Resizing Cards**: Drag the vertical resize handle on the right edge of a hovered or selected station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
 - **Artifact Dependency Links Overlay**: Enable **Artifact links** inside the bottom toolbar's **`View`** menu to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
-- **Phase Frames & Sticky Notes**: Right-click empty canvas space and choose **Group selected stations in a phase frame** to add a visual-only labeled grouping around selected stations. Edit its label in place; right-click the frame to add or remove selected stations, or delete the frame. Choose **Add sticky note here** to place a free-position note; drag its header to move it and edit its text directly. These annotations are saved with the workflow and editable exports, but never affect execution or generated `WORKFLOW.md`.
+- **Phase Frames & Sticky Notes**: Right-click a selected station or empty canvas space and choose **Group selected stations in a phase frame** to wrap selected stations in a visual-only dashed frame whose bounds follow those stations automatically. Edit its label in place (`Enter` to save, `Esc` to cancel); right-click the frame to **Add selected stations to this phase**, **Remove selected stations from this phase**, or **Delete phase frame**. Choose **Add sticky note here** from the empty-canvas context menu to place a draggable note, edit its text directly, and right-click the note to delete it. Both annotations persist with the workflow and editable `pipeline.json` exports without affecting execution or generated `WORKFLOW.md`.
+
+![Pipeline canvas showing a labeled Discovery & Design phase frame grouping two stations and a free-position sticky note](./images/editor-canvas-annotations.png)
+
 ### Canvas Bottom Toolbar & Collapsible Minimap
 
 The unified floating toolbar along the bottom of the canvas groups high-frequency navigation controls up front and tucks display toggles into a clean **`View`** popover:
@@ -161,8 +164,11 @@ The unified floating toolbar along the bottom of the canvas groups high-frequenc
 
 - **Multi-Select**: Hold **`Shift` + Click** stations to toggle them in your selection, or **`Shift` + Drag** on empty canvas space to draw a selection marquee box.
 - **Copy & Paste Subgraphs (`Ctrl/Cmd+C` / `Ctrl/Cmd+V`)**: Copy one or more selected stations and paste them onto the canvas in a single undoable transaction, preserving all internal connecting edges and generating unique labels.
-- **Bulk Toolbar**: When 2 or more stations are selected, a floating bulk action bar lets you **Move** them together, **Align** (top, middle, bottom, left), **Distribute** evenly horizontally or vertically, **Duplicate** the selected subgraph, **Batch-Assign** an Agent or Skill to all selected stations at once, or **Delete** them in one transaction.
-- **Right-Click Context Menu**: Right-click a station card to inspect it, use **Edit station** to open its Markdown definition in an editor tab, duplicate it, start a connection, view diagnostics, group the selection, or delete it. **Edit station** is disabled if the station definition is unavailable. Right-click empty canvas space for layout and library actions, phase frames, or sticky notes.
+- **Bulk Station Inspector (`Stations` Tab)**: When 2 or more stations are selected, you can drag them together on the canvas and the right-hand Inspector automatically switches to the **`Stations`** tab (`N stations selected`), offering one-click bulk actions in a single undoable transaction: **Duplicate** (preserving internal edges), **Delete** (with inline confirmation), **Align left**, **Align top**, **Distribute horizontally** / **Distribute vertically** (when 3 or more stations are selected), and **Assign agent or skill** to attach a harness-compatible definition to all selected stations at once.
+
+![Multi-selected stations on the canvas with the right-hand Stations bulk inspector showing duplicate, delete, align, distribute, and batch-assign controls](./images/editor-bulk-selection.png)
+
+- **Right-Click Context Menu**: Right-click a station card to inspect it, use **Edit station** to open its Markdown definition in an editor tab, duplicate it, start a connection, view diagnostics, group the selection in a phase frame, or delete it. **Edit station** is disabled if the station definition is unavailable. Right-click empty canvas space for layout and library actions, phase frames, or sticky notes; right-click an existing phase frame or sticky note to manage or delete it.
 
 ---
 
@@ -279,7 +285,7 @@ Clicking **`Global (N)`** in the Editor sub-header jumps directly to this sectio
 
 Switch the Inspector tab from **Station Inspector / Workflow Settings** to **`WORKFLOW.md`** to watch your pipeline compile live as you edit:
 
-![Live WORKFLOW.md preview tab showing Source/Preview and Template/Resolved toggles](./images/editor-workflow-markdown.png)
+![Live WORKFLOW.md preview tab showing Source/Preview and Template/Resolved toggles alongside the generated Pipeline Topology Mermaid flowchart with station inputs and outputs](./images/editor-workflow-markdown.png)
 
 - **Metadata Header**: Shows live line count and byte size of the compiled file.
 - **`Copy` & `.md` Download**: Copy the entire `WORKFLOW.md` to your clipboard or download it directly as a standalone `.md` file.
@@ -287,7 +293,7 @@ Switch the Inspector tab from **Station Inspector / Workflow Settings** to **`WO
   - **`Template`** keeps `{{variable}}` placeholders intact so you can inspect the parameterized spec.
   - **`Resolved`** substitutes every `{{variable}}` with its configured default value so you can verify the exact final text an AI runner will read.
 - **`Source | Preview` Toggle**:
-  - **`Source`** displays raw YAML frontmatter and Markdown syntax.
+  - **`Source`** displays raw YAML frontmatter and Markdown syntax, including the generated `flowchart LR` Mermaid topology block with each station's optional marker, `In:` / `Out:` artifact summaries, and labeled conditional/approval/retry transitions.
   - **`Preview`** renders formatted headings, tables, checklists, and code blocks.
 
 ---
@@ -489,7 +495,7 @@ Both the **Workspaces** view (list and detail pages) and **Settings → API & Sy
 
 Click **`Export Bundle`** in the top-right corner of the top bar from any view to open the **Export Agent-Ready Pipeline Bundle** modal:
 
-![Export Bundle modal showing Target Harness presets, frontmatter validation status, Archive Contents file tree, and live preview](./images/export-bundle-modal.png)
+![Export Bundle modal showing Target Harness presets, frontmatter validation status, generated slash-command file preview, and Copy command Bash/PowerShell menu beside Download (.zip)](./images/export-bundle-modal.png)
 
 1. **Choose a Target Harness**:
    - **PipeSpec** (`Generic`): Standard root-level layout (`WORKFLOW.md`, `agents/`, `skills/<slug>/SKILL.md` + attached skill files, `stations/`, `policies/`, `files/`, `pipeline.json`).
@@ -503,10 +509,9 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
    - **`Inline definitions in WORKFLOW.md`**: Embeds agent, skill, station, and policy Markdown inline inside `WORKFLOW.md` for single-file portability.
    - **`Export MCP for both OpenCode & Copilot`**: Emits both `opencode.json` and `.vscode/mcp.json` / `.mcp.json` side-by-side for mixed-tool teams.
 4. **Inspect Archive Contents**: Click any file in the left **Archive Contents** tree (complete with byte sizes) to preview its exact generated contents in the right pane before downloading.
-   - Use the **`Pipeline Diagram`** quick bar above the footer to download SVG or 2× PNG, or copy Mermaid syntax without leaving the bundle preview.
-5. **Download**:
+5. **Download or Copy CLI Command**:
    - Click **`Download (.zip)`** to download the complete repository-ready archive, including all workflow/station binary files under `files/` and every assigned Skill's attached binary files nested inside its skill folder (preserving original ZIP subfolders).
-   - Use the **`Copy command`** dropdown to copy a Bash or PowerShell command that downloads and extracts the published workflow into the current directory with the selected harness. The script prompts before overwriting files. Publish the workflow first; the command uses the server's published version, not unpublished changes or the dialog's export options.
+   - Use the **`Copy command`** dropdown to copy a Bash or PowerShell command that downloads and extracts the published workflow into the current directory with the selected harness (`--workflow <id>` / `-Workflow <id>`). The script prompts before overwriting files. Publish the workflow first; the command uses the server's published version, not unpublished changes or the dialog's export options.
 
 ### Running an Exported Bundle in Your Repository
 

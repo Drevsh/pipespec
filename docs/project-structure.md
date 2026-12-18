@@ -79,6 +79,7 @@ PipeSpec authors, validates, and compiles declarative AI agentic pipeline specif
 │   ├── 0001_workspace_agents.sql
 │   ├── 0002_admin_account.sql
 │   ├── 0003_skill_attached_files.sql
+│   ├── 0004_canvas_annotations.sql
 │   └── meta/
 ├── docs/                            # Project technical docs & user handbook (this folder)
 └── src/
@@ -130,7 +131,7 @@ Feature-sliced sub-modules that keep domain logic and focused sub-components coh
 
 | Directory | Contents & Responsibility |
 | --- | --- |
-| `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasAnnotationsLayer.tsx` (phase-frame bounds and sticky-note cards), `CanvasToolbar.tsx` *(with grouped `View` display-options and `Diagram` export popovers)*, `CanvasContextMenu.tsx`, `QuickAddStationPopover.tsx`, `CanvasMinimap.tsx`, `useCanvasViewport.ts`, `useCanvasMarquee.ts`, `canvasGeometry.ts` (node dimensions, port anchor math, obstacle-aware inter-row edge routing, hit testing), `alignmentGuides.ts` (magnetic snap math), `canvasClipboard.ts` (subgraph copy/paste preserving internal edges). |
+| `src/features/canvas/` | `StationNodeCard.tsx`, `CanvasEdgeLayer.tsx`, `CanvasAnnotationsLayer.tsx` (phase-frame bounds and sticky-note cards), `CanvasToolbar.tsx` *(with grouped `View` display-options popover)*, `CanvasContextMenu.tsx`, `QuickAddStationPopover.tsx`, `CanvasMinimap.tsx`, `useCanvasViewport.ts`, `useCanvasMarquee.ts`, `canvasGeometry.ts` (node dimensions, port anchor math, obstacle-aware inter-row edge routing, hit testing), `alignmentGuides.ts` (magnetic snap math), `canvasClipboard.ts` (subgraph copy/paste preserving internal edges). |
 | `src/features/definitionEditors/` | Station, agent, skill, and policy editor tabs, shared editor controls, `OpenEditorTabsBar.tsx` *(distinct workspace anchor tab + bulk `Close other tabs` / `Close all tabs` menu)*, tab state helpers, and the editor workspace. Tabs default to Source view unless an initial preview is requested. |
 | `src/features/editor/` | `SidebarMcpSection.tsx`, `SidebarFilesSection.tsx` — modular left-sidebar drawers for MCP servers and binary files. |
 | `src/features/inspector/` | `StationInspectorView.tsx`, `EdgeInspectorView.tsx`, `WorkflowSettingsView.tsx` *(collapsible Metadata, Global Attachments, Variables, and Execution Instructions sections)*, `WorkflowPreviewPane.tsx`. |
@@ -165,7 +166,7 @@ Most domain logic is framework-agnostic TypeScript with co-located `*.test.ts` u
 - **Compilers & Exporters**: `workflowGenerator.ts`, `workflowMermaid.ts`, `harnessPresets.ts`, `harnessRegistry.ts`, `multiWorkflowExporter.ts`, `zipExporter.ts`
 - **Validators & Analyzers**: `pipelineLinter.ts`, `frontmatterValidator.ts`, `stationFrontmatter.ts`, `artifactContracts.ts`, `workflowVariables.ts`, `workflowPolicies.ts`, `networkPolicy.ts`, `mcpConfig.ts`, `binaryFiles.ts`, `skillAttachments.ts`
 - **Importers & Migrations**: `bundleImporter.ts`, `skillPackageUpload.ts`, `markdownParser.ts`, `workspaceMigrations.ts`, `workspaceStore.ts`, `catalogSerializer.ts` *(pure wire-format validator/serializer used by PostgreSQL & backups)*
-- **Editor Helpers**: `bulkStations.ts`, `workflowDirtyState.ts` *(deterministic unpublished-changes diffing against published snapshots)*, `userPreferences.ts` *(theme mode, default target harness, and canvas defaults persistence)*, `commandPalette.ts`, `droppedBinaryFiles.ts`, `collectionLink.ts`, `workflowCollectionFilters.ts`, `workflowDefaults.ts`, `tagColors.ts`, `tourStorage.ts`
+- **Editor Helpers**: `bulkStations.ts`, `canvasAnnotations.ts` *(phase-frame & sticky-note creation, normalization, and pruning)*, `workflowDirtyState.ts` *(deterministic unpublished-changes diffing against published snapshots)*, `workspaceCliCommands.ts` *(Bash/PowerShell terminal command builders for Workspaces and published single workflows)*, `userPreferences.ts` *(theme mode, default target harness, and canvas defaults persistence)*, `commandPalette.ts`, `droppedBinaryFiles.ts`, `collectionLink.ts`, `workflowCollectionFilters.ts`, `workflowDefaults.ts`, `tagColors.ts`, `tourStorage.ts`
 - **HTTP API Clients**: `catalogApiClient.ts`, `binaryFileApiClient.ts`, `apiKeyClient.ts`
 
 ### 6. Backend Server & Database (`src/server/`, `src/middleware/`, `src/db/`)
@@ -178,6 +179,7 @@ Most domain logic is framework-agnostic TypeScript with co-located `*.test.ts` u
 | `src/server/binaryFileRoutes.ts` | Multipart binary uploads (`multer`, 10 MB memory limit), metadata patching, deletion, and sandboxed raw downloads (`Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`). |
 | `src/server/apiKeyRoutes.ts` | Admin-session-only routes (`GET`, `POST`, `DELETE`) for scoped API keys. |
 | `src/server/demoSkillCatalog.ts` | Dev-only CORS-enabled mock HTTP skill catalog at `/api/demo-skill-catalog/` for testing the Skills Catalog feature locally. |
+| `src/server/workspaceScriptGenerator.ts` | Generates served interactive and flag-driven Bash (`/scripts/download-workspace.sh`) and PowerShell (`/scripts/download-workspace.ps1`) downloader scripts supporting both Workspaces and single published workflows (`--workflow` / `-Workflow`). |
 | `src/server/*Helpers.ts` | Pure helper modules (`catalogApiHelpers.ts`, `apiKeysHelpers.ts`, `binaryFileApiHelpers.ts`) isolated for unit testing. |
 | `src/db/index.ts` | Singleton `pg.Pool` + Drizzle ORM `db` instance (`max: 10`, `connectionTimeoutMillis: 15000`). |
 | `src/db/schema.ts` | Authoritative Drizzle PostgreSQL schema defining all 10 tables and relations. |

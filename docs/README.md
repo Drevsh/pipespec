@@ -12,14 +12,14 @@ Welcome to the PipeSpec documentation suite. PipeSpec is a visual authoring stud
 | --- | --- |
 | [Project Structure & Architecture](./project-structure.md) | Repository tree, full-stack architecture diagram, React state layers, Express routers, and native Node.js TypeScript module boundary. |
 | [Data Types, Persistence & Database Schema](./data-types-and-schema.md) | All TypeScript domain models, validation limits, all 10 PostgreSQL tables (`src/db/schema.ts`), Drizzle SQL migrations, and `localStorage` draft keys. |
-| [REST API, Authentication & Synchronizer Protocol](./api-reference.md) | Complete `/api/v1/*` and binary file API reference, admin sessions + scoped `ps_live_*` API key auth, `ETag` manifest polling, incremental changes, and compiled bundle downloads. |
-| [Capabilities, Compilation & Validation Engine](./capabilities.md) | Target harness layouts, compiled `WORKFLOW.md` & `.pipespec/runs/` checkpoint protocol, 15 Pipeline Linter rules, Artifact Contracts, Frontmatter validation, packaged Skill uploads & binary attachments, MCP conversion, network policies, and ZIP/Markdown import. |
+| [REST API, Authentication & Synchronizer Protocol](./api-reference.md) | Complete `/api/v1/*` and binary file API reference, admin sessions + scoped `ps_live_*` API key auth, `ETag` manifest polling, incremental changes, compiled bundle downloads, and Bash/PowerShell CLI download scripts (`--workflow` / `-Workflow`). |
+| [Capabilities, Compilation & Validation Engine](./capabilities.md) | Target harness layouts, compiled `WORKFLOW.md` (with Mermaid `flowchart LR` artifact I/O topology) & `.pipespec/runs/` checkpoint protocol, 15 Pipeline Linter rules, Artifact Contracts, Frontmatter validation, Canvas Annotations & Multi-Select Bulk Operations, packaged Skill uploads & binary attachments, MCP conversion, network policies, and ZIP/Markdown import. |
 
 ### Part II — Feature Handbook (User Guide)
 
 | Guide | What It Covers |
 | --- | --- |
-| [PipeSpec Feature Handbook](./handbook.md) | Task-oriented walkthrough of every UI view and workflow: Editor & Canvas (including Discard & reload and Canvas Defaults), Optional Stations, Multi-Select, Shortcuts & Command Palette, Dedicated Editor Tabs, Inspector & Read-Only Preview, Library, Workflows, Workspaces (3-step wizard & 6-tab editor), Export/Import, and Settings (General, Security, Skills Catalog, API & Sync). |
+| [PipeSpec Feature Handbook](./handbook.md) | Task-oriented walkthrough of every UI view and workflow: Editor & Canvas (Phase Frames, Sticky Notes, Discard & reload, and Canvas Defaults), Optional Stations, Multi-Select Bulk Station Inspector, Shortcuts & Command Palette, Dedicated Editor Tabs, Inspector & Read-Only Preview, Library, Workflows, Workspaces (3-step wizard & 6-tab editor), Export/Import (with Bash/PowerShell CLI `Copy command`), and Settings (General, Security, Skills Catalog, API & Sync). |
 
 ### Part III — Security, Operations & Living Plan
 

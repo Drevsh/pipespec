@@ -91,12 +91,12 @@ npx --yes tsx --test src/features/canvas/*.test.ts \
 ```
 
 Key covered areas:
-- **Canvas & Editor Logic**: `canvasGeometry.test.ts`, `alignmentGuides.test.ts`, `canvasClipboard.test.ts`, `workflowDirtyState.test.ts`, `uiReducer.test.ts`
-- **Compilers & Exporters**: `workflowGenerator.test.ts`, `harnessPresets.test.ts`, `harnessRegistry.test.ts`, `multiWorkflowExporter.test.ts`, `skillAttachmentsExport.test.ts`
+- **Canvas & Editor Logic**: `canvasGeometry.test.ts`, `alignmentGuides.test.ts`, `canvasClipboard.test.ts`, `canvasAnnotations.test.ts`, `bulkStations.test.ts`, `editorTabs.test.ts`, `workflowDirtyState.test.ts`, `uiReducer.test.ts`
+- **Compilers & Exporters**: `workflowGenerator.test.ts`, `harnessPresets.test.ts`, `harnessRegistry.test.ts`, `multiWorkflowExporter.test.ts`, `skillAttachmentsExport.test.ts`, `workspaceScriptGenerator.test.ts`
 - **Validators & Linters**: `pipelineLinter.test.ts`, `frontmatterValidator.test.ts`, `stationFrontmatter.test.ts`, `artifactContracts.test.ts`, `mcpConfig.test.ts`, `networkPolicy.test.ts`, `workflowVariables.test.ts`, `binaryFiles.test.ts`
 - **Importers & Serialization**: `bundleImporter.test.ts`, `skillPackageUpload.test.ts`, `markdownParser.test.ts`, `catalogSerializer.test.ts`, `workspaceMigrations.test.ts`, `workspaceStore.test.ts`
-- **Backend & Sync**: `catalogApiHelpers.test.ts`, `apiKeysHelpers.test.ts`, `binaryFileApiHelpers.test.ts`, `demoSkillCatalog.test.ts`, `catalog.test.ts`
-- **UI & Components**: `EditorTour.test.tsx`, `WorkspaceEditor.test.tsx`, `WorkflowsView.test.tsx`, `LibraryManagerView.test.tsx`, `DefinitionModal.test.tsx`, `InspectorAssignments.test.tsx`, `NetworkPolicySettings.test.tsx`, `MarkdownPreview.test.tsx`, `ResizableLibraryPanel.test.tsx`
+- **Backend & Sync**: `catalogApiHelpers.test.ts`, `apiKeysHelpers.test.ts`, `binaryFileApiHelpers.test.ts`, `demoSkillCatalog.test.ts`, `catalog.test.ts`, `catalogSkillImport.test.ts`
+- **UI & Components**: `EditorTour.test.tsx`, `WorkspaceEditor.test.tsx`, `WorkflowsView.test.tsx`, `LibraryManagerView.test.tsx`, `DefinitionModal.test.tsx`, `DefinitionEditors.test.tsx`, `McpServerModal.test.tsx`, `ExportModal.test.tsx`, `InspectorAssignments.test.tsx`, `NetworkPolicySettings.test.tsx`, `MarkdownPreview.test.tsx`, `ResizableLibraryPanel.test.tsx`, `useLibraryHandlers.test.tsx`
 
 ---
 
@@ -140,6 +140,10 @@ npx tsx --test src\db\migrateAdmin.test.ts src\server\authRoutes.test.ts
 Before running the updated server, apply `drizzle/0003_skill_attached_files.sql` using the SQL administrator connection if `definitions.attached_files` does not already exist. This additive migration initializes existing definitions with empty attachment lists and preserves all content. Do not rerun admin provisioning just to add this column.
 
 The opt-in PostgreSQL test `src/server/catalogSkillImport.test.ts` uses an isolated temporary schema to verify catalog imports, byte-preserving ZIP exports, reimports, and transactional rollback. Run it with `PIPESPEC_TEST_DATABASE=1` alongside the admin tests above.
+
+### Canvas Annotations Migration
+
+Before running a server build that persists Phase Frames and Sticky Notes, apply `drizzle/0004_canvas_annotations.sql` using the SQL administrator connection if `workflows.canvas_annotations` does not already exist. This additive migration adds `canvas_annotations JSONB NOT NULL DEFAULT '{"phaseFrames":[],"stickyNotes":[]}'::jsonb` to `workflows` without modifying existing workflow graphs.
 
 ### Cloud Run Production Startup Requirements
 

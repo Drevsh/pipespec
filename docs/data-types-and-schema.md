@@ -258,6 +258,9 @@ Wire payloads passed through `src/utils/catalogSerializer.ts` (a pure validator/
 | `MAX_SKILL_ATTACHED_FILES` | `50` | Attached binary files per Skill definition |
 | `MAX_SKILL_RELATIVE_PATH_LENGTH` | `240` chars | Normalized relative POSIX path inside a skill folder |
 | `MAX_SKILL_PACKAGE_TOTAL_BYTES` | `52,428,800` (50 MB) | Total uncompressed byte budget for a packaged Skill `.zip` upload |
+| `MAX_CANVAS_PHASE_FRAMES` / `MAX_CANVAS_STICKY_NOTES` | `100` / `100` | Visual-only phase frames and sticky notes per workflow |
+| `MAX_CANVAS_PHASE_FRAME_MEMBERS` | `200` | Stations grouped in a single phase frame |
+| `MAX_CANVAS_PHASE_FRAME_LABEL_LENGTH` / `MAX_CANVAS_STICKY_NOTE_LENGTH` | `200` / `1,000` chars | Phase frame labels and sticky note body text |
 
 Every mutable catalog entity (`definitions`, `mcp_servers`, `workflows`, `workflow_collections`) stores a deterministic SHA-256 `content_hash` computed over its canonicalized JSON payload in `src/db/catalog.ts`. This hash drives sync change detection, ETag generation, and no-op update suppression.
 
@@ -447,6 +450,7 @@ Schema changes are additive and tracked via Drizzle migrations:
 | `drizzle/0001_workspace_agents.sql` | Adds `extra_agent_ids jsonb NOT NULL DEFAULT '[]'` to `workflow_collections`. |
 | `drizzle/0002_admin_account.sql` | Adds password hashes and admin sessions. Apply through `npm run db:migrate-admin` to transfer ownership and provision the sole admin account safely. |
 | `drizzle/0003_skill_attached_files.sql` | Adds `definitions.attached_files jsonb NOT NULL DEFAULT '[]'` for supporting-file associations, including catalog imports. |
+| `drizzle/0004_canvas_annotations.sql` | Adds `workflows.canvas_annotations jsonb NOT NULL DEFAULT '{"phaseFrames":[],"stickyNotes":[]}'` for visual-only phase frames and sticky notes. |
 | `src/db/migrations/workspace-files.sql` | Idempotent additive migration ensuring `file_ids jsonb NOT NULL DEFAULT '[]'` exists on `workflow_collections`. |
 
 ---
@@ -463,7 +467,7 @@ Browser storage intentionally holds **only** the user's active unsaved working d
 | `pipespec_export_harness` | `useWorkspacePersistence.ts` | Last selected `ExportHarnessPreset` (defaults to `'opencode'`). |
 | `pipespec_panel_layout_v1` | `useWorkspacePersistence.ts` | `{ left: boolean, right: boolean }` sidebar visibility flags. |
 | `pipespec_library_width_v1` / `pipespec_inspector_width_v1` | `EditorWorkspace.tsx` | Custom `{ desktop: number, drawer: number }` pixel widths for resizable editor sidebars. |
-| `pipespec_sidebar_groups_v1` | `LibrarySidebar.tsx` | Expanded/collapsed flags for collapsible Library sidebar sections. |
+| `pipespec_sidebar_groups_v2` | `LibrarySidebar.tsx` | Expanded/collapsed flags for collapsible Library sidebar sections (defaults to Stations expanded). |
 | `pipespec_shared_network_policy_v1` | `networkPolicy.ts` | Browser-local advisory air-gapped `WorkflowNetworkPolicy` (defaults to `{ enabled: true, destinations: [] }`). Synchronized across tabs via `window` `storage` events. |
 | `pipespec_editor_tour_v1` | `tourStorage.ts` | Completion/dismissal marker for the 10-step Interactive Editor Tour (cleared via **Reset local preferences & tour**). |
 | `pipespec_workspace_v2` / `pipespec_pipeline_state_v1` | `workspaceMigrations.ts` | Legacy keys automatically migrated on startup into `pipespec_current_workflow_v3` and removed after save. |

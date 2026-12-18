@@ -30,8 +30,8 @@ This living plan tracks the creation of comprehensive technical documentation an
   - Markdown & YAML frontmatter validation (OpenCode vs. GitHub Copilot / Claude Code rules, station upload review)
   - Pipeline Linter (all 15 diagnostic rules including `missing-skill-file`, severities, and navigation targets)
   - Artifact Contract analysis (`inputs` / `outputs` matching across upstream/downstream stations)
-  - Execution orchestration spec: topological stage sorting, branching conditions (`default`, `on-pass`, `on-fail`, `retry`), approval gates, bounded retries, optional stations, and `.pipespec/runs/<workflow-id>.json` recovery checkpoints
-  - Workflow variables (`{{var}}`), workflow policies (including mandatory policies), advisory air-gapped network policies, MCP server format conversion, and ZIP/JSON/Markdown bundle importer
+  - Execution orchestration spec: topological stage sorting, Mermaid `flowchart LR` topology diagram with station `In:`/`Out:` artifact annotations, branching conditions (`default`, `on-pass`, `on-fail`, `retry`), approval gates, bounded retries, optional stations, and `.pipespec/runs/<workflow-id>.json` recovery checkpoints
+  - Workflow variables (`{{var}}`), workflow policies (including mandatory policies), advisory air-gapped network policies, MCP server format conversion, canvas annotations (phase frames & sticky notes), multi-select bulk station utilities, and ZIP/JSON/Markdown bundle importer
 
 ---
 
@@ -39,11 +39,11 @@ This living plan tracks the creation of comprehensive technical documentation an
 
 - [x] **5. PipeSpec Feature Handbook** (`/docs/handbook.md`)
   - **Getting Started**: Anonymous exploration vs. signed-in collaboration, drafts vs. publishing, and the 10-step Interactive Editor Tour
-  - **Visual Pipeline Editor**: Canvas navigation (pan, zoom, snap, minimap, artifact links, auto-layout), stations, optional stations, drag-and-drop resource assignment, connecting edges/gates/retries, resizing, context menu, undo/redo, discard changes & reload workflow, keyboard shortcuts, `Ctrl+K` Command Palette, and live Diagnostics
-  - **Inspector & Live Preview**: Station Inspector, read-only previews for station/agent/skill definitions, editor-tab actions, Edge Inspector, Workflow Settings, and live `WORKFLOW.md` preview with variable substitution
+  - **Visual Pipeline Editor**: Canvas navigation (pan, zoom, snap, minimap, artifact links, auto-layout), stations, optional stations, canvas annotations (Phase Frames & Sticky Notes), multi-select Bulk Station Inspector (align, distribute, duplicate, delete, batch assign), drag-and-drop resource assignment, connecting edges/gates/retries, resizing, context menu, undo/redo, discard changes & reload workflow, keyboard shortcuts, `Ctrl+K` Command Palette, and live Diagnostics
+  - **Inspector & Live Preview**: Station Inspector, Bulk Station Inspector (`Stations` tab), read-only previews for station/agent/skill definitions, editor-tab actions, Edge Inspector, Workflow Settings, and live `WORKFLOW.md` preview with Mermaid topology & variable substitution
   - **Library Management & Dedicated Editor Tabs**: Creating, editing in full-page Station/Agent/Skill/Policy editor tabs (`Source` / `Split` / `Preview`), filtering, and bulk-uploading Stations, AI Agents, Skills (including packaged `.zip` / `.md + binaries` uploads and Skill editor tab drag-and-drop attachments), Policies (including mandatory policies), MCP Servers, and Binary Files (up to 10 MB; workflow assignment via Editor/Workspaces)
   - **Workflows & Workspaces**: Managing saved workflows, building Workspaces via the 3-step creation wizard, editing Workspaces in the 6-tab editor (`Workflows`, `Agents`, `MCP servers`, `Files`, `Skills`, `Settings`), global vs. workflow-scoped resources, and `?collection=<slug>` shareable links
-  - **Importing & Exporting**: Single-workflow vs. multi-workflow/workspace ZIP & `WORKFLOW.md` export across harness presets (including skill-attached files nested inside skill folders), and importing existing bundles or Markdown specs
+  - **Importing & Exporting**: Single-workflow vs. multi-workflow/workspace ZIP & `WORKFLOW.md` export across harness presets (including skill-attached files nested inside skill folders and one-click Bash/PowerShell CLI `Copy command` via `--workflow` / `-Workflow`), and importing existing bundles or Markdown specs
   - **Settings**: General (Appearance theme mode, Default Target Harness, Canvas Defaults, Reset local preferences & tour), Security (advisory air-gapped network policy with disabled destination controls when policy is off), HTTP Skills Catalogs, and API & Sync key management
 
 ---

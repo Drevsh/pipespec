@@ -45,7 +45,7 @@ PipeSpec distinguishes between:
 2. **Workflow Variables** (`## Workflow Variables`): Declared `{{key}}` placeholders with defaults and descriptions (with optional substitution preview).
 3. **Workflow-Wide Assignments** (`## Workflow-Wide Assignments`): Global AI Agents, Global Skills, Attached Binary/Reference Files, Workflow Policies (including mandatory policies), Advisory Network Policy, and MCP Servers.
 4. **Pipeline Topology** (`## Pipeline Topology`):
-   - Directed transition table (`source -> target`, condition type, approval gate, retry limits)
+   - **Mermaid Flowchart (`src/utils/workflowMermaid.ts`)**: Generates a `flowchart LR` block where each station node includes its label, optional marker (`optional`), and declared `In:` / `Out:` artifact contract lists, with labeled solid (`-->`) and dashed retry (`-.->`) edges carrying condition types (`On pass`, `On fail`, `Retry (max Nx)`) and `Approval gate` tags.
    - **Execution Stages** (`### Execution Stages`): Kahn-style topological stage grouping (excluding `retry` back-edges) identifying parallelizable stages and annotating `(optional)` stations.
 5. **Station Specifications** (`## Station Specifications`): Per-station instructions, assigned agents/skills/files, declared `inputs` / `outputs`, custom runtime notes, and required vs. optional execution status.
 6. **Agent Execution Protocol** (`## Agent Execution Protocol`):
@@ -162,6 +162,17 @@ PipeSpec can import existing repositories, ZIP archives, JSON files, or Markdown
 | `markdown-files` | One or more individual `.md` / `SKILL.md` / `.agent.md` files |
 
 Imports automatically detect the likely `WorkflowHarness`, extract MCP servers, validate frontmatter, auto-layout imported stations when coordinates are absent, and let the user choose between replacing the active canvas or merging into the library.
+
+---
+
+## 8. Canvas Annotations & Multi-Select Bulk Operations
+
+- **Visual-Only Canvas Annotations (`src/utils/canvasAnnotations.ts`, `src/features/canvas/CanvasAnnotationsLayer.tsx`)**:
+  - **Phase Frames** group one or more canvas stations inside a dashed visual container whose bounding box tracks member station positions automatically; deleting stations prunes empty phase frames cleanly.
+  - **Sticky Notes** provide free-positioned, draggable design notes persisted in `workflows.canvas_annotations` and editable `pipeline.json` / workspace backups without altering generated `WORKFLOW.md` execution instructions.
+  - Strict normalization enforces bounded coordinates (`±1,000,000`), max 100 phase frames (up to 200 member stations, 200-char labels), and max 100 sticky notes (1,000-char text).
+- **Bulk Station Actions (`src/utils/bulkStations.ts`)**:
+  - Selecting 2 or more stations (`Shift+Click` or `Shift+Drag` marquee) enables atomic undoable batch operations via the Inspector's **`Stations`** tab: **Duplicate** (preserving internal edges), **Delete** (pruning affected edges and phase frames), **Align left** / **Align top**, **Distribute horizontally** / **Distribute vertically** (3+ stations), and **Assign agent or skill** (filtered by workflow harness compatibility).
 
 ---
 
