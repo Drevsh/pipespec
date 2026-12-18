@@ -48,7 +48,7 @@ export const HARNESS_PRESETS: HarnessPresetMeta[] = [
     label: 'GitHub Copilot',
     shortLabel: 'GitHub Copilot',
     description: 'GitHub Copilot custom .agent.md definitions, agent skills, and .vscode/mcp.json.',
-    layoutHint: '.github/agents/*.agent.md · .github/skills/ · .github/commands/ · .vscode/mcp.json',
+    layoutHint: '.github/agents/*.agent.md · .github/skills/ · .vscode/mcp.json',
     zipSuffix: 'github-copilot',
     validationStandard: 'github-claude',
   },

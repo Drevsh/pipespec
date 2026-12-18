@@ -277,6 +277,10 @@ export function duplicateWorkspaceWorkflow(
     binaryFiles: workspace.binaryFiles || [],
     stations: JSON.parse(JSON.stringify(source.state.stations)),
     edges: JSON.parse(JSON.stringify(source.state.edges)),
+    canvasAnnotations: JSON.parse(JSON.stringify(source.state.canvasAnnotations || {
+      phaseFrames: [],
+      stickyNotes: [],
+    })),
   };
 
   const { workspace: nextWorkspace, record } = addWorkflowToWorkspace(
@@ -310,8 +314,7 @@ export function deleteWorkspaceWorkflow(
 }
 
 /**
- * Serializes a v2 workspace backup with a deduplicated root library (`definitions` & `mcpServers`)
- * and lean per-workflow graphs (`workflow`, `stations`, `edges`).
+ * Serializes a v2 workspace backup with a deduplicated root library and lean per-workflow data.
  */
 export function serializeWorkspaceBackup(workspace: WorkspaceCollection): string {
   return JSON.stringify(
@@ -329,6 +332,7 @@ export function serializeWorkspaceBackup(workspace: WorkspaceCollection): string
         workflow: w.state.workflow,
         stations: w.state.stations,
         edges: w.state.edges,
+        canvasAnnotations: w.state.canvasAnnotations,
       })),
     },
     null,

@@ -48,4 +48,13 @@ test('detects local station, edge, and workflow edits compared to published snap
     workflow: { ...published.workflow, description: 'Updated description' },
   };
   assert.equal(hasWorkflowUnpublishedChanges(updatedWorkflow, published), true);
+
+  const updatedAnnotation = {
+    ...published,
+    canvasAnnotations: {
+      phaseFrames: [],
+      stickyNotes: [{ id: 'note', text: 'Design note', x: 10, y: 20 }],
+    },
+  };
+  assert.equal(hasWorkflowUnpublishedChanges(updatedAnnotation, published), true);
 });

@@ -140,13 +140,12 @@ test('buildExportManifest includes WORKFLOW.md, referenced markdowns, and pipeli
   assert.ok(!fullPaths.includes('pipeline.json'));
 });
 
-test('harness single-workflow bundles include a command for the exported workflow', () => {
+test('single-workflow bundles use a Copilot skill and preserve other harness commands', () => {
   const state = createInitialPipelineState('opencode');
   state.workflow.slug = 'feature-delivery-pipeline';
   for (const [harness, directory] of [
     ['opencode', '.opencode/commands'],
     ['claude-code', '.claude/commands'],
-    ['github-copilot', '.github/commands'],
   ] as const) {
     const entries = buildExportManifest(state, { harness });
     const command = entries.find((entry) => entry.path === `${directory}/feature-delivery-pipeline.md`);
@@ -154,16 +153,47 @@ test('harness single-workflow bundles include a command for the exported workflo
     assert.match(command.content, /^---\ndescription: "Run the feature-delivery-pipeline workflow"\n---\n/);
     assert.match(command.content, /Read `WORKFLOW\.md` from the project root/);
     assert.match(command.content, /approval gates.*recovery protocol/);
-    if (harness === 'github-copilot') {
-      assert.match(command.content, /Use the user's request/);
-      assert.doesNotMatch(command.content, /\$ARGUMENTS/);
-    } else {
-      assert.match(command.content, /\$ARGUMENTS/);
-    }
+    assert.match(command.content, /\$ARGUMENTS/);
     assert.equal(command.sizeBytes, new TextEncoder().encode(command.content).length);
     assert.equal(entries.filter((entry) => /\/commands\//.test(entry.path)).length, 1);
   }
+
+  const copilotEntries = buildExportManifest(state, { harness: 'github-copilot' });
+  const copilotSkill = copilotEntries.find(
+    (entry) => entry.path === '.github/skills/feature-delivery-pipeline/SKILL.md',
+  );
+  assert.ok(copilotSkill);
+  assert.equal(copilotSkill.category, 'skill');
+  assert.match(copilotSkill.content, /^---\nname: feature-delivery-pipeline\ndescription: "Run the feature-delivery-pipeline PipeSpec workflow\."\n---\n/);
+  assert.match(copilotSkill.content, /Read `WORKFLOW\.md` from the project root/);
+  assert.match(copilotSkill.content, /Use the user's request as the workflow request/);
+  assert.equal(copilotSkill.sizeBytes, new TextEncoder().encode(copilotSkill.content).length);
+  assert.equal(copilotEntries.filter((entry) => entry.path.startsWith('.github/commands/')).length, 0);
+
   assert.ok(!buildExportManifest(state, { harness: 'generic' }).some((entry) => /\/commands\//.test(entry.path)));
+});
+
+test('Copilot workflow skill paths avoid collisions with assigned skills', () => {
+  const state = createInitialPipelineState('opencode');
+  state.workflow.slug = 'feature-delivery-pipeline';
+  state.definitions.push({
+    id: 'existing-workflow-skill',
+    kind: 'skill',
+    name: 'Existing workflow skill',
+    filename: 'existing-workflow-skill.md',
+    description: 'Existing skill with a colliding name.',
+    tags: [],
+    content: '---\nname: feature-delivery-pipeline\ndescription: Existing workflow skill\n---\n# Existing skill\n',
+  });
+  state.workflow.globalSkillIds = [...(state.workflow.globalSkillIds || []), 'existing-workflow-skill'];
+
+  const skill = buildExportManifest(state, { harness: 'github-copilot' }).find(
+    (entry) => entry.path === '.github/skills/feature-delivery-pipeline-2/SKILL.md',
+  );
+
+  assert.ok(skill);
+  assert.match(skill.content, /^---\nname: feature-delivery-pipeline-2\n/);
+  assert.match(skill.content, /Read `WORKFLOW\.md` from the project root/);
 });
 
 test('GitHub starter orchestrator exports the agent delegation tool', () => {

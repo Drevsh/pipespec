@@ -780,14 +780,13 @@ export interface ExportBundleOptions {
 }
 
 export function buildWorkflowCommand(
-  harness: Exclude<ExportHarnessPreset, 'generic'>,
+  harness: 'opencode' | 'claude-code',
   workflowId: string,
   markdownPath: string,
 ): ExportFileEntry {
   const commandDirectory = {
     opencode: '.opencode/commands',
     'claude-code': '.claude/commands',
-    'github-copilot': '.github/commands',
   }[harness];
   const instructions = markdownPath === 'WORKFLOW.md'
     ? 'Read `WORKFLOW.md` from the project root and execute the workflow described there.'
@@ -800,15 +799,44 @@ export function buildWorkflowCommand(
     instructions,
     'Follow its station instructions, transitions, approval gates, and execution and recovery protocol.',
     '',
-    ...(harness === 'github-copilot'
-      ? ["Use the user's request as the workflow request."]
-      : ['Workflow request:', '$ARGUMENTS']),
+    'Workflow request:',
+    '$ARGUMENTS',
     '',
   ].join('\n');
   return {
     path: `${commandDirectory}/${workflowId}.md`,
     content,
     category: 'workflow',
+    sizeBytes: new TextEncoder().encode(content).length,
+  };
+}
+
+export function buildWorkflowSkill(
+  workflowId: string,
+  markdownPath: string,
+  usedPaths: Set<string>,
+): ExportFileEntry {
+  const candidatePath = `.github/skills/${workflowId}/SKILL.md`;
+  const path = deduplicateExportPath(candidatePath, usedPaths);
+  const skillName = path.slice('.github/skills/'.length, -'/SKILL.md'.length);
+  const instructions = markdownPath === 'WORKFLOW.md'
+    ? 'Read `WORKFLOW.md` from the project root and follow the workflow described there.'
+    : `Read \`WORKFLOW.md\` and \`${markdownPath}\` from the project root. Follow the workflow described in \`${markdownPath}\`, using any applicable workspace-wide instructions and resources from \`WORKFLOW.md\`.`;
+  const content = [
+    '---',
+    `name: ${skillName}`,
+    `description: "Run the ${workflowId} PipeSpec workflow."`,
+    '---',
+    '',
+    instructions,
+    'Follow its station instructions, transitions, approval gates, and execution and recovery protocol.',
+    "Use the user's request as the workflow request.",
+    '',
+  ].join('\n');
+  return {
+    path,
+    content,
+    category: 'skill',
     sizeBytes: new TextEncoder().encode(content).length,
   };
 }
@@ -911,9 +939,11 @@ export function buildExportManifest(
 
   if (harness !== 'generic') {
     const workflowId = slugify(state.workflow.slug || state.workflow.title.trim() || 'Untitled AI Pipeline');
-    const command = buildWorkflowCommand(harness, workflowId, 'WORKFLOW.md');
-    usedPaths.add(command.path);
-    entries.push(command);
+    const launcher = harness === 'github-copilot'
+      ? buildWorkflowSkill(workflowId, 'WORKFLOW.md', usedPaths)
+      : buildWorkflowCommand(harness, workflowId, 'WORKFLOW.md');
+    usedPaths.add(launcher.path);
+    entries.push(launcher);
   }
 
   // Emit referenced (or all library) binary/reference files under files/<filename>
@@ -972,6 +1002,7 @@ export function buildExportManifest(
         workflow: state.workflow,
         stations: state.stations,
         edges: state.edges,
+        canvasAnnotations: state.canvasAnnotations,
         mcpServers: mcpServersToExport,
         binaryFiles: sortedBinaryFiles.map((asset) => ({
           id: asset.id,

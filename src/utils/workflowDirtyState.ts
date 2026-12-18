@@ -2,11 +2,11 @@ import type { PipelineState } from '../types/pipeline';
 
 /**
  * Produces a deterministic fingerprint of a workflow's authorable content
- * (workflow config, stations, edges) independent of catalog-level lists
+ * (workflow config, stations, edges, and visual annotations) independent of catalog-level lists
  * so published workflows can accurately detect unpublished local edits.
  */
 export function computeWorkflowContentFingerprint(
-  state: Pick<PipelineState, 'workflow' | 'stations' | 'edges'>,
+  state: Pick<PipelineState, 'workflow' | 'stations' | 'edges' | 'canvasAnnotations'>,
 ): string {
   const wf = state.workflow;
   const normalized = {
@@ -52,14 +52,27 @@ export function computeWorkflowContentFingerprint(
       requiresApproval: Boolean(e.requiresApproval),
       approvalPrompt: e.approvalPrompt || '',
     })),
+    canvasAnnotations: {
+      phaseFrames: (state.canvasAnnotations?.phaseFrames || []).map((frame) => ({
+        id: frame.id,
+        label: frame.label,
+        stationIds: [...frame.stationIds],
+      })),
+      stickyNotes: (state.canvasAnnotations?.stickyNotes || []).map((note) => ({
+        id: note.id,
+        text: note.text,
+        x: Math.round(note.x),
+        y: Math.round(note.y),
+      })),
+    },
   };
 
   return JSON.stringify(normalized);
 }
 
 export function hasWorkflowUnpublishedChanges(
-  localState: Pick<PipelineState, 'workflow' | 'stations' | 'edges'>,
-  publishedState: Pick<PipelineState, 'workflow' | 'stations' | 'edges'> | null | undefined,
+  localState: Pick<PipelineState, 'workflow' | 'stations' | 'edges' | 'canvasAnnotations'>,
+  publishedState: Pick<PipelineState, 'workflow' | 'stations' | 'edges' | 'canvasAnnotations'> | null | undefined,
 ): boolean {
   if (!publishedState) return false;
   return (

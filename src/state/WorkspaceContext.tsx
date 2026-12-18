@@ -42,6 +42,7 @@ import {
 } from '../utils/userPreferences';
 import type {
   BinaryFileAsset,
+  CanvasStickyNote,
   CanvasStation,
   DefinitionKind,
   ExportHarnessPreset,
@@ -239,6 +240,17 @@ export interface WorkspaceContextValue
   handleDuplicateStation: (stationId: string) => void;
   handleBulkStations: (stationIds: string[], action: BulkStationAction) => void;
   handleDeleteStation: (stationId: string) => void;
+  handleCreateCanvasPhaseFrame: (stationIds: string[]) => string | undefined;
+  handleAddStationsToCanvasPhaseFrame: (frameId: string, stationIds: string[]) => void;
+  handleRenameCanvasPhaseFrame: (frameId: string, label: string) => void;
+  handleRemoveStationsFromCanvasPhaseFrame: (frameId: string, stationIds: string[]) => void;
+  handleDeleteCanvasPhaseFrame: (frameId: string) => void;
+  handleAddCanvasStickyNote: (x: number, y: number) => string | undefined;
+  handleUpdateCanvasStickyNote: (
+    noteId: string,
+    patch: Partial<Pick<CanvasStickyNote, 'text' | 'x' | 'y'>>,
+  ) => void;
+  handleDeleteCanvasStickyNote: (noteId: string) => void;
   handleAssignToStation: (
     stationId: string,
     defId: string,

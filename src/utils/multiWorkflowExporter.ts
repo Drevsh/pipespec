@@ -26,6 +26,7 @@ import { buildMcpExportFiles, checkMcpServerHarnessCompatibility } from './mcpCo
 import {
   buildExportManifest,
   buildWorkflowCommand,
+  buildWorkflowSkill,
   collectAssignedMcpServers,
   collectReferencedDefinitions,
   generateWorkflowMarkdown,
@@ -483,7 +484,8 @@ export function buildMultiWorkflowExportManifest(
         workflowCount: 1,
         stationCount: mergedDefinitions.filter((d) => d.kind === 'station').length,
         agentCount: mergedDefinitions.filter((d) => d.kind === 'agent').length,
-        skillCount: mergedDefinitions.filter((d) => d.kind === 'skill').length,
+        skillCount: mergedDefinitions.filter((d) => d.kind === 'skill').length +
+          (harness === 'github-copilot' ? 1 : 0),
         policyCount: mergedDefinitions.filter((d) => d.kind === 'workflow').length,
         mcpServerCount: mergedMcpServers.length,
         binaryFileCount: mergedBinaryFiles.length,
@@ -649,7 +651,11 @@ export function buildMultiWorkflowExportManifest(
   entries.push(...workflowEntries);
   if (harness !== 'generic') {
     for (const workflow of workflowMetas) {
-      entries.push(buildWorkflowCommand(harness, workflow.workflowId, workflow.markdownPath));
+      const launcher = harness === 'github-copilot'
+        ? buildWorkflowSkill(workflow.workflowId, workflow.markdownPath, usedPaths)
+        : buildWorkflowCommand(harness, workflow.workflowId, workflow.markdownPath);
+      usedPaths.add(launcher.path);
+      entries.push(launcher);
     }
   }
   entries.push(...definitionEntries);
@@ -723,6 +729,7 @@ export function buildMultiWorkflowExportManifest(
             },
             stations: rec.state.stations,
             edges: rec.state.edges,
+            canvasAnnotations: rec.state.canvasAnnotations,
           })),
           mcpServers: mergedMcpServers,
           binaryFiles: sortedBinaryFiles.map((asset) => ({
@@ -770,7 +777,8 @@ export function buildMultiWorkflowExportManifest(
       workflowCount: records.length,
       stationCount: sortedDefs.filter((d) => d.kind === 'station').length,
       agentCount: sortedDefs.filter((d) => d.kind === 'agent').length,
-      skillCount: sortedDefs.filter((d) => d.kind === 'skill').length,
+      skillCount: sortedDefs.filter((d) => d.kind === 'skill').length +
+        (harness === 'github-copilot' ? workflowMetas.length : 0),
       policyCount: sortedDefs.filter((d) => d.kind === 'workflow').length,
       mcpServerCount: mergedMcpServers.length,
       binaryFileCount: sortedBinaryFiles.length,

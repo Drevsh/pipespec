@@ -99,6 +99,54 @@ test('artifact links are hidden by default and the toolbar indicates when they a
   assert.doesNotMatch(toolbar, /data-testid="canvas-clear-button"/);
 });
 
+test('phase frames and sticky notes render as canvas-only annotations', () => {
+  const state = createInitialPipelineState();
+  const report = lintPipeline(state);
+  const html = renderToStaticMarkup(createElement(PipelineCanvas, {
+    workflowId: 'annotation-test',
+    pipelineState: state,
+    stations: state.stations,
+    edges: state.edges,
+    canvasAnnotations: {
+      phaseFrames: [{
+        id: 'phase-build',
+        label: 'Build phase',
+        stationIds: [state.stations[0].id],
+      }],
+      stickyNotes: [{ id: 'note-design', text: 'Design-only', x: 400, y: 120 }],
+    },
+    definitions: state.definitions,
+    selectedStationId: null,
+    selectedEdgeId: null,
+    onSelectStation: () => {},
+    onSelectEdge: () => {},
+    onMoveStation: () => {},
+    onResizeStation: () => {},
+    onDropNewStation: () => {},
+    onAssignToStation: () => {},
+    onRemoveFromStation: () => {},
+    onConnectStations: () => {},
+    onDeleteStation: () => {},
+    onDuplicateStation: () => {},
+    onEditStationDefinition: () => {},
+    onDeleteEdge: () => {},
+    onOpenLibrary: () => {},
+    onOpenInspector: () => {},
+    onAutoLayout: () => {},
+    onLoadStarterTemplate: () => {},
+    lintReport: report,
+    onFocusLintTarget: () => {},
+    diagnosticsOpen: false,
+    onToggleDiagnostics: () => {},
+    shortcutsOpen: false,
+    onToggleShortcuts: () => {},
+  }));
+  assert.match(html, /data-testid="canvas-phase-frame-phase-build"/);
+  assert.match(html, /value="Build phase"/);
+  assert.match(html, /data-testid="canvas-sticky-note-note-design"/);
+  assert.match(html, /Design-only/);
+});
+
 test('canvas warns on missing inputs and clears warnings when an upstream station provides them', () => {
   const state = createInitialPipelineState();
   const consumer = state.stations.find((station) => station.id === 'st-impl')!;

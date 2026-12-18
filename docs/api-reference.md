@@ -106,7 +106,7 @@ Returns the entire shared catalog in one request, along with the current revisio
     "definitions": [ { "id": "...", "kind": "station", "ownerId": "...", "contentHash": "...", "..." : "..." } ],
     "mcpServers": [ { "id": "...", "key": "github", "ownerId": "...", "..." : "..." } ],
     "binaryFiles": [ { "id": "...", "filename": "arch.pdf", "downloadUrl": "/api/binary-files/.../content" } ],
-    "workflows": [ { "id": "...", "updatedAt": "...", "ownerId": "...", "state": { "workflow": {}, "stations": [], "edges": [] } } ],
+    "workflows": [ { "id": "...", "updatedAt": "...", "ownerId": "...", "state": { "workflow": {}, "stations": [], "edges": [], "canvasAnnotations": { "phaseFrames": [], "stickyNotes": [] } } } ],
     "collections": [ { "id": "...", "name": "...", "slug": "...", "workflowIds": [], "extraAgentIds": [], "extraSkillIds": [], "extraMcpServerIds": [], "fileIds": [] } ],
     "skillCatalogs": [ { "id": "...", "url": "https://..." } ]
   }
@@ -228,7 +228,7 @@ Returns an ordered page of `sync_events` occurring strictly after `sinceRevision
 - **`GET /api/v1/collections/:id/bundle`** — Compiles an entire Workspace (all member workflows plus global Workspace agents, skills, MCP servers, and files) into a unified multi-workflow repository bundle.
   - **Query Parameters**: `harness` (`'opencode' | 'github-copilot' | 'claude-code' | 'generic'`; defaults to `collection.preferredHarness` or auto-detected), `format` (`'json' | 'zip'`).
   - **Validation**: Returns `409 Conflict` with `{ "error": "...", "missing": { ... } }` if any referenced workflow, agent, skill, MCP server, or binary file has been deleted or is unavailable.
-  - **ZIP output**: For multiple workflows, embeds specifications under `workflows/<slug>.md`, shared definitions and files, merged MCP configs, and root `WORKFLOW.md` + `pipelines.json`. A single workflow uses root `WORKFLOW.md` + `pipeline.json`. OpenCode, Claude Code, and GitHub Copilot exports also include workflow command files under their respective `.opencode/commands/`, `.claude/commands/`, and `.github/commands/` directories. GitHub Copilot does not automatically discover `.github/commands/` as slash commands.
+  - **ZIP output**: For multiple workflows, embeds specifications under `workflows/<slug>.md`, shared definitions and files, merged MCP configs, and root `WORKFLOW.md` + `pipelines.json`. A single workflow uses root `WORKFLOW.md` + `pipeline.json`. OpenCode and Claude Code exports include workflow command files under `.opencode/commands/` and `.claude/commands/`; GitHub Copilot exports include one discoverable workflow skill per workflow under `.github/skills/<workflow-id>/SKILL.md`.
 
 ---
 

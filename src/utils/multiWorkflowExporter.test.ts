@@ -33,6 +33,14 @@ test('workspace exports include direct files with zero, one, or multiple workflo
     downloadUrl: 'https://example.com/brief.pdf', tags: [],
   };
   const first = makeRecord('wf-1', 0, 'opencode', { slug: 'first' });
+  first.state.canvasAnnotations = {
+    phaseFrames: [{
+      id: 'phase-workspace',
+      label: 'Build',
+      stationIds: [first.state.stations[0].id],
+    }],
+    stickyNotes: [{ id: 'note-workspace', text: 'Design note', x: 40, y: 80 }],
+  };
   const second = makeRecord('wf-2', 0, 'opencode', { slug: 'second' });
   const mcp = first.state.mcpServers![0];
   for (const records of [[], [first], [first, second]]) {
@@ -50,6 +58,11 @@ test('workspace exports include direct files with zero, one, or multiple workflo
     assert.equal(snapshot.workspace.name, 'Team workspace');
     assert.ok(snapshot.workspace.fileIds.includes(file.id));
     assert.equal(snapshot.binaryFiles[0].id, file.id);
+    if (records.length === 1) {
+      assert.deepEqual(snapshot.canvasAnnotations, first.state.canvasAnnotations);
+    } else if (records.length > 1) {
+      assert.deepEqual(snapshot.workflows[0].canvasAnnotations, first.state.canvasAnnotations);
+    }
     assert.ok(!first.state.workflow.globalBinaryFileIds?.includes(file.id));
   }
   const restricted = buildMultiWorkflowExportManifest([], {
@@ -283,7 +296,6 @@ test('deduplicates colliding workflow slugs cleanly and flags mixed-harness mism
   for (const [harness, directory] of [
     ['opencode', '.opencode/commands'],
     ['claude-code', '.claude/commands'],
-    ['github-copilot', '.github/commands'],
   ] as const) {
     for (const records of [[], [wf1], [wf1, wf2]]) {
       const bundle = buildMultiWorkflowExportManifest(records, { harness });
@@ -293,15 +305,77 @@ test('deduplicates colliding workflow slugs cleanly and flags mixed-harness mism
         assert.ok(command);
         assert.ok(command.content.includes('`WORKFLOW.md`'));
         assert.ok(command.content.includes(`\`${workflow.markdownPath}\``));
-        if (harness !== 'github-copilot') assert.ok(command.content.includes('$ARGUMENTS'));
+        assert.ok(command.content.includes('$ARGUMENTS'));
         assert.equal(command.sizeBytes, new TextEncoder().encode(command.content).length);
       }
+    }
+  }
+  for (const records of [[], [wf1], [wf1, wf2]]) {
+    const bundle = buildMultiWorkflowExportManifest(records, { harness: 'github-copilot' });
+    const launchSkills = bundle.entries.filter(
+      (entry) =>
+        entry.category === 'skill' &&
+        entry.path.startsWith('.github/skills/') &&
+        entry.content.includes("Use the user's request as the workflow request."),
+    );
+    assert.equal(launchSkills.length, records.length);
+    assert.equal(
+      bundle.summary.skillCount,
+      bundle.mergedDefinitions.filter((definition) => definition.kind === 'skill').length + records.length,
+    );
+    assert.equal(bundle.entries.filter((entry) => entry.path.startsWith('.github/commands/')).length, 0);
+    for (const workflow of bundle.workflows) {
+      const skill = launchSkills.find(
+        (entry) => entry.path === `.github/skills/${workflow.workflowId}/SKILL.md`,
+      );
+      assert.ok(skill);
+      assert.match(skill.content, new RegExp(`name: ${workflow.workflowId}\\n`));
+      assert.ok(skill.content.includes(`\`${workflow.markdownPath}\``));
+      assert.ok(skill.content.includes(
+        workflow.markdownPath === 'WORKFLOW.md'
+          ? 'follow the workflow described there'
+          : 'Follow the workflow described',
+      ));
+      assert.equal(skill.sizeBytes, new TextEncoder().encode(skill.content).length);
     }
   }
   assert.ok(!buildMultiWorkflowExportManifest([wf1, wf2], { harness: 'generic' }).entries
     .some((entry) => /\/commands\//.test(entry.path)));
   assert.equal(result.harnessMismatches.length, 1);
   assert.equal(result.harnessMismatches[0].workflowId, 'release-flow-2');
+});
+
+test('Copilot workflow-launch skills avoid collisions with shared skills', () => {
+  const first = makeRecord('wf-1', 0, 'opencode', { slug: 'shared-skill' });
+  const second = makeRecord('wf-2', 1, 'opencode', { slug: 'another-flow' });
+  const sharedSkill = {
+    id: 'shared-skill-definition',
+    kind: 'skill' as const,
+    name: 'Existing shared skill',
+    filename: 'existing-shared-skill.md',
+    description: 'Existing skill with a colliding name.',
+    tags: [],
+    content: '---\nname: shared-skill\ndescription: Existing shared skill\n---\n# Existing skill\n',
+  };
+
+  const result = buildMultiWorkflowExportManifest([first, second], {
+    harness: 'github-copilot',
+    extraDefinitions: [sharedSkill],
+  });
+  const launchSkills = result.entries.filter(
+    (entry) =>
+      entry.category === 'skill' &&
+      entry.content.includes("Use the user's request as the workflow request."),
+  );
+  const collided = launchSkills.find(
+    (entry) => entry.path === '.github/skills/shared-skill-2/SKILL.md',
+  );
+
+  assert.equal(launchSkills.length, 2);
+  assert.ok(collided);
+  assert.match(collided.content, /^---\nname: shared-skill-2\n/);
+  assert.ok(collided.content.includes('`workflows/shared-skill.md`'));
+  assert.equal(result.summary.skillCount, result.mergedDefinitions.filter((definition) => definition.kind === 'skill').length + 2);
 });
 
 test('includes collection name and description in merged WORKFLOW.md index and pipelines.json', () => {

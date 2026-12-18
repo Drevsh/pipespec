@@ -18,6 +18,7 @@ import {
 import { validateDefinitionFrontmatter } from '../utils/frontmatterValidator';
 import { parseMarkdownDefinition } from '../utils/markdownParser';
 import { sanitizeSkillAttachedFiles } from '../utils/skillAttachments';
+import { pruneCanvasAnnotations } from '../utils/canvasAnnotations';
 import { parseSkillUploadFiles } from '../utils/skillPackageUpload';
 import {
   analyzeStationUpload,
@@ -523,8 +524,15 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
         if (!removed) return;
         commitState(
           (prev) => {
+            const stations = prev.stations
+              .filter((s) => s.definitionId !== defId)
+              .map((s) => ({
+                ...s,
+                agentIds: s.agentIds.filter((id) => id !== defId),
+                skillIds: s.skillIds.filter((id) => id !== defId),
+              }));
             const remainingStationIds = new Set(
-              prev.stations.filter((s) => s.definitionId !== defId).map((s) => s.id),
+              stations.map((s) => s.id),
             );
             return {
               ...prev,
@@ -541,17 +549,12 @@ export function useLibraryHandlers(deps: UseLibraryHandlersDeps) {
                 ),
               },
               definitions: prev.definitions.filter((d) => d.id !== defId),
-              stations: prev.stations
-                .filter((s) => s.definitionId !== defId)
-                .map((s) => ({
-                  ...s,
-                  agentIds: s.agentIds.filter((id) => id !== defId),
-                  skillIds: s.skillIds.filter((id) => id !== defId),
-                })),
+              stations,
               edges: prev.edges.filter(
                 (e) =>
                   remainingStationIds.has(e.sourceId) && remainingStationIds.has(e.targetId),
               ),
+              canvasAnnotations: pruneCanvasAnnotations(prev.canvasAnnotations, stations),
             };
           },
           targetDef ? `Delete ${targetDef.name}` : 'Delete definition',

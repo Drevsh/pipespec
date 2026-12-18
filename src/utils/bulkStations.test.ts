@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createInitialPipelineState } from '../data/starterLibrary';
+import type { PipelineState } from '../types/pipeline';
 import { applyBulkStationAction } from './bulkStations';
 import { commitHistoryChange, createHistoryState, redoHistory, undoHistory } from './historyReducer';
 
-function fixture() {
+function fixture(): PipelineState {
   const state = createInitialPipelineState();
   return {
     ...state,
@@ -17,6 +18,10 @@ function fixture() {
       { id: 'ab', sourceId: 'a', targetId: 'b', label: 'artifact' },
       { id: 'bc', sourceId: 'b', targetId: 'c' },
     ],
+    canvasAnnotations: {
+      phaseFrames: [{ id: 'frame', label: 'Build', stationIds: ['a', 'c'] }],
+      stickyNotes: [{ id: 'note', text: 'Keep', x: 1, y: 2 }],
+    },
   };
 }
 
@@ -42,6 +47,8 @@ test('delete removes incident edges; assignments and geometry changes skip no-op
   const removed = applyBulkStationAction(state, ['a', 'b'], { kind: 'delete' }, id);
   assert.deepEqual(removed.stations.map((station) => station.id), ['c']);
   assert.deepEqual(removed.edges, []);
+  assert.deepEqual(removed.canvasAnnotations?.phaseFrames[0].stationIds, ['c']);
+  assert.deepEqual(removed.canvasAnnotations?.stickyNotes, state.canvasAnnotations?.stickyNotes);
   const assigned = applyBulkStationAction(state, ['a', 'b'], { kind: 'assign', definitionKind: 'skill', definitionId: 'new-skill' }, id);
   assert.ok(assigned.stations[0].skillIds.includes('new-skill'));
   assert.ok(assigned.stations[1].skillIds.includes('new-skill'));

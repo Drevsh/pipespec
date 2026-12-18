@@ -335,6 +335,9 @@ export function normalizeWorkflowWriteInput(
         edges: Array.isArray(nestedState.edges)
           ? (nestedState.edges as SavedWorkflowRecord['state']['edges'])
           : [],
+        canvasAnnotations: nestedState.canvasAnnotations as
+          | SavedWorkflowRecord['state']['canvasAnnotations']
+          | undefined,
       },
     };
   } else {
@@ -409,6 +412,9 @@ export function normalizeWorkflowWriteInput(
         edges: Array.isArray(body.edges)
           ? (body.edges as SavedWorkflowRecord['state']['edges'])
           : [],
+        canvasAnnotations: body.canvasAnnotations as
+          | SavedWorkflowRecord['state']['canvasAnnotations']
+          | undefined,
       },
     };
   }

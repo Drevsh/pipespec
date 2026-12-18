@@ -15,6 +15,14 @@ import {
 
 test('workspaceStore supports adding, switching, duplicating, and deleting workflows while guarding last workflow', () => {
   const initial = createInitialPipelineState('opencode');
+  initial.canvasAnnotations = {
+    phaseFrames: [{
+      id: 'phase-copy',
+      label: 'Copy me',
+      stationIds: [initial.stations[0].id],
+    }],
+    stickyNotes: [{ id: 'note-copy', text: 'Copy me too', x: 15, y: 30 }],
+  };
   let ws = createInitialWorkspace(initial, '2026-12-04T00:00:00.000Z', 'wf-1');
 
   assert.equal(ws.version, 2);
@@ -48,6 +56,7 @@ test('workspaceStore supports adding, switching, duplicating, and deleting workf
   const dup = duplicateWorkspaceWorkflow(ws, 'wf-1', '2026-12-04T03:00:00.000Z');
   assert.ok(dup.record);
   assert.equal(dup.record.state.workflow.title, 'Updated Feature Pipeline (Copy)');
+  assert.deepEqual(dup.record.state.canvasAnnotations, initial.canvasAnnotations);
   ws = dup.workspace;
   assert.equal(ws.workflows.length, 3);
   assert.equal(ws.activeWorkflowId, dup.record.id);
@@ -90,6 +99,14 @@ test('workspaceStore shares edited definitions and MCP servers across all workfl
 
 test('workspaceStore serializes compact v2 backups and parses round-trip cleanly', () => {
   const s1 = createInitialPipelineState('opencode');
+  s1.canvasAnnotations = {
+    phaseFrames: [{
+      id: 'phase-backup',
+      label: 'Release gate',
+      stationIds: [s1.stations[0].id],
+    }],
+    stickyNotes: [{ id: 'note-backup', text: 'Review checkpoint', x: 120, y: 240 }],
+  };
   const s2 = createInitialPipelineState('github-claude');
   s2.workflow.title = 'Second Pipeline';
 
@@ -109,6 +126,7 @@ test('workspaceStore serializes compact v2 backups and parses round-trip cleanly
   assert.equal(parsed.workspace.version, 2);
   assert.equal(parsed.workspace.workflows.length, 2);
   assert.equal(parsed.workspace.activeWorkflowId, 'wf-b');
+  assert.deepEqual(parsed.workspace.workflows.find((workflow) => workflow.id === 'wf-a')?.state.canvasAnnotations, s1.canvasAnnotations);
 
   const invalid = parseWorkspaceBackup('{"foo":"bar"}');
   assert.ok('error' in invalid);

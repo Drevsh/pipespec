@@ -116,7 +116,27 @@ export interface PipelineEdge {
   requiresApproval?: boolean;    // Human-in-the-loop approval gate before target station
   approvalPrompt?: string;       // Optional prompt shown at the approval gate
 }
+
+export interface CanvasPhaseFrame {
+  id: string;
+  label: string;
+  stationIds: string[];          // Existing canvas stations; bounds follow their positions
+}
+
+export interface CanvasStickyNote {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+}
+
+export interface CanvasAnnotations {
+  phaseFrames: CanvasPhaseFrame[];
+  stickyNotes: CanvasStickyNote[];
+}
 ```
+
+`CanvasAnnotations` is visual-only metadata. It is persisted and included in editable `pipeline.json`/workspace backups, but is not part of generated execution Markdown.
 
 ### `WorkflowConfig`, `WorkflowVariable` & `WorkflowNetworkPolicy`
 
@@ -166,6 +186,7 @@ export interface PipelineState {
   workflow: WorkflowConfig;
   stations: CanvasStation[];
   edges: PipelineEdge[];
+  canvasAnnotations?: CanvasAnnotations;
   definitions: MarkdownDefinition[];
   mcpServers?: McpServerConfig[];
   binaryFiles?: BinaryFileAsset[];
@@ -351,6 +372,7 @@ Stores published visual pipelines.
 | `network_policy_json` | `text` | nullable | Optional serialized `WorkflowNetworkPolicy` |
 | `stations` | `jsonb` | `DEFAULT '[]' NOT NULL` | `CanvasStation[]` |
 | `edges` | `jsonb` | `DEFAULT '[]' NOT NULL` | `PipelineEdge[]` |
+| `canvas_annotations` | `jsonb` | `DEFAULT '{"phaseFrames":[],"stickyNotes":[]}' NOT NULL` | Visual-only `CanvasAnnotations` |
 | `client_updated_at` | `text` | `NOT NULL` | Client-supplied ISO timestamp |
 | `content_hash` | `text` | `NOT NULL` | SHA-256 canonical digest |
 | `created_at` / `updated_at` | `timestamp` | `DEFAULT now() NOT NULL` | Server audit timestamps |
@@ -435,7 +457,7 @@ Browser storage intentionally holds **only** the user's active unsaved working d
 
 | `localStorage` Key | Managed By | Contents |
 | --- | --- | --- |
-| `pipespec_current_workflow_v3` | `useWorkspacePersistence.ts` | Active local draft (`{ id, updatedAt, workflow, stations, edges }`), saved with a 250 ms debounce and flushed on `beforeunload`. |
+| `pipespec_current_workflow_v3` | `useWorkspacePersistence.ts` | Active local draft (`{ id, updatedAt, workflow, stations, edges, canvasAnnotations? }`), saved with a 250 ms debounce and flushed on `beforeunload`. |
 | `pipespec_user_preferences_v1` | `userPreferences.ts` | Local UI preferences: `themeMode` (`'system' \| 'light' \| 'dark'`), `defaultTargetHarness` (`'opencode' \| 'github-claude'`), and `canvasDefaults` (`snapToGrid`, `showMinimap`, `showArtifactLinks`, `expandStationIo`). Automatically migrates legacy `pipespec_theme` on first load. |
 | `pipespec_theme` | `userPreferences.ts` | Legacy compatibility mirror (`'light'` or `'dark'`; removed when `themeMode === 'system'`). |
 | `pipespec_export_harness` | `useWorkspacePersistence.ts` | Last selected `ExportHarnessPreset` (defaults to `'opencode'`). |

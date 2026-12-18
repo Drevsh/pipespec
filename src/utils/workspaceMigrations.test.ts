@@ -127,3 +127,28 @@ test('normalizePipelineState migrates legacy starter agent frontmatter automatic
   const migratedAgent = normalized.definitions.find((d) => d.id === firstAgent.id)!;
   assert.equal(migratedAgent.content, firstAgent.content);
 });
+
+test('legacy workflows default to empty annotations and normalization removes dangling frame members', () => {
+  const state = createInitialPipelineState();
+  const legacy = { ...state } as typeof state & { canvasAnnotations?: unknown };
+  delete legacy.canvasAnnotations;
+  assert.deepEqual(normalizePipelineState(legacy).canvasAnnotations, {
+    phaseFrames: [],
+    stickyNotes: [],
+  });
+
+  const normalized = normalizePipelineState({
+    ...state,
+    canvasAnnotations: {
+      phaseFrames: [{
+        id: 'phase',
+        label: 'Build',
+        stationIds: [state.stations[0].id, 'deleted-station'],
+      }],
+      stickyNotes: [],
+    },
+  });
+  assert.deepEqual(normalized.canvasAnnotations?.phaseFrames[0].stationIds, [
+    state.stations[0].id,
+  ]);
+});

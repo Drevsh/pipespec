@@ -11,6 +11,7 @@ import {
   timestamp,
 } from 'drizzle-orm/pg-core';
 import type {
+  CanvasAnnotations,
   CanvasStation,
   PipelineEdge,
   SkillAttachedFile,
@@ -112,6 +113,10 @@ export const workflows = pgTable('workflows', {
   networkPolicyJson: text('network_policy_json'),
   stations: jsonb('stations').$type<CanvasStation[]>().notNull().default([]),
   edges: jsonb('edges').$type<PipelineEdge[]>().notNull().default([]),
+  canvasAnnotations: jsonb('canvas_annotations')
+    .$type<CanvasAnnotations>()
+    .notNull()
+    .default({ phaseFrames: [], stickyNotes: [] }),
   clientUpdatedAt: text('client_updated_at').notNull(),
   contentHash: text('content_hash').notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),

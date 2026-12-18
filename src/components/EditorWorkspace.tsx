@@ -117,6 +117,14 @@ export function EditorWorkspace() {
     handleDuplicateStation,
     handleBulkStations,
     handleDeleteStation,
+    handleCreateCanvasPhaseFrame,
+    handleAddStationsToCanvasPhaseFrame,
+    handleRenameCanvasPhaseFrame,
+    handleRemoveStationsFromCanvasPhaseFrame,
+    handleDeleteCanvasPhaseFrame,
+    handleAddCanvasStickyNote,
+    handleUpdateCanvasStickyNote,
+    handleDeleteCanvasStickyNote,
     handleAssignToStation,
     handleRemoveFromStation,
     handleToggleSelectedStationDefinition,
@@ -384,6 +392,7 @@ export function EditorWorkspace() {
           pipelineState={state}
           stations={state.stations}
           edges={state.edges}
+          canvasAnnotations={state.canvasAnnotations}
           definitions={state.definitions}
           binaryFiles={state.binaryFiles || []}
           selectedStationId={ui.selectedStationId}
@@ -424,6 +433,14 @@ export function EditorWorkspace() {
           onRemoveBinaryFileFromStation={handleRemoveBinaryFileFromStation}
           onConnectStations={handleConnectStations}
           onDeleteStation={handleDeleteStation}
+          onCreateCanvasPhaseFrame={handleCreateCanvasPhaseFrame}
+          onAddStationsToCanvasPhaseFrame={handleAddStationsToCanvasPhaseFrame}
+          onRenameCanvasPhaseFrame={handleRenameCanvasPhaseFrame}
+          onRemoveStationsFromCanvasPhaseFrame={handleRemoveStationsFromCanvasPhaseFrame}
+          onDeleteCanvasPhaseFrame={handleDeleteCanvasPhaseFrame}
+          onAddCanvasStickyNote={handleAddCanvasStickyNote}
+          onUpdateCanvasStickyNote={handleUpdateCanvasStickyNote}
+          onDeleteCanvasStickyNote={handleDeleteCanvasStickyNote}
           onDuplicateStation={handleDuplicateStation}
           onEditStationDefinition={(definition) =>
             openModal({ type: 'definition', definition, defaultKind: 'station' })

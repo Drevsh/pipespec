@@ -29,6 +29,13 @@
       "when": 1797323900262,
       "tag": "0003_skill_attached_files",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797578840895,
+      "tag": "0004_canvas_annotations",
+      "breakpoints": true
     }
   ]
 }

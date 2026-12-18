@@ -1,5 +1,6 @@
 import type {
   BinaryFileAsset,
+  CanvasAnnotations,
   CanvasStation,
   CollectionHarnessPreference,
   DefinitionKind,
@@ -24,6 +25,10 @@ import { sanitizeSkillAttachedFiles } from './skillAttachments.ts';
 import { slugify } from './markdownParser.ts';
 import { normalizeMcpServer } from './mcpConfig.ts';
 import { normalizeDefinitionsList } from './workspaceMigrations.ts';
+import {
+  MAX_CANVAS_STICKY_NOTE_LENGTH,
+  normalizeCanvasAnnotations,
+} from './canvasAnnotations.ts';
 import { NetworkPolicyError, parseNetworkPolicy } from './networkPolicy.ts';
 import type { SavedWorkflowRecord } from './workspaceStore.ts';
 
@@ -45,6 +50,9 @@ export const CATALOG_LIMITS = {
   maxVariables: 100,
   maxStations: 200,
   maxEdges: 400,
+  maxCanvasPhaseFrames: 100,
+  maxCanvasStickyNotes: 100,
+  maxCanvasStickyNoteLength: MAX_CANVAS_STICKY_NOTE_LENGTH,
   maxClientUpdatedAtLength: 64,
 } as const;
 
@@ -174,6 +182,7 @@ export interface SerializedWorkflowData {
   networkPolicyJson?: string;
   stations: CanvasStation[];
   edges: PipelineEdge[];
+  canvasAnnotations: CanvasAnnotations;
   clientUpdatedAt: string;
 }
 
@@ -396,6 +405,28 @@ function sanitizeEdges(edges: PipelineEdge[] | undefined): PipelineEdge[] {
   return out;
 }
 
+function sanitizeCanvasAnnotations(
+  annotations: unknown,
+  stations: CanvasStation[],
+): CanvasAnnotations {
+  const normalized = normalizeCanvasAnnotations(annotations, stations);
+  const phaseFrameIds = new Set<string>();
+  const phaseFrames = normalized.phaseFrames.flatMap((frame) => {
+    const id = sanitizeCatalogId(frame.id, 'phase');
+    if (phaseFrameIds.has(id)) return [];
+    phaseFrameIds.add(id);
+    return [{ ...frame, id }];
+  }).slice(0, CATALOG_LIMITS.maxCanvasPhaseFrames);
+  const stickyNoteIds = new Set<string>();
+  const stickyNotes = normalized.stickyNotes.flatMap((note) => {
+    const id = sanitizeCatalogId(note.id, 'note');
+    if (stickyNoteIds.has(id)) return [];
+    stickyNoteIds.add(id);
+    return [{ ...note, id }];
+  }).slice(0, CATALOG_LIMITS.maxCanvasStickyNotes);
+  return { phaseFrames, stickyNotes };
+}
+
 export function serializeWorkflowForFirestore(
   record: SavedWorkflowRecord,
   ownerId: string,
@@ -421,6 +452,7 @@ export function serializeWorkflowForFirestore(
       ? rawTemplateId.slice(0, CATALOG_LIMITS.maxIdLength)
       : '';
 
+  const stations = sanitizeStations(record.state.stations);
   return {
     id: safeId,
     ownerId,
@@ -442,8 +474,9 @@ export function serializeWorkflowForFirestore(
     inlineDefinitions: Boolean(wf.inlineDefinitions),
     variables: sanitizeVariables(wf.variables),
     ...(networkPolicy ? { networkPolicyJson: JSON.stringify(networkPolicy) } : {}),
-    stations: sanitizeStations(record.state.stations),
+    stations,
     edges: sanitizeEdges(record.state.edges),
+    canvasAnnotations: sanitizeCanvasAnnotations(record.state.canvasAnnotations, stations),
     clientUpdatedAt: clampString(
       record.updatedAt || new Date().toISOString(),
       CATALOG_LIMITS.maxClientUpdatedAtLength,
@@ -486,6 +519,7 @@ export function deserializeWorkflowFromFirestore(
     if (!networkPolicy) throw new NetworkPolicyError('Invalid published workflow network policy.');
   }
 
+  const stations = sanitizeStations(raw.stations as CanvasStation[] | undefined);
   return {
     id: raw.id,
     updatedAt:
@@ -517,8 +551,9 @@ export function deserializeWorkflowFromFirestore(
       definitions,
       mcpServers,
       binaryFiles,
-      stations: sanitizeStations(raw.stations as CanvasStation[] | undefined),
+      stations,
       edges: sanitizeEdges(raw.edges as PipelineEdge[] | undefined),
+      canvasAnnotations: sanitizeCanvasAnnotations(raw.canvasAnnotations, stations),
     },
   };
 }

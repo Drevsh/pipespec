@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import type {
+  CanvasAnnotations,
   CanvasStation,
   DefinitionKind,
   MarkdownDefinition,
@@ -28,6 +29,7 @@ import {
 import { autoLayoutStations } from './workflowGenerator';
 import { sanitizeVariableKey } from './workflowVariables';
 import { parseNetworkPolicy } from './networkPolicy';
+import { normalizeCanvasAnnotations } from './canvasAnnotations';
 import { applyMandatoryWorkflowPolicies } from './workflowPolicies';
 import {
   parseWorkspaceBackup,
@@ -57,6 +59,7 @@ export interface ParsedImportBundle {
   workflow?: Partial<WorkflowConfig>;
   stations?: CanvasStation[];
   edges?: PipelineEdge[];
+  canvasAnnotations?: CanvasAnnotations;
   workspaceBackup?: WorkspaceCollection;
   warnings: string[];
   filePaths: string[];
@@ -449,7 +452,14 @@ export function analyzeImportedFiles(
       throw new Error(parsedBackup.error);
     }
     if (parsedJson && typeof parsedJson === 'object' && 'workflow' in parsedJson && 'stations' in parsedJson && 'edges' in parsedJson) {
-      const parsed = parsedJson as { workflow: WorkflowConfig; stations: CanvasStation[]; edges: PipelineEdge[]; targetHarness?: string; mcpServers?: McpServerConfig[] };
+      const parsed = parsedJson as {
+        workflow: WorkflowConfig;
+        stations: CanvasStation[];
+        edges: PipelineEdge[];
+        canvasAnnotations?: CanvasAnnotations;
+        targetHarness?: string;
+        mcpServers?: McpServerConfig[];
+      };
       if (parsed.workflow && Array.isArray(parsed.stations) && Array.isArray(parsed.edges)) {
         parseNetworkPolicy(parsed.workflow.networkPolicy);
         const detectedHarness: WorkflowHarness =
@@ -472,6 +482,7 @@ export function analyzeImportedFiles(
           },
           stations: parsed.stations,
           edges: parsed.edges,
+          canvasAnnotations: parsed.canvasAnnotations,
           warnings: [],
           filePaths,
         };
@@ -509,6 +520,7 @@ export function analyzeImportedFiles(
     workflow?: Partial<WorkflowConfig>;
     stations?: CanvasStation[];
     edges?: PipelineEdge[];
+    canvasAnnotations?: CanvasAnnotations;
     mcpServers?: McpServerConfig[];
     definitions?: { id: string; kind: DefinitionKind; name: string; filename: string; path: string; mandatory?: boolean }[];
   } | null = null;
@@ -654,6 +666,7 @@ export function analyzeImportedFiles(
       },
       stations: snapshotJson.stations,
       edges: snapshotJson.edges,
+      canvasAnnotations: snapshotJson.canvasAnnotations,
       warnings,
       filePaths,
     };
@@ -985,11 +998,13 @@ export function buildPipelineStateFromImport(
     networkPolicy: parseNetworkPolicy(bundle.workflow?.networkPolicy),
   };
 
+  const stations = bundle.stations ? bundle.stations.map((station) => ({ ...station })) : [];
   return applyMandatoryWorkflowPolicies({
     workflow,
     definitions: mergedDefinitions,
     mcpServers: mergedMcpServers,
-    stations: bundle.stations ? bundle.stations.map((s) => ({ ...s })) : [],
+    stations,
     edges: bundle.edges ? bundle.edges.map((e) => ({ ...e })) : [],
+    canvasAnnotations: normalizeCanvasAnnotations(bundle.canvasAnnotations, stations),
   });
 }

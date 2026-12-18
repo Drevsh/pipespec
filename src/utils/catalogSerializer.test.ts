@@ -67,6 +67,35 @@ test('optional station settings survive catalog round trips without changing leg
   assert.deepEqual(restored?.state.stations.map((station) => station.optional), record.state.stations.map((station) => station.optional));
 });
 
+test('published workflows round-trip canvas annotations and remove dangling station membership', () => {
+  const record = createInitialWorkspace(createInitialPipelineState()).workflows[0];
+  record.state.canvasAnnotations = {
+    phaseFrames: [{
+      id: 'phase-build',
+      label: 'Build',
+      stationIds: [record.state.stations[0].id, 'deleted-station'],
+    }],
+    stickyNotes: [{ id: 'note-design', text: 'Design-only', x: 80, y: 120 }],
+  };
+  const serialized = serializeWorkflowForFirestore(record, 'owner');
+  assert.deepEqual(serialized.canvasAnnotations.phaseFrames[0].stationIds, [
+    record.state.stations[0].id,
+  ]);
+  const restored = deserializeWorkflowFromFirestore(
+    { ...serialized },
+    record.state.definitions,
+    [],
+  );
+  assert.deepEqual(restored?.state.canvasAnnotations, {
+    phaseFrames: [{
+      id: 'phase-build',
+      label: 'Build',
+      stationIds: [record.state.stations[0].id],
+    }],
+    stickyNotes: [{ id: 'note-design', text: 'Design-only', x: 80, y: 120 }],
+  });
+});
+
 test('workflow network policy survives catalog serialization and rejects corrupt data', () => {
   const record = createInitialWorkspace(createInitialPipelineState()).workflows[0];
   record.state.workflow.networkPolicy = {

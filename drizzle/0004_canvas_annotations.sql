@@ -1,0 +1,1 @@
+ALTER TABLE "workflows" ADD COLUMN "canvas_annotations" jsonb DEFAULT '{"phaseFrames":[],"stickyNotes":[]}'::jsonb NOT NULL;

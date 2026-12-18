@@ -142,6 +142,7 @@ The canvas renders your stations and directed edges on a smooth, pannable, zooma
 - **Magnetic Alignment Guides**: Dragging a station automatically displays subtle alignment guide lines and snaps gently when its edges or center align with neighboring stations.
 - **Resizing Cards**: Drag the vertical resize handle on the right edge of a hovered or selected station card to adjust its width; cards stay neatly readable even with long file paths or artifact names.
 - **Artifact Dependency Links Overlay**: Enable **Artifact links** inside the bottom toolbar's **`View`** menu to overlay dashed teal dependency arcs tracing where each station's required input artifact is produced upstream—even across intermediate stations.
+- **Phase Frames & Sticky Notes**: Right-click empty canvas space and choose **Group selected stations in a phase frame** to add a visual-only labeled grouping around selected stations. Edit its label in place; right-click the frame to add or remove selected stations, or delete the frame. Choose **Add sticky note here** to place a free-position note; drag its header to move it and edit its text directly. These annotations are saved with the workflow and editable exports, but never affect execution or generated `WORKFLOW.md`.
 ### Canvas Bottom Toolbar & Collapsible Minimap
 
 The unified floating toolbar along the bottom of the canvas groups high-frequency navigation controls up front and tucks display toggles into a clean **`View`** popover:
@@ -161,7 +162,7 @@ The unified floating toolbar along the bottom of the canvas groups high-frequenc
 - **Multi-Select**: Hold **`Shift` + Click** stations to toggle them in your selection, or **`Shift` + Drag** on empty canvas space to draw a selection marquee box.
 - **Copy & Paste Subgraphs (`Ctrl/Cmd+C` / `Ctrl/Cmd+V`)**: Copy one or more selected stations and paste them onto the canvas in a single undoable transaction, preserving all internal connecting edges and generating unique labels.
 - **Bulk Toolbar**: When 2 or more stations are selected, a floating bulk action bar lets you **Move** them together, **Align** (top, middle, bottom, left), **Distribute** evenly horizontally or vertically, **Duplicate** the selected subgraph, **Batch-Assign** an Agent or Skill to all selected stations at once, or **Delete** them in one transaction.
-- **Right-Click Context Menu**: Right-click a station card to inspect it, use **Edit station** to open its Markdown definition in an editor tab, duplicate it, start a connection, view diagnostics, or delete it. **Edit station** is disabled if the station definition is unavailable. Right-click empty canvas space for layout and library actions.
+- **Right-Click Context Menu**: Right-click a station card to inspect it, use **Edit station** to open its Markdown definition in an editor tab, duplicate it, start a connection, view diagnostics, group the selection, or delete it. **Edit station** is disabled if the station definition is unavailable. Right-click empty canvas space for layout and library actions, phase frames, or sticky notes.
 
 ---
 
@@ -494,7 +495,7 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
    - **PipeSpec** (`Generic`): Standard root-level layout (`WORKFLOW.md`, `agents/`, `skills/<slug>/SKILL.md` + attached skill files, `stations/`, `policies/`, `files/`, `pipeline.json`).
    - **OpenCode**: Native `.opencode/` structure (`.opencode/agents/<slug>.md`, `.opencode/skills/<slug>/SKILL.md` + attached skill files, `.opencode/commands/<workflow-id>.md`, `opencode.json`, `WORKFLOW.md`). After extracting the bundle into the project root, run the workflow in OpenCode with `/<workflow-id>`, for example `/feature-delivery-pipeline Build a login page`. Arguments are passed to the workflow as the request.
    - **Claude Code**: Native `.claude/` structure (`.claude/agents/<slug>.md`, `.claude/skills/<slug>/SKILL.md` + attached skill files, `.claude/commands/<workflow-id>.md`, `.mcp.json`, `WORKFLOW.md`). Run the workflow with `/<workflow-id>`; arguments are passed to it as the request.
-   - **GitHub Copilot**: `.github/` structure (`.github/agents/<slug>.agent.md`, `.github/skills/<slug>/SKILL.md` + attached skill files, `.github/commands/<workflow-id>.md`, `.vscode/mcp.json`, `WORKFLOW.md`). The command file is a reusable prompt, but Copilot does not automatically discover `.github/commands/` as slash commands; provide its contents to Copilot along with your request.
+   - **GitHub Copilot**: `.github/` structure (`.github/agents/<slug>.agent.md`, `.github/skills/<slug>/SKILL.md` + attached skill files and one workflow-launch skill at `.github/skills/<workflow-id>/SKILL.md`, `.vscode/mcp.json`, `WORKFLOW.md`). Invoke the workflow skill as a Copilot skill; its instructions read the matching exported workflow specification and use your request as the workflow input.
 2. **Check the Validation Banner**: Directly under the harness buttons, PipeSpec displays real-time frontmatter compliance (e.g., `✓ 7/7 agents & skills valid for OpenCode`) so you know before downloading whether every exported file satisfies the target harness's schema.
 3. **Configure Export Options**:
    - **`Include unused library files`**: Bundles compatible catalog items even if they are not currently placed on the canvas.
@@ -520,7 +521,7 @@ Click **`Export Bundle`** in the top-right corner of the top bar from any view t
 From a Workspace's header or Settings tab, click **Export Workspace** to download a unified multi-workflow `.zip`:
 - Root `WORKFLOW.md` acts as a master index linking every member workflow.
 - When the bundle contains multiple workflows, individual specifications live under `workflows/<workflow-slug>.md`; a single-workflow bundle uses the root `WORKFLOW.md`.
-- OpenCode, Claude Code, and GitHub Copilot exports include a command file for each workflow in their respective command directories. Duplicate workflow IDs receive numeric suffixes (for example, `release-flow-2`); each command points to its corresponding specification. GitHub command files are not automatically discovered as Copilot slash commands.
+- OpenCode and Claude Code exports include a command file for each workflow in their respective command directories. GitHub Copilot exports include a discoverable skill for each workflow under `.github/skills/<workflow-id>/SKILL.md`. Duplicate workflow IDs receive numeric suffixes (for example, `release-flow-2`); each launcher points to its corresponding specification.
 - All Agents, Skills, Stations, Policies, Binary Files, and MCP Servers across member workflows and Workspace-wide attachments are **automatically deduplicated** and merged into a single clean harness layout alongside `pipelines.json`.
 
 ### Importing Existing Pipelines, Folders & Configs

@@ -111,6 +111,10 @@ describe('catalogApiHelpers', () => {
           },
         ],
         edges: [],
+        canvasAnnotations: {
+          phaseFrames: [{ id: 'phase-build', label: 'Build', stationIds: ['st-1'] }],
+          stickyNotes: [{ id: 'note-design', text: 'Design-only', x: 10, y: 20 }],
+        },
       },
       'user-123',
       'wf-release',
@@ -118,6 +122,22 @@ describe('catalogApiHelpers', () => {
     assert.equal(flatWf.id, 'wf-release');
     assert.equal(flatWf.title, 'Release Pipeline');
     assert.equal(flatWf.stations.length, 1);
+    assert.deepEqual(flatWf.canvasAnnotations.phaseFrames[0].stationIds, ['st-1']);
+    assert.equal(flatWf.canvasAnnotations.stickyNotes[0].text, 'Design-only');
+
+    const nestedWf = normalizeWorkflowWriteInput({
+      id: 'wf-nested',
+      state: {
+        workflow: { title: 'Nested Pipeline' },
+        stations: [{ id: 'st-2', label: 'Plan', x: 0, y: 0, agentIds: [], skillIds: [] }],
+        edges: [],
+        canvasAnnotations: {
+          phaseFrames: [{ id: 'phase-plan', label: 'Plan', stationIds: ['st-2'] }],
+          stickyNotes: [],
+        },
+      },
+    }, 'user-123');
+    assert.deepEqual(nestedWf.canvasAnnotations.phaseFrames[0].stationIds, ['st-2']);
 
     const col = normalizeCollectionWriteInput(
       { name: 'Core Team Bundle', workflowIds: ['wf-release'] },

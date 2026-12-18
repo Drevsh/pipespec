@@ -29,6 +29,7 @@ export function mapWorkflowRow(row: typeof workflows.$inferSelect) {
       : {}),
     stations: Array.isArray(row.stations) ? row.stations : [],
     edges: Array.isArray(row.edges) ? row.edges : [],
+    canvasAnnotations: row.canvasAnnotations || { phaseFrames: [], stickyNotes: [] },
     clientUpdatedAt: row.clientUpdatedAt,
     contentHash: row.contentHash,
     createdAt: row.createdAt.toISOString(),
@@ -66,6 +67,7 @@ export async function upsertWorkflow(data: SerializedWorkflowData, actorId: stri
     networkPolicyJson: data.networkPolicyJson ?? null,
     stations: data.stations,
     edges: data.edges,
+    canvasAnnotations: data.canvasAnnotations,
   });
 
   return await db.transaction(async (tx) => {
@@ -103,6 +105,7 @@ export async function upsertWorkflow(data: SerializedWorkflowData, actorId: stri
           networkPolicyJson: data.networkPolicyJson ?? null,
           stations: data.stations,
           edges: data.edges,
+          canvasAnnotations: data.canvasAnnotations,
           clientUpdatedAt: data.clientUpdatedAt,
           contentHash,
           createdAt: now,
@@ -130,6 +133,7 @@ export async function upsertWorkflow(data: SerializedWorkflowData, actorId: stri
           networkPolicyJson: data.networkPolicyJson ?? null,
           stations: data.stations,
           edges: data.edges,
+          canvasAnnotations: data.canvasAnnotations,
           clientUpdatedAt: data.clientUpdatedAt,
           contentHash,
           updatedAt: now,

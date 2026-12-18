@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PanelLeftOpen, PanelRightOpen } from 'lucide-react';
 import type {
   BinaryFileAsset,
+  CanvasAnnotations,
+  CanvasStickyNote,
   CanvasStation,
   DefinitionKind,
   MarkdownDefinition,
@@ -41,6 +43,11 @@ import {
 } from '../features/canvas/canvasClipboard';
 import { useCanvasViewport } from '../features/canvas/useCanvasViewport';
 import { useCanvasMarquee } from '../features/canvas/useCanvasMarquee';
+import {
+  CanvasPhaseFrameCard,
+  CanvasStickyNoteCard,
+  getCanvasPhaseFrameBounds,
+} from '../features/canvas/CanvasAnnotationsLayer';
 
 export { STATION_CARD_WIDTH };
 
@@ -49,6 +56,7 @@ interface PipelineCanvasProps {
   pipelineState?: PipelineState;
   stations: CanvasStation[];
   edges: PipelineEdge[];
+  canvasAnnotations?: CanvasAnnotations;
   definitions: MarkdownDefinition[];
   binaryFiles?: BinaryFileAsset[];
   selectedStationId: string | null;
@@ -76,6 +84,17 @@ interface PipelineCanvasProps {
   onDropBinaryFiles?: (files: File[], stationId: string | null) => void;
   onConnectStations: (sourceId: string, targetId: string) => void;
   onDeleteStation: (stationId: string) => void;
+  onCreateCanvasPhaseFrame?: (stationIds: string[]) => string | undefined;
+  onAddStationsToCanvasPhaseFrame?: (frameId: string, stationIds: string[]) => void;
+  onRenameCanvasPhaseFrame?: (frameId: string, label: string) => void;
+  onRemoveStationsFromCanvasPhaseFrame?: (frameId: string, stationIds: string[]) => void;
+  onDeleteCanvasPhaseFrame?: (frameId: string) => void;
+  onAddCanvasStickyNote?: (x: number, y: number) => string | undefined;
+  onUpdateCanvasStickyNote?: (
+    noteId: string,
+    patch: Partial<Pick<CanvasStickyNote, 'text' | 'x' | 'y'>>,
+  ) => void;
+  onDeleteCanvasStickyNote?: (noteId: string) => void;
   onDuplicateStation: (stationId: string) => void;
   onEditStationDefinition: (definition: MarkdownDefinition) => void;
   onDeleteEdge: (edgeId: string) => void;
@@ -132,6 +151,7 @@ export function PipelineCanvas({
   pipelineState,
   stations,
   edges,
+  canvasAnnotations,
   definitions,
   binaryFiles = [],
   selectedStationId,
@@ -155,6 +175,14 @@ export function PipelineCanvas({
   onDropBinaryFiles,
   onConnectStations,
   onDeleteStation,
+  onCreateCanvasPhaseFrame,
+  onAddStationsToCanvasPhaseFrame,
+  onRenameCanvasPhaseFrame,
+  onRemoveStationsFromCanvasPhaseFrame,
+  onDeleteCanvasPhaseFrame,
+  onAddCanvasStickyNote,
+  onUpdateCanvasStickyNote,
+  onDeleteCanvasStickyNote,
   onDuplicateStation,
   onEditStationDefinition,
   onDeleteEdge,
@@ -227,9 +255,10 @@ export function PipelineCanvas({
   const [dropTargetStationId, setDropTargetStationId] = useState<string | null>(null);
   const [isCanvasDropActive, setIsCanvasDropActive] = useState(false);
   const [externalFilesOver, setExternalFilesOver] = useState(false);
+  const [focusStickyNoteId, setFocusStickyNoteId] = useState<string | null>(null);
   const [contextMenu, setContextMenu] = useState<
-    | { kind: 'canvas'; x: number; y: number }
-    | { kind: 'station' | 'edge'; id: string; x: number; y: number }
+    | { kind: 'canvas'; x: number; y: number; canvasX: number; canvasY: number }
+    | { kind: 'station' | 'edge' | 'phase-frame' | 'sticky-note'; id: string; x: number; y: number }
     | null
   >(null);
 
@@ -279,6 +308,13 @@ export function PipelineCanvas({
   const stationMap = useMemo(
     () => new Map(displayStations.map((s) => [s.id, s])),
     [displayStations],
+  );
+  const phaseFrameLayouts = useMemo(
+    () => (canvasAnnotations?.phaseFrames || []).flatMap((frame) => {
+      const bounds = getCanvasPhaseFrameBounds(frame, stationMap, stationHeights);
+      return bounds ? [{ frame, bounds }] : [];
+    }),
+    [canvasAnnotations?.phaseFrames, stationMap, stationHeights],
   );
 
   const {
@@ -979,17 +1015,32 @@ export function PipelineCanvas({
   const closeContextMenu = useCallback(() => setContextMenu(null), []);
   const handleContextMenu = (event: React.MouseEvent<HTMLDivElement>) => {
     const target = event.target as Element;
-    if (target.closest('[data-canvas-overlay]')) return;
+    const phaseFrame = target.closest<HTMLElement>('[data-phase-frame-id]');
+    const stickyNote = target.closest<HTMLElement>('[data-sticky-note-id]');
+    if (target.closest('[data-canvas-overlay]') && !phaseFrame && !stickyNote) return;
     const station = target.closest<HTMLElement>('[data-station-id]');
     const edge = target.closest<HTMLElement>('[data-edge-id]');
     const isBackground = target === event.currentTarget || target.getAttribute('data-canvas-bg') === 'true';
-    if (!station && !edge && !isBackground) return;
+    if (!phaseFrame && !stickyNote && !station && !edge && !isBackground) return;
     event.preventDefault();
     const rect = event.currentTarget.getBoundingClientRect();
     const position = { x: event.clientX - rect.left, y: event.clientY - rect.top };
     setClickConnectSourceId(null);
-    if (station?.dataset.stationId) {
+    if (phaseFrame?.dataset.phaseFrameId) {
+      setContextMenu({
+        kind: 'phase-frame',
+        id: phaseFrame.dataset.phaseFrameId,
+        ...position,
+      });
+    } else if (stickyNote?.dataset.stickyNoteId) {
+      setContextMenu({
+        kind: 'sticky-note',
+        id: stickyNote.dataset.stickyNoteId,
+        ...position,
+      });
+    } else if (station?.dataset.stationId) {
       const id = station.dataset.stationId;
+      if (!selectedStationIds.has(id)) setSelectedStationIds(new Set([id]));
       onSelectStation(id);
       onSelectEdge(null);
       setContextMenu({ kind: 'station', id, ...position });
@@ -1001,8 +1052,24 @@ export function PipelineCanvas({
     } else {
       onSelectStation(null);
       onSelectEdge(null);
-      setContextMenu({ kind: 'canvas', ...position });
+      const worldPosition = clientToCanvas(event.clientX, event.clientY);
+      setContextMenu({
+        kind: 'canvas',
+        ...position,
+        canvasX: worldPosition.x,
+        canvasY: worldPosition.y,
+      });
     }
+  };
+
+  const selectedIdsForGrouping = selectedStationIds.size > 0
+    ? [...selectedStationIds]
+    : selectedStationId
+      ? [selectedStationId]
+      : [];
+  const createFrameFromSelection = () => {
+    const frameId = onCreateCanvasPhaseFrame?.(selectedIdsForGrouping);
+    if (frameId) setContextMenu(null);
   };
 
   let menuItems: CanvasMenuItem[] = [];
@@ -1013,6 +1080,19 @@ export function PipelineCanvas({
       { label: 'Fit to view', action: handleFitView },
       { label: 'Auto-layout', action: onAutoLayout, disabled: stations.length === 0 },
       { label: snapToGridEnabled ? 'Disable snap to grid' : 'Enable snap to grid', action: () => onToggleSnapToGrid?.(), disabled: !onToggleSnapToGrid },
+      {
+        label: 'Group selected stations in a phase frame',
+        action: createFrameFromSelection,
+        disabled: selectedIdsForGrouping.length === 0 || !onCreateCanvasPhaseFrame,
+      },
+      {
+        label: 'Add sticky note here',
+        action: () => {
+          const noteId = onAddCanvasStickyNote?.(contextMenu.canvasX, contextMenu.canvasY);
+          if (noteId) setFocusStickyNoteId(noteId);
+        },
+        disabled: !onAddCanvasStickyNote,
+      },
       { label: 'Open station library', action: onOpenLibrary },
     ];
   } else if (contextMenu?.kind === 'station') {
@@ -1031,7 +1111,40 @@ export function PipelineCanvas({
       { label: 'Duplicate station', action: () => onDuplicateStation(id) },
       { label: 'Start connection', action: () => setClickConnectSourceId(id) },
       { label: 'View diagnostics', action: handleOpenDiagnostics },
+      {
+        label: 'Group selected stations in a phase frame',
+        action: createFrameFromSelection,
+        disabled: selectedIdsForGrouping.length === 0 || !onCreateCanvasPhaseFrame,
+      },
       { label: 'Delete station', action: () => onDeleteStation(id) },
+    ];
+  } else if (contextMenu?.kind === 'phase-frame') {
+    const id = contextMenu.id;
+    menuItems = [
+      {
+        label: 'Add selected stations to this phase',
+        action: () => onAddStationsToCanvasPhaseFrame?.(id, selectedIdsForGrouping),
+        disabled: selectedIdsForGrouping.length === 0 || !onAddStationsToCanvasPhaseFrame,
+      },
+      {
+        label: 'Remove selected stations from this phase',
+        action: () => onRemoveStationsFromCanvasPhaseFrame?.(id, selectedIdsForGrouping),
+        disabled: selectedIdsForGrouping.length === 0 || !onRemoveStationsFromCanvasPhaseFrame,
+      },
+      {
+        label: 'Delete phase frame',
+        action: () => onDeleteCanvasPhaseFrame?.(id),
+        disabled: !onDeleteCanvasPhaseFrame,
+      },
+    ];
+  } else if (contextMenu?.kind === 'sticky-note') {
+    const id = contextMenu.id;
+    menuItems = [
+      {
+        label: 'Delete sticky note',
+        action: () => onDeleteCanvasStickyNote?.(id),
+        disabled: !onDeleteCanvasStickyNote,
+      },
     ];
   } else if (contextMenu?.kind === 'edge') {
     const id = contextMenu.id;
@@ -1149,6 +1262,16 @@ export function PipelineCanvas({
         }}
         className="absolute inset-0"
       >
+        {phaseFrameLayouts.map(({ frame, bounds }) => (
+          <CanvasPhaseFrameCard
+            key={frame.id}
+            frame={frame}
+            bounds={bounds}
+            isDark={isDark}
+            onRename={onRenameCanvasPhaseFrame}
+          />
+        ))}
+
         <CanvasEdgePaths
           edges={edges}
           stationMap={stationMap}
@@ -1283,6 +1406,17 @@ export function PipelineCanvas({
           onSelectStation={onSelectStation}
           onOpenDiagnostics={handleOpenDiagnostics}
         />
+
+        {(canvasAnnotations?.stickyNotes || []).map((note) => (
+          <CanvasStickyNoteCard
+            key={note.id}
+            note={note}
+            zoom={zoom}
+            isDark={isDark}
+            autoFocus={focusStickyNoteId === note.id}
+            onUpdate={onUpdateCanvasStickyNote}
+          />
+        ))}
       </div>
 
       {selectionDrag && viewportRef.current && (

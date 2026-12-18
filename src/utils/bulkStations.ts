@@ -1,4 +1,5 @@
 import type { PipelineState } from '../types/pipeline';
+import { pruneCanvasAnnotations } from './canvasAnnotations';
 
 export type BulkStationAction =
   | { kind: 'delete' }
@@ -17,10 +18,12 @@ export function applyBulkStationAction(
   if (selected.length < 2) return state;
 
   if (action.kind === 'delete') {
+    const stations = state.stations.filter((station) => !selectedIds.has(station.id));
     return {
       ...state,
-      stations: state.stations.filter((station) => !selectedIds.has(station.id)),
+      stations,
       edges: state.edges.filter((edge) => !selectedIds.has(edge.sourceId) && !selectedIds.has(edge.targetId)),
+      canvasAnnotations: pruneCanvasAnnotations(state.canvasAnnotations, stations),
     };
   }
   if (action.kind === 'duplicate') {

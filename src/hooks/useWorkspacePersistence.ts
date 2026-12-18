@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { createInitialPipelineState } from '../data/starterLibrary';
 import type {
+  CanvasAnnotations,
   CanvasStation,
   ExportHarnessPreset,
   PipelineEdge,
@@ -9,6 +10,7 @@ import type {
 } from '../types/pipeline';
 import { isValidHarnessPreset } from '../utils/harnessPresets';
 import { migrateWorkspacePayload } from '../utils/workspaceMigrations';
+import { normalizeCanvasAnnotations } from '../utils/canvasAnnotations';
 import { NetworkPolicyError } from '../utils/networkPolicy';
 import { getActiveWorkflowRecord, type SavedWorkflowRecord } from '../utils/workspaceStore';
 
@@ -20,9 +22,8 @@ const HARNESS_STORAGE_KEY = 'pipespec_export_harness';
 const PANEL_LAYOUT_STORAGE_KEY = 'pipespec_panel_layout_v1';
 
 /**
- * Local browser persistence now covers ONLY the user's current working workflow
- * (`workflow`, `stations`, `edges`) — shared agents, skills, stations, policies,
- * MCP servers, and published workflows live in the shared PostgreSQL database.
+ * Local browser persistence covers the user's current workflow graph and visual annotations.
+ * Shared catalog resources and published workflows live in the shared PostgreSQL database.
  */
 export interface LocalCurrentWorkflowDraft {
   id: string;
@@ -30,6 +31,7 @@ export interface LocalCurrentWorkflowDraft {
   workflow: WorkflowConfig;
   stations: CanvasStation[];
   edges: PipelineEdge[];
+  canvasAnnotations?: CanvasAnnotations;
 }
 
 export function loadInitialPanelLayout(): { left: boolean; right: boolean } {
@@ -85,6 +87,7 @@ function serializeCurrentWorkflowDraft(
     workflow: state.workflow,
     stations: state.stations,
     edges: state.edges,
+    canvasAnnotations: normalizeCanvasAnnotations(state.canvasAnnotations, state.stations),
   };
   return JSON.stringify(draft);
 }
@@ -117,6 +120,7 @@ export function loadLocalCurrentWorkflow(): SavedWorkflowRecord {
             workflow: parsed.workflow,
             stations: parsed.stations,
             edges: parsed.edges,
+            canvasAnnotations: normalizeCanvasAnnotations(parsed.canvasAnnotations, parsed.stations),
             definitions: starter.definitions,
             mcpServers: starter.mcpServers,
           },
@@ -137,6 +141,10 @@ export function loadLocalCurrentWorkflow(): SavedWorkflowRecord {
             workflow: active.state.workflow,
             stations: active.state.stations,
             edges: active.state.edges,
+            canvasAnnotations: normalizeCanvasAnnotations(
+              active.state.canvasAnnotations,
+              active.state.stations,
+            ),
             definitions: starter.definitions,
             mcpServers: starter.mcpServers,
           },
@@ -156,6 +164,10 @@ export function loadLocalCurrentWorkflow(): SavedWorkflowRecord {
             workflow: active.state.workflow,
             stations: active.state.stations,
             edges: active.state.edges,
+            canvasAnnotations: normalizeCanvasAnnotations(
+              active.state.canvasAnnotations,
+              active.state.stations,
+            ),
             definitions: starter.definitions,
             mcpServers: starter.mcpServers,
           },
@@ -184,8 +196,8 @@ export function clearStoredLayoutAndHarness(): void {
 }
 
 /**
- * Persists export harness, panel layout, resolved dark-mode class, and ONLY the active
- * current workflow (`workflow`, `stations`, `edges`) to `localStorage` with debounce + unload flush.
+ * Persists export harness, panel layout, resolved dark-mode class, and the active workflow
+ * graph and canvas annotations to `localStorage` with debounce + unload flush.
  */
 export function useWorkspacePersistence(params: {
   activeWorkflowId: string;

@@ -60,6 +60,24 @@ export interface PipelineEdge {
   maxRetries?: number;
 }
 
+export interface CanvasPhaseFrame {
+  id: string;
+  label: string;
+  stationIds: string[];
+}
+
+export interface CanvasStickyNote {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+}
+
+export interface CanvasAnnotations {
+  phaseFrames: CanvasPhaseFrame[];
+  stickyNotes: CanvasStickyNote[];
+}
+
 export type WorkflowHarness = 'opencode' | 'github-claude';
 
 export interface WorkflowVariable {
@@ -131,6 +149,7 @@ export interface PipelineState {
   binaryFiles?: BinaryFileAsset[];
   stations: CanvasStation[];
   edges: PipelineEdge[];
+  canvasAnnotations?: CanvasAnnotations;
 }
 
 export type ExportHarnessPreset =

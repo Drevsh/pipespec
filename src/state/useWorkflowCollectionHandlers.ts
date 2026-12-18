@@ -32,6 +32,7 @@ import { computeCollectionMembershipUpdate } from '../utils/workflowCollectionFi
 import { applyNewWorkflowDefaults } from '../utils/workflowDefaults';
 import { applyMandatoryWorkflowPolicies } from '../utils/workflowPolicies';
 import { normalizePipelineState } from '../utils/workspaceMigrations';
+import { normalizeCanvasAnnotations } from '../utils/canvasAnnotations';
 import {
   generateWorkflowRecordId,
   getActiveWorkflowRecord,
@@ -615,6 +616,10 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
         binaryFiles: state.binaryFiles || [],
         stations: JSON.parse(JSON.stringify(source.state.stations)),
         edges: JSON.parse(JSON.stringify(source.state.edges)),
+        canvasAnnotations: JSON.parse(JSON.stringify(source.state.canvasAnnotations || {
+          phaseFrames: [],
+          stickyNotes: [],
+        })),
       };
       const newId = generateWorkflowRecordId();
       setActiveWorkflowId(newId);
@@ -739,6 +744,10 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
                 },
                 stations: parsed.stations,
                 edges: parsed.edges,
+                canvasAnnotations: normalizeCanvasAnnotations(
+                  parsed.canvasAnnotations,
+                  parsed.stations,
+                ),
               }),
             `Import ${file.name}`,
           );
@@ -982,6 +991,10 @@ export function useWorkflowCollectionHandlers(deps: UseWorkflowCollectionHandler
       workflow: JSON.parse(JSON.stringify(baseDraft.workflow)),
       stations: JSON.parse(JSON.stringify(baseDraft.stations)),
       edges: JSON.parse(JSON.stringify(baseDraft.edges)),
+      canvasAnnotations: JSON.parse(JSON.stringify(baseDraft.canvasAnnotations || {
+        phaseFrames: [],
+        stickyNotes: [],
+      })),
       definitions,
       mcpServers,
       binaryFiles,

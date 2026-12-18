@@ -1,6 +1,7 @@
 import { STARTER_DEFINITIONS } from '../data/starterLibrary.ts';
 import type {
   BinaryFileAsset,
+  CanvasAnnotations,
   CanvasStation,
   MarkdownDefinition,
   McpServerConfig,
@@ -14,6 +15,7 @@ import { extractTagsFromMeta, normalizeTags, parseFrontmatter } from './markdown
 import { mergeMcpServers, normalizeMcpServer, STARTER_MCP_SERVERS } from './mcpConfig.ts';
 import { parseNetworkPolicy } from './networkPolicy.ts';
 import { sanitizeSkillAttachedFiles } from './skillAttachments.ts';
+import { normalizeCanvasAnnotations } from './canvasAnnotations.ts';
 import { getWorkflowPolicyIds } from './workflowPolicies.ts';
 import type { SavedWorkflowRecord, WorkspaceCollection } from './workspaceStore.ts';
 
@@ -143,6 +145,7 @@ export function normalizePipelineState(parsed: PipelineState): PipelineState {
     definitions,
     mcpServers: normalizedMcpServers,
     binaryFiles: normalizedBinaryFiles,
+    canvasAnnotations: normalizeCanvasAnnotations(parsed.canvasAnnotations, parsed.stations),
   };
 }
 
@@ -152,6 +155,7 @@ interface RawV2WorkflowEntry {
   workflow?: WorkflowConfig;
   stations?: CanvasStation[];
   edges?: PipelineEdge[];
+  canvasAnnotations?: CanvasAnnotations;
   state?: Partial<PipelineState>;
 }
 
@@ -228,6 +232,7 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
     workflow: WorkflowConfig;
     stations: CanvasStation[];
     edges: PipelineEdge[];
+    canvasAnnotations?: unknown;
     localDefs: MarkdownDefinition[];
     localMcp?: McpServerConfig[];
   }[] = [];
@@ -254,6 +259,7 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
       workflow: wf,
       stations: stations as CanvasStation[],
       edges: edges as PipelineEdge[],
+      canvasAnnotations: entry.canvasAnnotations ?? entry.state?.canvasAnnotations,
       localDefs,
       localMcp,
     });
@@ -328,6 +334,7 @@ export function migrateWorkspacePayload(raw: unknown): WorkspaceCollection | nul
         binaryFiles: sharedBinaryFiles,
         stations: entry.stations,
         edges: entry.edges,
+        canvasAnnotations: normalizeCanvasAnnotations(entry.canvasAnnotations, entry.stations),
       },
     };
   });

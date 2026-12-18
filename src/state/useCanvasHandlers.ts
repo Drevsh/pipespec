@@ -7,6 +7,8 @@ import {
 import type { PipelinePreset } from '../data/starterLibrary';
 import { getInitialStationWidth, getStationWidth } from '../features/canvas/canvasGeometry';
 import type {
+  CanvasPhaseFrame,
+  CanvasStickyNote,
   CanvasStation,
   DefinitionKind,
   ExportHarnessPreset,
@@ -17,6 +19,19 @@ import type {
   WorkflowHarness,
 } from '../types/pipeline';
 import { applyBulkStationAction, type BulkStationAction } from '../utils/bulkStations';
+import {
+  addStationsToCanvasPhaseFrame,
+  createCanvasPhaseFrame,
+  createCanvasStickyNote,
+  normalizeCanvasAnnotations,
+  pruneCanvasAnnotations,
+  removeStationsFromCanvasPhaseFrame,
+  MAX_CANVAS_PHASE_FRAME_MEMBERS,
+  MAX_CANVAS_PHASE_FRAMES,
+  MAX_CANVAS_PHASE_FRAME_LABEL_LENGTH,
+  MAX_CANVAS_STICKY_NOTES,
+  MAX_CANVAS_STICKY_NOTE_LENGTH,
+} from '../utils/canvasAnnotations';
 import {
   getDefaultExportHarness,
   getWorkflowHarnessLabel,
@@ -246,11 +261,15 @@ export function useCanvasHandlers(deps: UseCanvasHandlersDeps) {
     (stationId: string) => {
       const target = state.stations.find((s) => s.id === stationId);
       commitState(
-        (prev) => ({
-          ...prev,
-          stations: prev.stations.filter((s) => s.id !== stationId),
-          edges: prev.edges.filter((e) => e.sourceId !== stationId && e.targetId !== stationId),
-        }),
+        (prev) => {
+          const stations = prev.stations.filter((s) => s.id !== stationId);
+          return {
+            ...prev,
+            stations,
+            edges: prev.edges.filter((e) => e.sourceId !== stationId && e.targetId !== stationId),
+            canvasAnnotations: pruneCanvasAnnotations(prev.canvasAnnotations, stations),
+          };
+        },
         target ? `Delete ${target.label}` : 'Delete station',
       );
       if (ui.selectedStationId === stationId) {
@@ -261,6 +280,223 @@ export function useCanvasHandlers(deps: UseCanvasHandlersDeps) {
       }
     },
     [state.stations, ui.selectedStationId, commitState, dispatchUi, showNotice],
+  );
+
+  const handleCreateCanvasPhaseFrame = useCallback(
+    (stationIds: string[]) => {
+      const annotations = normalizeCanvasAnnotations(state.canvasAnnotations, state.stations);
+      if (annotations.phaseFrames.length >= MAX_CANVAS_PHASE_FRAMES) {
+        showNotice(`A workflow can have at most ${MAX_CANVAS_PHASE_FRAMES} phase frames.`);
+        return undefined;
+      }
+      const createdFrame = createCanvasPhaseFrame(
+        stationIds,
+        state.stations,
+        annotations.phaseFrames,
+      );
+      if (!createdFrame) return undefined;
+      commitState(
+        (prev) => {
+          const current = normalizeCanvasAnnotations(prev.canvasAnnotations, prev.stations);
+          return {
+            ...prev,
+            canvasAnnotations: {
+              ...current,
+              phaseFrames: [...current.phaseFrames, createdFrame],
+            },
+          };
+        },
+        'Add phase frame',
+      );
+      return createdFrame.id;
+    },
+    [state.canvasAnnotations, state.stations, commitState, showNotice],
+  );
+
+  const handleAddStationsToCanvasPhaseFrame = useCallback(
+    (frameId: string, stationIds: string[]) => {
+      const current = normalizeCanvasAnnotations(state.canvasAnnotations, state.stations);
+      const target = current.phaseFrames.find((frame) => frame.id === frameId);
+      if (!target) return;
+      const addedCount = stationIds.filter(
+        (id) => !target.stationIds.includes(id) && state.stations.some((station) => station.id === id),
+      ).length;
+      if (target.stationIds.length + addedCount > MAX_CANVAS_PHASE_FRAME_MEMBERS) {
+        showNotice(`A phase frame can contain at most ${MAX_CANVAS_PHASE_FRAME_MEMBERS} stations.`);
+      }
+      const next = addStationsToCanvasPhaseFrame(
+        current,
+        frameId,
+        stationIds,
+        state.stations,
+      );
+      const nextTarget = next.phaseFrames.find((frame) => frame.id === frameId);
+      if (!nextTarget || nextTarget.stationIds.length === target.stationIds.length) return;
+      commitState(
+        (prev) => {
+          const annotations = normalizeCanvasAnnotations(prev.canvasAnnotations, prev.stations);
+          const next = addStationsToCanvasPhaseFrame(
+            annotations,
+            frameId,
+            stationIds,
+            prev.stations,
+          );
+          return { ...prev, canvasAnnotations: next };
+        },
+        'Add stations to phase frame',
+      );
+    },
+    [state.canvasAnnotations, state.stations, commitState, showNotice],
+  );
+
+  const handleRenameCanvasPhaseFrame = useCallback(
+    (frameId: string, label: string) => {
+      const nextLabel =
+        label.trim().slice(0, MAX_CANVAS_PHASE_FRAME_LABEL_LENGTH) || 'New phase';
+      commitState(
+        (prev) => {
+          const annotations = normalizeCanvasAnnotations(prev.canvasAnnotations, prev.stations);
+          const current = annotations.phaseFrames.find((frame) => frame.id === frameId);
+          if (!current || current.label === nextLabel) return prev;
+          return {
+            ...prev,
+            canvasAnnotations: {
+              ...annotations,
+              phaseFrames: annotations.phaseFrames.map((frame) =>
+                frame.id === frameId ? { ...frame, label: nextLabel } : frame,
+              ),
+            },
+          };
+        },
+        'Rename phase frame',
+      );
+    },
+    [commitState],
+  );
+
+  const handleRemoveStationsFromCanvasPhaseFrame = useCallback(
+    (frameId: string, stationIds: string[]) => {
+      commitState(
+        (prev) => {
+          const annotations = normalizeCanvasAnnotations(prev.canvasAnnotations, prev.stations);
+          const next = removeStationsFromCanvasPhaseFrame(annotations, frameId, stationIds);
+          if (next.phaseFrames.length === annotations.phaseFrames.length &&
+            next.phaseFrames.every((frame, index) =>
+              frame.stationIds.length === annotations.phaseFrames[index]?.stationIds.length
+            )
+          ) {
+            return prev;
+          }
+          return { ...prev, canvasAnnotations: next };
+        },
+        'Remove stations from phase frame',
+      );
+    },
+    [commitState],
+  );
+
+  const handleDeleteCanvasPhaseFrame = useCallback(
+    (frameId: string) => {
+      commitState(
+        (prev) => {
+          const annotations = normalizeCanvasAnnotations(prev.canvasAnnotations, prev.stations);
+          if (!annotations.phaseFrames.some((frame) => frame.id === frameId)) return prev;
+          return {
+            ...prev,
+            canvasAnnotations: {
+              ...annotations,
+              phaseFrames: annotations.phaseFrames.filter((frame) => frame.id !== frameId),
+            },
+          };
+        },
+        'Delete phase frame',
+      );
+    },
+    [commitState],
+  );
+
+  const handleAddCanvasStickyNote = useCallback(
+    (x: number, y: number) => {
+      const annotations = normalizeCanvasAnnotations(state.canvasAnnotations, state.stations);
+      if (annotations.stickyNotes.length >= MAX_CANVAS_STICKY_NOTES) {
+        showNotice(`A workflow can have at most ${MAX_CANVAS_STICKY_NOTES} sticky notes.`);
+        return undefined;
+      }
+      const createdNote = createCanvasStickyNote(x, y, annotations.stickyNotes);
+      commitState(
+        (prev) => {
+          const current = normalizeCanvasAnnotations(prev.canvasAnnotations, prev.stations);
+          return {
+            ...prev,
+            canvasAnnotations: {
+              ...current,
+              stickyNotes: [...current.stickyNotes, createdNote],
+            },
+          };
+        },
+        'Add sticky note',
+      );
+      return createdNote.id;
+    },
+    [state.canvasAnnotations, state.stations, commitState, showNotice],
+  );
+
+  const handleUpdateCanvasStickyNote = useCallback(
+    (noteId: string, patch: Partial<Pick<CanvasStickyNote, 'text' | 'x' | 'y'>>) => {
+      commitState(
+        (prev) => {
+          const annotations = normalizeCanvasAnnotations(prev.canvasAnnotations, prev.stations);
+          const note = annotations.stickyNotes.find((item) => item.id === noteId);
+          if (!note) return prev;
+          const text = patch.text?.slice(0, MAX_CANVAS_STICKY_NOTE_LENGTH) ?? note.text;
+          const x = typeof patch.x === 'number' && Number.isFinite(patch.x)
+            ? Math.round(patch.x)
+            : note.x;
+          const y = typeof patch.y === 'number' && Number.isFinite(patch.y)
+            ? Math.round(patch.y)
+            : note.y;
+          if (text.trim() && text === note.text && x === note.x && y === note.y) return prev;
+          const stickyNotes = text.trim()
+            ? annotations.stickyNotes.map((item) =>
+                item.id === noteId
+                  ? {
+                      ...item,
+                      text,
+                      x,
+                      y,
+                    }
+                  : item,
+              )
+            : annotations.stickyNotes.filter((item) => item.id !== noteId);
+          return {
+            ...prev,
+            canvasAnnotations: { ...annotations, stickyNotes },
+          };
+        },
+        'Update sticky note',
+      );
+    },
+    [commitState],
+  );
+
+  const handleDeleteCanvasStickyNote = useCallback(
+    (noteId: string) => {
+      commitState(
+        (prev) => {
+          const annotations = normalizeCanvasAnnotations(prev.canvasAnnotations, prev.stations);
+          if (!annotations.stickyNotes.some((note) => note.id === noteId)) return prev;
+          return {
+            ...prev,
+            canvasAnnotations: {
+              ...annotations,
+              stickyNotes: annotations.stickyNotes.filter((note) => note.id !== noteId),
+            },
+          };
+        },
+        'Delete sticky note',
+      );
+    },
+    [commitState],
   );
 
   const handleDeleteEdge = useCallback(
@@ -949,11 +1185,15 @@ export function useCanvasHandlers(deps: UseCanvasHandlersDeps) {
 
   const handleClearCanvas = useCallback(() => {
     commitState(
-      (prev) => ({
-        ...prev,
-        stations: [],
-        edges: [],
-      }),
+      (prev) => {
+        const stations: CanvasStation[] = [];
+        return {
+          ...prev,
+          stations,
+          edges: [],
+          canvasAnnotations: pruneCanvasAnnotations(prev.canvasAnnotations, stations),
+        };
+      },
       'Clear canvas',
     );
     dispatchUi({ type: 'CLEAR_SELECTION' });
@@ -987,6 +1227,14 @@ export function useCanvasHandlers(deps: UseCanvasHandlersDeps) {
     handleDuplicateStation,
     handleNudgeStation,
     handleDeleteStation,
+    handleCreateCanvasPhaseFrame,
+    handleAddStationsToCanvasPhaseFrame,
+    handleRenameCanvasPhaseFrame,
+    handleRemoveStationsFromCanvasPhaseFrame,
+    handleDeleteCanvasPhaseFrame,
+    handleAddCanvasStickyNote,
+    handleUpdateCanvasStickyNote,
+    handleDeleteCanvasStickyNote,
     handleDeleteEdge,
     handleToggleWorkflowMcp,
     handleToggleWorkflowBinaryFile,

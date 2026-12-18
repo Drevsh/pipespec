@@ -29,7 +29,7 @@ test('catalog imports persist attached bytes atomically and export them beside S
   try {
     await client.query(`CREATE SCHEMA "${schema}"`);
     await client.query(`SET search_path TO "${schema}"`);
-    for (const migration of ['0000_workspace_schema.sql', '0001_workspace_agents.sql', '0002_admin_account.sql', '0003_skill_attached_files.sql']) {
+    for (const migration of ['0000_workspace_schema.sql', '0001_workspace_agents.sql', '0002_admin_account.sql', '0003_skill_attached_files.sql', '0004_canvas_annotations.sql']) {
       const sql = await readFile(path.join(migrationDir, migration), 'utf8');
       await client.query(sql.replaceAll('"public"."users"', `"${schema}"."users"`));
     }

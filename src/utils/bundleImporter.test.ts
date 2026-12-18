@@ -13,6 +13,36 @@ import {
 import { createInitialWorkspace, parseWorkspaceBackup, serializeWorkspaceBackup } from './workspaceStore';
 import { getWorkflowPolicyIds } from './workflowPolicies';
 
+test('editable pipeline exports round-trip canvas annotations without adding them to execution Markdown', () => {
+  const state = createInitialPipelineState();
+  state.canvasAnnotations = {
+    phaseFrames: [{
+      id: 'phase-build',
+      label: 'Build phase',
+      stationIds: [state.stations[0].id],
+    }],
+    stickyNotes: [{
+      id: 'note-design',
+      text: 'Design-only marker',
+      x: 420,
+      y: 180,
+    }],
+  };
+  const entries = buildExportManifest(state);
+  const snapshot = JSON.parse(entries.find((entry) => entry.path === 'pipeline.json')!.content);
+  assert.deepEqual(snapshot.canvasAnnotations, state.canvasAnnotations);
+  assert.ok(entries.filter((entry) => entry.path.endsWith('.md')).every(
+    (entry) => !entry.content.includes('Design-only marker'),
+  ));
+
+  const bundle = analyzeImportedFiles(
+    entries.map(({ path, content }) => ({ path, content })),
+    'annotations.zip',
+  );
+  const restored = buildPipelineStateFromImport(bundle, []);
+  assert.deepEqual(restored.canvasAnnotations, state.canvasAnnotations);
+});
+
 test('multiple and mandatory policies survive bundle import and export', () => {
   const state = createInitialPipelineState();
   const legacy = state.definitions.find((def) => def.id === 'workflow-strict-handoff')!;
